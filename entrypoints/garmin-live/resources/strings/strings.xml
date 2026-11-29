@@ -1,3 +1,5 @@
 <resources>
     <string id="AppName">PacePal Run</string>
+    <string id="PairingCodeTitle">Pairing code</string>
+    <string id="PairingCodePrompt">The code Coach gave you in the conversation</string>
 </resources>

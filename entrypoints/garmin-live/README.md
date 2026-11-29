@@ -34,9 +34,9 @@ There are no words on the field, so nothing needs translating.
 - **Unreadable heart rate:** "--", a dark arc, and the zone-1 mascot.
 - **Smaller slots:** heart rate with a zone bar, and the mascot where it fits.
 - **Before the run:** pace, time and distance all read zero, so that row shows something
-  else. An unpaired field shows its pairing code there on one line; a paired field shows
-  the masked email of the account it sends to on two lines, the part before the `@` and
-  the domain.
+  else. An unpaired field shows its pairing code there on one line, or a code pasted in
+  its settings and how redeeming it went on two; a paired field shows the masked email of
+  the account it sends to on two lines, the part before the `@` and the domain.
 - **Upload status:** shown only when it fails. A crossed-out link appears after 30 seconds
   of failed uploads.
 
@@ -69,6 +69,27 @@ stored, so the athlete can confirm the account there.
   paired field shows no code, so moving this watch to another account means uninstalling
   the field and installing it again.
 - Removing the field from the data screens, or uninstalling it, stops everything.
+
+### From the phone's settings
+
+The other direction ends in the same credential. The athlete asks Coach to connect the
+watch without a code; `connectWatch` returns one, which they paste into the field's
+settings in the Connect IQ app (the watch, Long Run Hybrid Coach, Settings, "Pairing
+code"). The field's background service (`source/PhonePairing.mc`) redeems it at
+`/v1/watch/pairings/redeem` and stores the credential and masked email where the code on
+the watch would. Both directions work side by side.
+
+- A setting that arrives while Run is closed wakes nothing, so the service looks on a
+  timer: every 5 minutes for the first hour after the field is installed or updated, Run
+  opens unpaired, or a new code is seen; then every 30 minutes until a week after that;
+  never once paired. It needs the Background permission.
+- A value that is not eight characters of the code alphabet (spaces and hyphens aside) is
+  never sent; a code the server answered is not sent again.
+- Unpaired with a code in the settings, the row of zeros shows the code on the first line
+  and, on the second, when the service first saw it, when it last asked and what came
+  back: `no` refused, a number the request's status (`-104` no phone, `404` a server
+  without the route). `--:--` until the service has seen it. Once refused, the first line
+  is the field's own code again.
 
 ## Build
 

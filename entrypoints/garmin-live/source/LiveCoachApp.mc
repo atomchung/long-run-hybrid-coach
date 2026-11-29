@@ -7,6 +7,7 @@ import Toybox.Time;
 import Toybox.UserProfile;
 import Toybox.WatchUi;
 
+(:background)
 class LiveCoachApp extends Application.AppBase {
     private var field;
 
@@ -15,8 +16,40 @@ class LiveCoachApp extends Application.AppBase {
     }
 
     function getInitialView() {
+        lookForPastedCode();
         field = newCoachField();
         return [field];
+    }
+
+    function getServiceDelegate() {
+        return [new PhonePairingService()];
+    }
+
+    // Installed or updated from the phone, the field starts looking for a pasted code in
+    // the background, Run closed; Run opening unpaired or a setting changed while it is
+    // open starts the hour of quick looks again. Paired, it stops.
+    function onAppInstall() as Void {
+        lookForPastedCode();
+    }
+
+    function onAppUpdate() as Void {
+        lookForPastedCode();
+    }
+
+    function onSettingsChanged() as Void {
+        lookForPastedCode();
+        WatchUi.requestUpdate();
+    }
+
+    function onBackgroundData(data) as Void {
+        WatchUi.requestUpdate();
+    }
+
+    function lookForPastedCode() as Void {
+        if (!PhonePairing.paired()) {
+            PhonePairing.arm(Time.now().value());
+        }
+        PhonePairing.schedule();
     }
 
     function onStop(state) {
@@ -29,6 +62,38 @@ class LiveCoachApp extends Application.AppBase {
 (:live)
 function newCoachField() {
     return new LiveCoachField();
+}
+
+// A code pasted in the field's settings on the phone, for the row of zeros while the field
+// is not paired: the code as the field read it, then when the background service first saw
+// it, when it last asked the server and what came back ("no" refused; a number is the
+// request's status, such as -104 when the phone was out of reach), and whether the server
+// refused it. "--:--" until the service has seen it. Null when the setting holds nothing
+// that can be a code.
+function pastedCodeLines() {
+    var pasted = PhonePairing.setting();
+    if (pasted == null) {
+        return null;
+    }
+    var first = pasted.substring(0, 4) + " " + pasted.substring(4, 8);
+    if (!pasted.equals(Application.Storage.getValue("phoneSeenCode"))) {
+        return [first, "--:--", false];
+    }
+    var seen = Application.Storage.getValue("phoneSeenAt");
+    var second = RunMath.wallClock(seen);
+    var asked = Application.Storage.getValue("phoneAt");
+    var result = Application.Storage.getValue("phoneResult");
+    if (asked instanceof Lang.Number) {
+        if (asked != seen) {
+            second += " " + RunMath.wallClock(asked);
+        }
+        if (result instanceof Lang.Number) {
+            second += " " + result.format("%d");
+        } else if (result instanceof Lang.String) {
+            second += " " + result;
+        }
+    }
+    return [first, second, "no".equals(result)];
 }
 
 // The Coach running field. A full data page: the heart-rate zone on the top arc, heart rate
@@ -312,9 +377,19 @@ class LiveCoachField extends WatchUi.DataField {
     }
 
     // What replaces pace, time and distance before the run, while all three read zero: the
-    // pairing code on one line, or the account this watch sends to on two. Null keeps the
-    // numbers.
+    // pairing code on one line, a code pasted on the phone and how it is going on two, or
+    // the account this watch sends to on two. Null keeps the numbers.
     function bannerLines() {
+        if (timer == Activity.TIMER_STATE_OFF && pairing != null && pairing.credential() == null) {
+            var pasted = pastedCodeLines();
+            if (pasted != null) {
+                // Refused by the server: the code on the watch takes the first line again.
+                if (pasted[2] && link == LINK_CODE && code != null) {
+                    return [code, pasted[0] + " no"];
+                }
+                return [pasted[0], pasted[1]];
+            }
+        }
         if (link == LINK_CODE && code != null) {
             return [code, null];
         }
