@@ -7,6 +7,7 @@ import Toybox.Time;
 import Toybox.UserProfile;
 import Toybox.WatchUi;
 
+(:background)
 class LiveCoachApp extends Application.AppBase {
     private var field;
 
@@ -15,8 +16,22 @@ class LiveCoachApp extends Application.AppBase {
     }
 
     function getInitialView() {
+        SettingsProbe.register();
         field = newCoachField();
         return [field];
+    }
+
+    function getServiceDelegate() {
+        return [new SettingsProbeService()];
+    }
+
+    function onAppInstall() as Void {
+        Application.Storage.setValue("probeInstall", Time.now().value());
+        SettingsProbe.register();
+    }
+
+    function onSettingsChanged() as Void {
+        WatchUi.requestUpdate();
     }
 
     function onStop(state) {
@@ -315,6 +330,12 @@ class LiveCoachField extends WatchUi.DataField {
     // pairing code on one line, or the account this watch sends to on two. Null keeps the
     // numbers.
     function bannerLines() {
+        if (timer == Activity.TIMER_STATE_OFF) {
+            var probe = probeLines();
+            if (probe != null) {
+                return probe;
+            }
+        }
         if (link == LINK_CODE && code != null) {
             return [code, null];
         }
