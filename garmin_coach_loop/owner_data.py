@@ -90,9 +90,11 @@ NOT_REMOVED: tuple[str, ...] = (
     "applications you have authorized -- deleting data here does not withdraw a grant "
     "you gave there.",
     "Operational logs, and the full product's 90-day record of each tool call (time, "
-    "tool, outcome, the field a refusal named, the client). Both carry request paths and "
-    "refusal reasons and no plan, health, or identity content at all "
-    "(docs/ops/security-events.md); the record expires on its own after 90 days.",
+    "an opaque log reference, tool, outcome, the field a refusal named, whether the "
+    "client was an unverified one, protocol revision, Intervals call count, duration). "
+    "Both carry request paths and refusal reasons and no plan, health, or identity "
+    "content at all (docs/ops/security-events.md); the record expires on its own "
+    "after 90 days.",
 )
 
 
