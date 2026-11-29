@@ -17,30 +17,84 @@ class RefusedFieldTests(unittest.TestCase):
     def test_a_request_refusal_yields_its_field_path_and_not_the_sentence(self):
         self.assertEqual(
             "initialization_request.availability",
-            refused_field("initialization_request.availability does not accept note"),
+            refused_field(
+                "invalid_request", "initialization_request.availability does not accept note"
+            ),
+        )
+
+    def test_a_validation_refusal_yields_the_path_it_names(self):
+        self.assertEqual(
+            "sessions[0].time_window",
+            refused_field("invalid_request", "sessions[0].time_window must be an object"),
         )
 
     def test_a_validation_report_yields_its_first_field_path(self):
         self.assertEqual(
             "week.sessions[2].plan.steps[0].duration_minutes",
             refused_field(
-                "plan validation failed",
-                ["week.sessions[2].plan.steps[0].duration_minutes must be >= 1", "goal.outcome is required"],
+                "validation_failed",
+                None,
+                [
+                    "week.sessions[2].plan.steps[0].duration_minutes must be >= 1",
+                    "goal.outcome is required",
+                ],
             ),
         )
 
     def test_free_text_around_a_path_never_comes_through(self):
         # The harmful case: an athlete's words inside a refusal sentence. Only the path,
         # which this product's own validators spell, survives.
-        field = refused_field("week.sessions[0].label 週二晚上 跟同事跑 is too long")
+        field = refused_field(
+            "invalid_request", "week.sessions[0].label 週二晚上 跟同事跑 is too long"
+        )
         self.assertEqual("week.sessions[0].label", field)
-        self.assertIsNone(refused_field("週二晚上 跟同事跑"))
-        self.assertIsNone(refused_field("A plan needs a goal"))
-        self.assertIsNone(refused_field(None))
+        self.assertIsNone(refused_field("invalid_request", "週二晚上 跟同事跑"))
+        self.assertIsNone(refused_field("invalid_request", "A plan needs a goal"))
+        self.assertIsNone(refused_field("invalid_request", None))
+
+    def test_a_provider_failure_stores_no_field_even_though_its_detail_opens_with_a_dotted_name(self):
+        # Every provider failure detail starts with the provider's hostname, which looks
+        # exactly like a path of lowercase identifiers.
+        for detail in (
+            "intervals.icu returned invalid JSON",
+            "intervals.icu rejected the credential",
+        ):
+            with self.subTest(detail=detail):
+                self.assertIsNone(refused_field("provider_error", detail))
+        # Not even a real path is kept for a refusal that is not about the request: the
+        # code decides, not the text.
+        self.assertIsNone(refused_field("provider_error", "week.sessions[0].label is bad"))
+        self.assertIsNone(refused_field("delivery_blocked", "week.sessions[0].label is bad"))
+
+    def test_a_dotted_word_that_is_not_a_field_stores_nothing(self):
+        for detail in (
+            "unknown timezone: 'mars.olympus'",
+            "see docs.example about this value",
+            "the value 3.5 is too high",
+            "send it to coach.example.org please",
+        ):
+            with self.subTest(detail=detail):
+                self.assertIsNone(refused_field("invalid_request", detail))
 
     def test_a_long_path_is_cut_rather_than_kept_whole(self):
         path = "a." + ".".join(["segment"] * 40)
-        self.assertLessEqual(len(refused_field(path)), 160)
+        self.assertLessEqual(len(refused_field("invalid_request", path)), 160)
+
+
+class ClientClassTests(unittest.TestCase):
+    def test_the_column_holds_one_word_or_null_and_never_the_origin(self):
+        # The harmful case: a registrant-chosen origin, which could be any string.
+        for origin in ("https://new-agent.example", "https://claude.ai.attacker.example", "x" * 500):
+            with self.subTest(origin=origin[:40]):
+                self.assertEqual("unverified", request_events.client_class(origin))
+        # The control: a call whose bearer names no origin is not labelled unverified.
+        self.assertIsNone(request_events.client_class(None))
+        self.assertIsNone(request_events.client_class(""))
+
+    def test_the_word_is_the_one_the_registry_uses_for_an_unverified_entry(self):
+        from garmin_coach_loop.gateway import ENTRY_ORIGIN_UNVERIFIED
+
+        self.assertEqual(ENTRY_ORIGIN_UNVERIFIED, request_events.CLIENT_UNVERIFIED)
 
 
 class RequestEventsTests(unittest.TestCase):
@@ -61,7 +115,7 @@ class RequestEventsTests(unittest.TestCase):
                 tool="prepareCoachDecision",
                 outcome="blocked:invalid_request",
                 field="change_request.week.intent",
-                client="https://claude.ai",
+                client=request_events.CLIENT_UNVERIFIED,
                 protocol="2026-07-28",
                 intervals_calls=None,
                 duration_ms=42,
@@ -76,7 +130,7 @@ class RequestEventsTests(unittest.TestCase):
                 "tool": "prepareCoachDecision",
                 "outcome": "blocked:invalid_request",
                 "field": "change_request.week.intent",
-                "client": "https://claude.ai",
+                "client": "unverified",
                 "protocol": "2026-07-28",
                 "intervals_calls": None,
                 "duration_ms": 42,

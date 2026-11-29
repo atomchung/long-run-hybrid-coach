@@ -5595,6 +5595,69 @@ class RequestEventRecordMcpTests(McpTestCase):
         self.assertNotEqual(detail, row["field"])
         self.assertIn(row["field"], detail)
 
+    def test_a_provider_failure_records_no_field(self):
+        # The access line's provider failures open with the provider's hostname, which
+        # reads as a dotted lowercase path; the column must stay null for them.
+        self.fake.read_status = 500
+
+        result = self.call_and_wait("startCoachSession", {"all_clear": True})
+
+        self.assertTrue(result.get("isError"), result)
+        payload = self.tool_payload(result)
+        self.assertEqual("provider_error", payload["error"])
+        (row,) = request_events.read_rows(self.events_path)
+        self.assertEqual("blocked:provider_error", row["outcome"])
+        self.assertIsNone(row["field"])
+
+    def test_a_call_carrying_a_protocol_revision_records_that_revision(self):
+        revision = mcp_sdk_transport.HANDSHAKE_PROTOCOL_VERSIONS[-1]
+
+        self.call_and_wait(
+            "getCoachState", headers={"MCP-Protocol-Version": revision}
+        )
+
+        (row,) = request_events.read_rows(self.events_path)
+        self.assertEqual(revision, row["protocol"])
+
+    def test_a_call_that_spends_intervals_quota_records_the_count_and_one_that_spends_none_records_null(self):
+        before = len(self.fake.calls)
+        self.call_and_wait("startCoachSession", {"all_clear": True})
+        spent = len(self.fake.calls) - before
+        self.call_and_wait("exportOwnerData")
+
+        spending, free = request_events.read_rows(self.events_path)
+        self.assertEqual("startCoachSession", spending["tool"])
+        self.assertGreaterEqual(spent, 2)
+        self.assertEqual(spent, spending["intervals_calls"])
+        self.assertEqual("exportOwnerData", free["tool"])
+        self.assertIsNone(free["intervals_calls"])
+
+    def test_the_client_column_holds_a_bounded_value_and_never_a_registrant_chosen_origin(self):
+        registrant_origin = "https://new-agent.example"
+        unverified = token_envelope.seal(
+            {
+                "intervals_token": TOKEN_A,
+                "aud": self.base_url + "/mcp",
+                "scope": ",".join(self.config.intervals_oauth_scopes),
+                "iat": int(self.now.timestamp()),
+                "client_origin": registrant_origin,
+            },
+            kind=token_envelope.ACCESS_TOKEN,
+            key=HMAC_KEY,
+        )
+
+        self.call_and_wait("getCoachState", bearer=unverified)
+        # The control: the ordinary bearer carries no origin claim, as one issued for a
+        # verified platform or a loopback client does not, and is not called unverified.
+        self.call_and_wait("getCoachState")
+
+        flagged, ordinary = request_events.read_rows(self.events_path)
+        self.assertEqual("unverified", flagged["client"])
+        self.assertIsNone(ordinary["client"])
+        self.assertNotIn(
+            "new-agent", json.dumps(request_events.read_rows(self.events_path))
+        )
+
     def test_a_request_that_calls_no_tool_records_nothing(self):
         before = self.log_handler.emitted
         self.rpc("tools/list", {})

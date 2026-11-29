@@ -175,8 +175,10 @@ delivery first is the fix.
   identity content (`docs/ops/security-events.md`).
 - **The tool-call record** (full product only) keeps one row per tool call for 90 days on
   the deployment's own volume, then deletes it: time, your opaque log reference, tool,
-  outcome, the field a refusal named, the client and how long the call took. Never an
-  argument, a result or anything you said (`docs/ops/read-usage-stats.md`).
+  outcome, the field a request or plan validation refusal named, whether the client was an
+  unverified one (never its address), the protocol revision, how many Intervals calls it
+  spent and how long it took. Never an argument, a result or anything you said
+  (`docs/ops/read-usage-stats.md`).
 
 ## The difference in one line each
 

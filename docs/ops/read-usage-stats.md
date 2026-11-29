@@ -80,11 +80,12 @@ the same facts on its own volume, in `request-events.db` beside `identity.db`, f
 | `at` | when the call was answered, UTC, seconds |
 | `account` | the same 16-character keyed handle the access line prints as `owner=` |
 | `tool`, `outcome` | the tool name and the gateway's outcome vocabulary (`passed`, `no_plan_state`, `blocked:<code>`) |
-| `field` | the field path a refusal named, lowercase identifiers and indices only (`initialization_request.availability`), else null |
-| `client` | the origin the token was issued to (`https://claude.ai`, `https://chatgpt.com`, `local`, ...) |
+| `field` | the field path a request or plan validation refusal (`invalid_request`, `validation_failed`) opens with, lowercase identifiers and indices only (`initialization_request.availability`), else null. Never set for a provider failure or any other code, and never the sentence around the path |
+| `client` | one of two values: `unverified` when the bearer carries the callback origin of a client nobody has verified, otherwise null. The origin string itself, which an anonymous registrant chose, is never stored. Null is a verified platform (claude.ai, ChatGPT), a loopback client, or a token minted before the claim existed; the call does not say which, and the per-call path does not read the registry to find out. Which platform carried an account in is `entry_origins` in the identity registry, once per account |
 | `protocol`, `intervals_calls`, `duration_ms` | the revision the request was served on, Intervals calls spent, time to answer |
 
-Never an argument, a result, a detail sentence, or anything an athlete said.
+Never an argument, a result, a detail sentence, a client-chosen origin, or anything an athlete
+said.
 
 Why this does not reopen #408: the transport writes the row after the response has gone
 out; no tool writes it, nothing a tool reads reads it, and the registry and owner store stay
@@ -101,8 +102,9 @@ railway ssh --service long-run-hybrid-coach \
   "python3 -c \"from garmin_coach_loop import request_events as r; import json; print(json.dumps(r.read_rows('/data/request-events.db')))\""
 ```
 
-Operator tooling that reads it maps `account` to an account on the volume with the
-deployment's key, the same way the weekly counter does, and prints no owner id.
+A per-account report lives outside this repository. Inside it, the record is read with
+`request_events.read_rows`, and `account` is the keyed handle only: turning a handle into an
+account needs the deployment's key and the registry, and is that outside tooling's job.
 
 ## The report
 

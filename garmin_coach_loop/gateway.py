@@ -8429,7 +8429,7 @@ class CoachGatewayHandler(BaseHTTPRequestHandler):
                 tool=quota.tool,
                 outcome=quota.outcome,
                 field=quota.field,
-                client=client_origin,
+                client=request_events.client_class(client_origin),
                 protocol=protocol.strip().removeprefix("protocol=") or None,
                 intervals_calls=quota.calls or None,
                 duration_ms=int((time.monotonic() - started) * 1000),
@@ -8627,10 +8627,12 @@ class CoachGatewayHandler(BaseHTTPRequestHandler):
                 # the line for a refusal and the line for a success are the same line.
                 note_tool_outcome(f"blocked:{exc.code}")
                 # Which field, for the operator's 90-day record only (issue #556): a path
-                # of identifiers and indices lifted out of the refusal, never its sentence.
+                # of identifiers and indices lifted out of a request or plan validation
+                # refusal, never its sentence, and nothing for any other code.
                 validation = exc.extra.get("validation")
                 note_tool_refusal_field(
                     request_events.refused_field(
+                        exc.code,
                         exc.detail,
                         validation.get("errors") if isinstance(validation, dict) else None,
                     )
