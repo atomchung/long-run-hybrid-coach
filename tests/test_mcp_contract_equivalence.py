@@ -181,6 +181,56 @@ class DeclaredContractChangeTests(unittest.TestCase):
             with self.subTest(unpinned=unpinned.split(":")[1]):
                 self.assertFalse(gate.covered_by_pins([*covered, unpinned]))
 
+    @staticmethod
+    def surface(instructions, *, prompt_text=None, extra_message=False):
+        messages = [{"role": "user", "content": {"type": "text", "text": prompt_text or instructions}}]
+        if extra_message:
+            messages.append({"role": "user", "content": {"type": "text", "text": "more"}})
+        return {
+            "instructions": instructions,
+            "prompt_bodies": {
+                "coach_orchestration": {"description": "d", "messages": messages, "resultType": "x"},
+                "coach_training_judgment": {
+                    "messages": [{"role": "user", "content": {"type": "text", "text": "judgment"}}]
+                },
+            },
+        }
+
+    def test_a_prompt_that_is_the_instructions_moves_under_their_pin(self):
+        """Changing orchestration.md moves `instructions` and the `coach_orchestration`
+        prompt together, because the prompt's one message is that text. The instructions
+        pin states both; refusing the prompt made every declared instructions change fail."""
+        carried = gate.prompts_carrying_instructions(
+            self.surface("old"), self.surface("new"), self.surface("new")
+        )
+        self.assertEqual(frozenset({"coach_orchestration"}), carried)
+        moved = [
+            "legacy: instructions changed:\n    base: a\n    served: b",
+            "modern: prompt coach_orchestration changed:\n    base: a\n    served: b",
+        ]
+        self.assertTrue(gate.covered_by_pins(moved, carried))
+        self.assertFalse(gate.covered_by_pins(moved))
+        # The other prompt is not the instructions, so its pin does not reach it.
+        self.assertFalse(
+            gate.covered_by_pins(
+                [*moved, "legacy: prompt coach_training_judgment changed:\n    base: a\n    served: b"],
+                carried,
+            )
+        )
+
+    def test_a_prompt_that_says_anything_else_is_not_carried(self):
+        """The harmful case: a prompt that differs from the instructions on any one surface,
+        or carries a second message, could move without the pin saying so."""
+        for served in (
+            self.surface("new", prompt_text="new, plus a sentence"),
+            self.surface("new", extra_message=True),
+        ):
+            with self.subTest(served=served["prompt_bodies"]["coach_orchestration"]):
+                self.assertEqual(
+                    frozenset(),
+                    gate.prompts_carrying_instructions(self.surface("old"), served, self.surface("new")),
+                )
+
     def test_pins_are_read_from_the_profile_module_text(self):
         text = Path(gate.ROOT / "garmin_coach_loop" / "profile_hybrid.py").read_text(encoding="utf-8")
         pins = gate.profile_pins(text)

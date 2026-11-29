@@ -26,9 +26,11 @@ migration is in a position to do.
 ``--accept-declared`` is how a deliberate change says so: it passes a difference only
 when the product profile's reviewed pins (``TOOL_CATALOGUE_SHA256`` and
 ``INSTRUCTIONS_SHA256``) moved from the base ref's to exactly what this checkout serves,
-and only a difference those pins cover -- the tools and the instructions. The difference
-is still printed in full. A pin left behind, a pin moved to anything but the served
-bytes, a moved prompt or server name, or two protocol eras that disagree still fail.
+and only a difference those pins cover -- the tools and the instructions, plus a prompt
+whose whole body is the instructions on every surface compared, which the instructions
+pin covers by construction. The difference is still printed in full. A pin left behind,
+a pin moved to anything but the served bytes, any other moved prompt or server name, or
+two protocol eras that disagree still fail.
 """
 
 from __future__ import annotations
@@ -377,16 +379,55 @@ def base_profile_pins(ref: str, product: str) -> dict[str, str]:
 
 
 # The differences a profile pin covers: a tool added, removed or changed field by field,
-# the catalogue digest, and the instructions. Prompts and the server's name are not pinned.
+# the catalogue digest, and the instructions. Prompts and the server's name are not pinned,
+# with one exception the caller has to establish: a prompt whose body *is* the
+# instructions (`prompts_carrying_instructions`) cannot move without them, so the
+# instructions pin already states it.
 _PINNED_DIFFERENCE = re.compile(
     r"^(?:legacy|modern): (?:tool (?:added|removed): |[A-Za-z0-9_]+\.[A-Za-z0-9_]+ changed:"
     r"|catalogue_sha256 changed:|instructions changed:)"
 )
+_PROMPT_DIFFERENCE = re.compile(r"^(?:legacy|modern): prompt ([A-Za-z0-9_]+) changed:")
 
 
-def covered_by_pins(differences: list[str]) -> bool:
+def prompts_carrying_instructions(*surfaces: dict[str, Any]) -> frozenset[str]:
+    """The prompts whose body is one message holding exactly that surface's instructions,
+    on every surface given.
+
+    ``coach_orchestration`` is served that way, so changing the orchestration text moves
+    it as surely as it moves ``instructions``. Checked on the bytes of the base and of
+    each served era rather than assumed from the name: a prompt that ever says something
+    the instructions do not is no longer covered by their pin.
+    """
+    carried: frozenset[str] | None = None
+    for surface in surfaces:
+        here = set()
+        for name, body in (surface.get("prompt_bodies") or {}).items():
+            messages = _without_era_envelope(body).get("messages") if isinstance(body, dict) else None
+            if (
+                isinstance(messages, list)
+                and len(messages) == 1
+                and isinstance(messages[0], dict)
+                and isinstance(messages[0].get("content"), dict)
+                and messages[0]["content"].get("text") == surface.get("instructions")
+            ):
+                here.add(name)
+        carried = frozenset(here) if carried is None else carried & here
+    return carried or frozenset()
+
+
+def covered_by_pins(
+    differences: list[str], instruction_prompts: frozenset[str] = frozenset()
+) -> bool:
     """Whether every difference is one the profile's two pins can declare."""
-    return all(_PINNED_DIFFERENCE.match(item) for item in differences)
+
+    def covered(item: str) -> bool:
+        if _PINNED_DIFFERENCE.match(item):
+            return True
+        prompt = _PROMPT_DIFFERENCE.match(item)
+        return bool(prompt and prompt.group(1) in instruction_prompts)
+
+    return all(covered(item) for item in differences)
 
 
 def declared_change(
@@ -447,7 +488,10 @@ def main() -> int:
         and arguments.accept_declared
         and eras_agree
         and health_data is None
-        and covered_by_pins(differences)
+        and covered_by_pins(
+            differences,
+            prompts_carrying_instructions(base, readings["legacy"], readings["modern"]),
+        )
         and declared_change(
             base_profile_pins(arguments.base, arguments.product),
             profile_pins((ROOT / "garmin_coach_loop" / f"profile_{arguments.product}.py").read_text(encoding="utf-8")),
