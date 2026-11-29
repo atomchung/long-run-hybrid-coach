@@ -6045,7 +6045,9 @@ class CoachGateway:
                 state_dir,
                 sport=body.get("sport"),
                 date=body.get("date"),
-                started_at=body.get("started_at"),
+                # Absent and null are different statements: absent selects nothing and
+                # lists the candidates, null names the session that has no start time.
+                started_at=body.get("started_at", athlete_evidence.NOT_GIVEN),
                 timezone_name=timezone_name,
                 now=now,
             )

@@ -1127,6 +1127,70 @@ class SpokenAndImportedTests(unittest.TestCase):
         self.assertTrue(result["retracted"])
         self.assertEqual(40, result["removed"]["duration_minutes"])
 
+    def _a_spoken_swim_beside_the_imported_one(self):
+        record_activity_summary(
+            self.state_dir, sport="swimming", duration_minutes=20, date="2026-08-11",
+            now=NOW,
+        )
+
+    def test_an_omitted_start_time_still_lists_both_swims_and_removes_neither(self):
+        self._a_spoken_swim_beside_the_imported_one()
+
+        result = retract_activity_summary(
+            self.state_dir, sport="swimming", date="2026-08-11", now=NOW
+        )
+
+        self.assertFalse(result["retracted"])
+        self.assertIsNone(result["removed"])
+        self.assertEqual(
+            [None, "2026-08-11 07:00:00"],
+            sorted((row["started_at"] for row in result["candidates"]), key=lambda v: v or ""),
+        )
+        self.assertEqual(4, len(load_evidence(self.state_dir)["reported_activities"]))
+
+    def test_an_explicit_null_start_time_removes_only_the_spoken_swim(self):
+        """A spoken session is stored with no start time, so null is the only way to name it."""
+        self._a_spoken_swim_beside_the_imported_one()
+
+        result = retract_activity_summary(
+            self.state_dir, sport="swimming", date="2026-08-11", started_at=None, now=NOW
+        )
+
+        self.assertTrue(result["retracted"])
+        self.assertEqual(20, result["removed"]["duration_minutes"])
+        self.assertIsNone(result["removed"]["started_at"])
+        stored = [
+            row for row in load_evidence(self.state_dir)["reported_activities"]
+            if row["date"] == "2026-08-11" and row["sport"] == "swimming"
+        ]
+        self.assertEqual([40], [row["duration_minutes"] for row in stored])
+
+    def test_an_explicit_null_start_time_finding_no_spoken_session_removes_nothing(self):
+        """Control: null selects records with no start time, never the imported one."""
+        result = retract_activity_summary(
+            self.state_dir, sport="swimming", date="2026-08-11", started_at=None, now=NOW
+        )
+
+        self.assertTrue(result["retracted"])
+        self.assertIsNone(result["removed"])
+        self.assertEqual(3, len(load_evidence(self.state_dir)["reported_activities"]))
+
+    def test_a_string_start_time_still_selects_the_imported_swim_beside_a_spoken_one(self):
+        self._a_spoken_swim_beside_the_imported_one()
+
+        result = retract_activity_summary(
+            self.state_dir, sport="swimming", date="2026-08-11",
+            started_at="2026-08-11 07:00:00", now=NOW,
+        )
+
+        self.assertTrue(result["retracted"])
+        self.assertEqual(40, result["removed"]["duration_minutes"])
+        stored = [
+            row for row in load_evidence(self.state_dir)["reported_activities"]
+            if row["date"] == "2026-08-11" and row["sport"] == "swimming"
+        ]
+        self.assertEqual([20], [row["duration_minutes"] for row in stored])
+
     def test_imported_sessions_reach_the_coach_labelled_and_beside_nothing_else(self):
         summaries = reported_activity_summaries(load_evidence(self.state_dir), _window())
 

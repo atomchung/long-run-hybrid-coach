@@ -227,6 +227,7 @@ __all__ = [
     "ATHLETE_EVIDENCE_VERSION",
     "ATHLETE_REPORTED_SOURCE",
     "BODY_MEASUREMENT_BOUNDS",
+    "NOT_GIVEN",
     "PRESCRIBED_CONFIRMED_SOURCE",
     "REPORTABLE_SPORTS",
     "SUBJECTIVE_STATE_MAX_CHARS",
@@ -2785,12 +2786,22 @@ def _replaced_activity_note(
     )
 
 
+class _NotGiven:
+    """The type of ``NOT_GIVEN``: an argument that was left out, which ``None`` is not."""
+
+    def __repr__(self) -> str:
+        return "NOT_GIVEN"
+
+
+NOT_GIVEN: Any = _NotGiven()
+
+
 def retract_activity_summary(
     state_dir: Path | str,
     *,
     sport: Any,
     date: Any = None,
-    started_at: Any = None,
+    started_at: Any = NOT_GIVEN,
     duration_minutes: Any = None,
     distance_km: Any = None,
     subjective_feel: Any = None,
@@ -2820,6 +2831,12 @@ def retract_activity_summary(
     ``candidates`` lists what it found, each with its start time and duration, and
     ``started_at`` picks one. Deleting the wrong session silently is the one outcome worth
     a second turn of conversation to avoid.
+
+    ``started_at`` has three meanings: left out (``NOT_GIVEN``) selects nothing and so
+    lists every candidate; a string selects the record stored with that start time; an
+    explicit ``None`` selects the records stored with none. A spoken summary is stored
+    with no start time by construction, so null is the only name it has once an imported
+    session of the same sport shares its day.
     """
     if (
         duration_minutes is not None
@@ -2837,11 +2854,14 @@ def retract_activity_summary(
         )
     parsed_sport = sport.strip().lower()
     day = _reported_date(date, today=athlete_today(timezone_name, now)).isoformat()
-    if started_at is not None and (not isinstance(started_at, str) or not started_at.strip()):
+    if started_at is not NOT_GIVEN and started_at is not None and (
+        not isinstance(started_at, str) or not started_at.strip()
+    ):
         raise AthleteEvidenceError("started_at must be a non-empty string or null")
     # Matched as the stored string rather than as a moment. It is the value this product
     # handed back in `candidates`, so an athlete choosing one of them is choosing a label,
     # and re-parsing it into a time would only add a way for the choice to miss.
+    filter_on_start = started_at is not NOT_GIVEN
     selected_start = started_at.strip() if isinstance(started_at, str) else None
 
     root = resolve_state_root(state_dir)
@@ -2853,17 +2873,19 @@ def retract_activity_summary(
         evidence = load_evidence(root)
         activities = evidence["reported_activities"]
         positions = _activity_positions(activities, day, parsed_sport)
-        if selected_start is not None:
+        if filter_on_start:
             positions = [
                 index
                 for index in positions
-                if str(activities[index].get("started_at") or "") == selected_start
+                if str(activities[index].get("started_at") or "") == (selected_start or "")
             ]
         if not positions:
             on_record = _names_on_record(activities, day, "sport")
             miss_note = f"no {parsed_sport} summary for {day} was found to retract"
             if selected_start is not None:
                 miss_note += f" starting {selected_start}"
+            elif filter_on_start:
+                miss_note += " without a start time"
             if on_record:
                 miss_note += f"; on record for that day: {', '.join(on_record)}"
             return {
