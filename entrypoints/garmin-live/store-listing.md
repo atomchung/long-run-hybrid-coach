@@ -8,7 +8,7 @@ listed watches; the resource compiler scales it down for the rest), come from
 `store_assets.py` beside the sprite generator.
 
 - **Developer display name:** chosen in the dashboard; it may not contain spaces.
-- **App name:** Long Run Hybrid Coach
+- **App name:** PacePal Run
 - **Activity types:** Running.
 - **Requires payment:** no.
 - **Privacy policy:** https://paceandstaystrong.com/privacy.html#watch-field
@@ -19,7 +19,7 @@ listed watches; the resource compiler scales it down for the rest), come from
 
 Ask your AI coach about the run the moment you stop the watch.
 
-Coach is a running data field. While you run it sends your run to Long Run Hybrid Coach, so the
+PacePal Run is a running data field. While you run it sends your run to Long Run Hybrid Coach, so the
 coach in your AI chat can recap it as soon as you stop, without waiting for the activity to sync.
 
 On the watch:
@@ -51,7 +51,7 @@ Support: paceandstaystrong.com/support.html
 
 停錶那一刻，就能問 AI 教練這一趟跑得怎麼樣。
 
-Coach 是跑步用的資料欄位。跑步時它把這一趟送到 Long Run Hybrid Coach，停錶後在 AI 對話裡就能請教練回顧，
+PacePal Run 是跑步用的資料欄位。跑步時它把這一趟送到 Long Run Hybrid Coach，停錶後在 AI 對話裡就能請教練回顧，
 不用等活動同步。
 
 手錶上會看到：

@@ -1,4 +1,4 @@
-# Coach data field (Long Run Hybrid Coach)
+# PacePal Run, the data field for Long Run Hybrid Coach
 
 A Connect IQ data field for the full Coach product. Add **Coach** to a data screen of a
 running activity, as a one-field page. While the timer runs it sends a sample about every five
