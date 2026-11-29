@@ -56,8 +56,10 @@ gets bound. Intervals.icu plays no part in pairing.
    `connectWatch(code)`, binds the code to the owner behind that MCP connection. Its result says
    what the field sends, that runs are kept 24 h, and that removing the field stops it.
 3. The watch, polling with its secret, receives a write-only device credential, stores it in
-   `Application.Storage` (encrypted for Store-signed apps) and shows `Connected` with the
-   account's masked email (`t***@gmail.com`), so the athlete sees whose account it joined.
+   `Application.Storage` (encrypted for Store-signed apps) and, before each run, shows the
+   account's masked email (`t***@gmail.com`) where pace, time and distance will be. The
+   `connectWatch` reply names the full email, read then and not stored, so the athlete
+   confirms whose account it joined in the conversation.
 
 The same steps work for an athlete who signed in with Google and has no Intervals.icu: the code
 binds to whichever account the chat is signed in to.

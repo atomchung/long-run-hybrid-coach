@@ -1574,11 +1574,19 @@ _ATTEMPT_CLEAR_OUTPUT = _output(
 # sentences; the model relays them.
 _WATCH_CONNECT_OUTPUT = _output(
     {
+        "account_email": {
+            "type": ["string", "null"],
+            "description": (
+                "The full email of the account this conversation is signed in to, read "
+                "now and not stored, or null when it could not be read. Say it to the "
+                "athlete in full: it is how they confirm the watch joined their account."
+            ),
+        },
         "account_label": {
             "type": ["string", "null"],
             "description": (
-                "The masked email the watch shows once it picks the pairing up, or null "
-                "when the account's email could not be read."
+                "The masked email the watch shows before each run once it picks the "
+                "pairing up, or null when the account's email could not be read."
             ),
         },
         "watch": {"type": "string"},

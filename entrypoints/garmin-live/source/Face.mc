@@ -190,12 +190,7 @@ module Face {
 
     // Heart rate large on top, pace | time | distance under icons, the lane below.
     function numbers(p as Painter, hr, pace, time, dist) as Void {
-        heart(p, 110, 126, 1.4);
-        var hrText = (hr == null) ? "--" : hr.format("%d");
-        p.text(242, 132, p.fit(hrText, [Graphics.FONT_NUMBER_THAI_HOT, Graphics.FONT_NUMBER_HOT], 230), hrText, Ink.CREAM);
-        p.pen(2, Ink.LINE);
-        p.line(30, 196, 424, 196);
-        p.line(38, 296, 416, 296);
+        heartRate(p, hr);
         p.line(166, 206, 166, 286);
         p.line(288, 206, 288, 286);
         shoe(p, 105, 224);
@@ -205,6 +200,35 @@ module Face {
         p.text(105, 264, p.fit(pace, fonts, 112), pace, Ink.CREAM);
         p.text(227, 264, p.fit(time, fonts, 112), time, Ink.CREAM);
         p.text(349, 264, p.fit(dist, fonts, 112), dist, Ink.CREAM);
+    }
+
+    // Heart rate and the rules around the middle row; the pen is left on the rule colour.
+    function heartRate(p as Painter, hr) as Void {
+        heart(p, 110, 126, 1.4);
+        var hrText = (hr == null) ? "--" : hr.format("%d");
+        p.text(242, 132, p.fit(hrText, [Graphics.FONT_NUMBER_THAI_HOT, Graphics.FONT_NUMBER_HOT], 230), hrText, Ink.CREAM);
+        p.pen(2, Ink.LINE);
+        p.line(30, 196, 424, 196);
+        p.line(38, 296, 416, 296);
+    }
+
+    // Before the run, where pace, time and distance would all read zero: the pairing code on
+    // one line, or the account address on two (second is null for one line).
+    function banner(p as Painter, hr, first, second) as Void {
+        heartRate(p, hr);
+        if (second == null) {
+            p.text(227, 246, p.fit(first, [Graphics.FONT_LARGE, Graphics.FONT_MEDIUM, Graphics.FONT_SMALL], 380), first, Ink.CREAM);
+            return;
+        }
+        var fonts = [Graphics.FONT_MEDIUM, Graphics.FONT_SMALL, Graphics.FONT_TINY, Graphics.FONT_XTINY];
+        var font = p.fit(first, fonts, 380);
+        var other = p.fit(second, fonts, 380);
+        // One size for both lines: the smaller of the two fits.
+        if (p.dc.getFontHeight(other) < p.dc.getFontHeight(font)) {
+            font = other;
+        }
+        p.text(227, 228, font, first, Ink.CREAM);
+        p.text(227, 266, font, second, Ink.DIM);
     }
 
     // A whole-kilometre (or mile) flag at design x; gold once the runner has passed it.

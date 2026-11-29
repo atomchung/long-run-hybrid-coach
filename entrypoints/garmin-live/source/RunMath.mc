@@ -84,6 +84,25 @@ module RunMath {
         return :rest;
     }
 
+    // The account address as the two lines the field shows it on: what comes before the last
+    // "@", then the "@" and the domain. A value with no "@" in the middle stays one line.
+    function accountLines(value) as Lang.Array {
+        var at = null;
+        var rest = value;
+        var offset = 0;
+        var found = rest.find("@");
+        while (found != null) {
+            at = offset + found;
+            offset = at + 1;
+            rest = value.substring(offset, value.length());
+            found = rest.find("@");
+        }
+        if (at == null || at == 0 || at == value.length() - 1) {
+            return [value, null];
+        }
+        return [value.substring(0, at), value.substring(at, value.length())];
+    }
+
     // Largest whole number not above value, for scroll positions that can be negative.
     function floorDiv(value, divisor) {
         var q = (value / divisor).toNumber();

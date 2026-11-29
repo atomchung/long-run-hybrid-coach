@@ -25,6 +25,24 @@ class CapturingPairing extends Pairing {
     function last() { return requests[requests.size() - 1]; }
 }
 
+class ShowingPairing extends Pairing {
+    function initialize() {
+        Pairing.initialize("https://example.invalid");
+    }
+    function credential() { return null; }
+    function shownCode() { return "K7P4 QX9A"; }
+    function resting() { return false; }
+    function failing() { return false; }
+    function pump(ticks) { }
+}
+
+class ShowingField extends LiveCoachField {
+    function initialize() {
+        LiveCoachField.initialize();
+    }
+    function newPairing(origin) { return new ShowingPairing(); }
+}
+
 function codeReply(code, ttl) {
     return {"code" => code, "expires_in" => ttl, "interval" => 5};
 }
@@ -76,10 +94,11 @@ function aCodeThatIsRefusedOrRunsOutIsReplaced(logger) {
 }
 
 (:test)
-function threeCodesThenItWaitsForTheNextRun(logger) {
+function sixCodesThenItWaitsForTheNextRun(logger) {
     var pairing = new CapturingPairing();
     var ticks = 0;
-    for (var i = 0; i < 3; i += 1) {
+    for (var i = 0; i < Pairing.MAX_CODES; i += 1) {
+        Test.assert(!pairing.resting());
         pairing.pump(ticks);
         pairing.handle(200, codeReply("K7P4QX9A", 10), "ask", ticks);
         ticks += 11000;
@@ -137,5 +156,18 @@ function forgettingTheCredentialStartsOver(logger) {
     Test.assert(pairing.credential() == null && pairing.account() == null);
     pairing.pump(0);
     Test.assert(pairing.requests.size() == 1);
+    return true;
+}
+
+(:test)
+function theCodeTakesTheRowOfZerosBeforeTheRun(logger) {
+    Test.assert(Pairing.MAX_CODES == 6);
+    var field = new ShowingField();
+    field.unpaired(true, 1000);
+    Test.assert(field.linkState() == LiveCoachField.LINK_CODE);
+    var lines = field.bannerLines();
+    Test.assert(lines[0].equals("K7P4 QX9A") && lines[1] == null);
+    field.unpaired(false, 2000);
+    Test.assert(field.bannerLines() == null);
     return true;
 }

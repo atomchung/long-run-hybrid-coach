@@ -404,8 +404,9 @@ WATCH_STOP = (
 WATCH_CODE_NOT_ACCEPTED = (
     "No pairing waits under this code for this account: mistyped, more than 10 minutes "
     "old, already used, or said first in another conversation. Ask the athlete to open Run "
-    "without starting it and read the code the field shows now; if it says Not connected, "
-    "close Run and open it again. If it already shows Connected with an address that is "
+    "without starting it and read the code the field shows now in place of pace, time and "
+    "distance; if it shows a crossed-out link instead, close Run and open it again. If it "
+    "shows an address instead of a code, the watch is already paired: when that address is "
     "not theirs, they uninstall the field, install it again and pair from here."
 )
 
@@ -2813,9 +2814,11 @@ class CoachGateway:
     def connect_watch(self, owner_id: str, token: str, body: dict[str, Any]) -> dict[str, Any]:
         """Bind the code a watch shows to this connection's account (``connectWatch``).
 
-        The label the watch will show is the account's Intervals email, masked before it
-        is stored. A label that cannot be read costs the label, never the pairing: the
-        account is the one this connection authenticated as either way.
+        The account's Intervals email is read now. The reply carries it in full, so the
+        athlete can tell whether this conversation is signed in to their own account; it is
+        not stored. The label the watch will show is the same address masked, and that is
+        what is stored. An email that cannot be read costs the address and the label, never
+        the pairing: the account is the one this connection authenticated as either way.
         """
         if not self.config.watch_pairing:
             raise GatewayError(HTTPStatus.NOT_FOUND, "not_found")
@@ -2830,11 +2833,10 @@ class CoachGateway:
                 f"Too many codes from this account; try again in {wait} seconds.",
             )
         account = self._connected_account(owner_id, token)
-        label = (
-            connected_account.masked_email(account.get("email"))
-            if account.get("resolution") == connected_account.RESOLVED
-            else None
-        )
+        email = account.get("email") if account.get("resolution") == connected_account.RESOLVED else None
+        label = connected_account.masked_email(email)
+        # The address a label could be made from, and only then: one checked address or none.
+        address = email.strip() if label is not None else None
         try:
             claimed = claim_watch_pairing(
                 self.config.identity_db_path,
@@ -2858,18 +2860,29 @@ class CoachGateway:
                 **self._envelope(),
                 "detail": WATCH_CODE_NOT_ACCEPTED,
             }
-        # The field has no words: before a run it shows the account's masked email, or a
-        # link icon when the provider gave no address.
-        shown = label if label else "a link icon"
+        # The field has no words: before a run it shows the account's masked email where
+        # pace, time and distance will be, or a link icon when the provider gave no address.
+        if label:
+            shown = f"{label} where pace, time and distance will be"
+            whose = (
+                f"This conversation is signed in to {address}: tell the athlete that "
+                "address in full. If it is not theirs"
+            )
+        else:
+            shown = "a link icon beside the trail"
+            whose = (
+                "The account's email could not be read, so name no address. If the athlete "
+                "did not mean the Intervals.icu account this conversation is signed in to"
+            )
         return {
             "status": "connected",
             **self._envelope(),
+            "account_email": address,
             "account_label": label,
             "watch": (
-                f"Within a few seconds the field stops showing the code and shows {shown}. "
-                "If that is not the athlete's address, this conversation is signed in to "
-                "another account: they uninstall the field, install it again, and say the "
-                "new code in a conversation signed in to the right one."
+                f"Within a few seconds the field stops showing the code and, before each "
+                f"run, shows {shown}. {whose}, they uninstall the field, install it again, "
+                "and say the new code in a conversation signed in to the right account."
             ),
             "sends": WATCH_FIELD_SENDS,
             "kept": WATCH_RUN_KEPT,
