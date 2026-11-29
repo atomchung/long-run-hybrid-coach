@@ -291,7 +291,7 @@
         "destructiveHint": true
       },
       "justifications": {
-        "read_only_justification": "Binds a pairing code to this account in the service's own identity registry, so it changes state.",
+        "read_only_justification": "Binds a pairing code to this account, or issues one for the watch's settings, in the service's own identity registry, so it changes state.",
         "open_world_justification": "Writes only this service's own registry; nothing is published and no third-party account, Intervals included, is changed.",
         "destructive_justification": "The watch that picks the pairing up replaces any watch this account paired before, which then stops sending, so it is not purely additive."
       }

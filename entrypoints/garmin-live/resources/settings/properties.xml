@@ -1,0 +1,5 @@
+<resources>
+    <properties>
+        <property id="pairingCode" type="string"></property>
+    </properties>
+</resources>

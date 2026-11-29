@@ -113,6 +113,8 @@ from .identity import (
     WATCH_PAIRING_ISSUED,
     IdentityError,
     claim_watch_pairing,
+    issue_phone_pairing,
+    redeem_phone_pairing,
     ensure_registry,
     lookup_or_create_owner,
     owner_for_fingerprint,
@@ -350,19 +352,25 @@ TRUSTED_CLIENT_ORIGINS: tuple[str, ...] = (
 )
 
 
-# The watch data field's three routes. None carries an MCP bearer: a watch asks for a
-# pairing code with only a secret of its own, polls with the code and that secret, and
-# uploads with the device credential the poll issued. They exist only where watch pairing
+# The watch data field's four routes. None carries an MCP bearer: a watch asks for a
+# pairing code with only a secret of its own, polls with the code and that secret, or
+# redeems a code the conversation issued and the athlete pasted into its settings; it
+# uploads with the device credential either way issued. They exist only where watch pairing
 # does (`GatewayConfig.watch_pairing`); everywhere else they are 404, like any unknown path.
 WATCH_PAIRING_PATH = "/v1/watch/pairings"
 WATCH_PAIRING_POLL_PATH = "/v1/watch/pairings/poll"
+WATCH_PAIRING_REDEEM_PATH = "/v1/watch/pairings/redeem"
 LIVE_RUN_PATH = "/v1/live-run/samples"
 WATCH_ROUTES: dict[str, tuple[str, str]] = {
     WATCH_PAIRING_PATH: ("POST", "watch_pairing_start"),
     WATCH_PAIRING_POLL_PATH: ("POST", "watch_pairing_poll"),
+    WATCH_PAIRING_REDEEM_PATH: ("POST", "watch_pairing_redeem"),
     LIVE_RUN_PATH: ("POST", "live_run_samples"),
 }
 WATCH_PAIRING_TTL_SECONDS = 600
+# A code for the phone settings has to outlast installing the field, finding its settings
+# and the watch's next background look, which runs every half hour at the slowest.
+WATCH_PHONE_CODE_TTL_SECONDS = 86_400
 # How often a watch showing a code asks whether it was said (RFC 8628's `interval`).
 WATCH_POLL_INTERVAL_SECONDS = 5
 _WATCH_SECRET = re.compile(r"[A-Za-z0-9_-]{32,256}")
@@ -373,6 +381,8 @@ _WATCH_SECRET = re.compile(r"[A-Za-z0-9_-]{32,256}")
 _WATCH_ADDRESS_LIMITS: dict[str, tuple[int, int]] = {
     "watch_pairing_start": (10, 600),
     "watch_pairing_poll": (60, 60),
+    # A watch redeems at most once per background run, five minutes apart at the fastest.
+    "watch_pairing_redeem": (10, 600),
     "live_run_samples": (240, 60),
 }
 _WATCH_UPLOADS_PER_ACCOUNT = (30, 60)
@@ -381,6 +391,13 @@ _WATCH_UPLOADS_PER_ACCOUNT = (30, 60)
 # a caller with many addresses grow the table without end. Only a watch not yet paired
 # asks, at most three times each time Run opens; when this is spent, watches wait.
 _WATCH_STARTS_OVERALL = (120, 600)
+# Redeem attempts per ten minutes from everyone together. The per-address count rests on
+# the edge setting `X-Real-IP` (see `_client_address`), so a caller able to vary it is held
+# here instead: 120 guesses per ten minutes keeps a live code out of reach at 30**8. A
+# watch redeems at most once per background look, five minutes apart at the fastest, so
+# 120 is sixty watches pairing in the same ten minutes; when it is spent, a watch gets 429,
+# keeps its code and asks again on its next look.
+_WATCH_REDEEMS_OVERALL = (120, 600)
 # How many codes one account may say per ten minutes. Guessing a code someone else's
 # watch shows is already hopeless at 30**8; this keeps it so for a client that loops.
 _WATCH_CLAIMS_PER_ACCOUNT = (10, 600)
@@ -403,6 +420,15 @@ WATCH_STOP = (
     "Remove the Coach field from the run's data screens, or uninstall it, and nothing "
     "more is sent. Pairing another watch to this account retires this one. To pair this "
     "watch to a different account, uninstall the field and install it again first."
+)
+WATCH_PASTE = (
+    "Install the PacePal Run field from the Connect IQ app if it is not on the watch yet. "
+    "Then, in the Connect IQ app: the watch, PacePal Run, Settings; paste the code into "
+    "Pairing code and save. The watch picks it up by itself without Run open; opening Run "
+    "without starting it makes it look within five minutes. The code works once. Asked "
+    "for again before a watch uses it, it is the same code, still ending 24 hours after it "
+    "was first given. If the field shows \"no\" next to the pasted code, it was not "
+    "accepted: ask here for a new code and paste that one instead."
 )
 WATCH_CODE_NOT_ACCEPTED = (
     "No pairing waits under this code for this account: mistyped, more than 10 minutes "
@@ -2575,6 +2601,7 @@ class CoachGateway:
         }
         self._watch_upload_limit = RateLimiter(*_WATCH_UPLOADS_PER_ACCOUNT)
         self._watch_start_ceiling = RateLimiter(*_WATCH_STARTS_OVERALL)
+        self._watch_redeem_ceiling = RateLimiter(*_WATCH_REDEEMS_OVERALL)
         self._watch_claim_limit = RateLimiter(*_WATCH_CLAIMS_PER_ACCOUNT)
         # Everything this process handed out or accepted that a later call may name
         # instead of resend, per owner, most recent last. Process memory and nothing
@@ -2843,11 +2870,13 @@ class CoachGateway:
     # -- the watch data field ------------------------------------------------------------
 
     def limit_watch_route(self, kind: str, address: str) -> None:
-        """Refuse a watch route past its per-address count, or a code request past the
-        count for everyone together, with how long to wait."""
+        """Refuse a watch route past its per-address count, or a code request or a redeem
+        past the count for everyone together, with how long to wait."""
         wait = self._watch_address_limits[kind].allow(address)
         if wait is None and kind == "watch_pairing_start":
             wait = self._watch_start_ceiling.allow("all")
+        if wait is None and kind == "watch_pairing_redeem":
+            wait = self._watch_redeem_ceiling.allow("all")
         if wait is not None:
             raise GatewayError(
                 HTTPStatus.TOO_MANY_REQUESTS, "rate_limited", headers={"Retry-After": str(wait)}
@@ -2916,6 +2945,37 @@ class CoachGateway:
             )
         return {"status": result.status}
 
+    def redeem_phone_pairing(self, body: dict[str, Any]) -> dict[str, Any]:
+        """``issued`` with the device credential, or ``invalid``, for a code a watch read
+        from its settings: the same credential and label a poll is issued."""
+        if not self.config.watch_pairing:
+            raise GatewayError(HTTPStatus.NOT_FOUND, "not_found")
+        try:
+            result = redeem_phone_pairing(
+                self.config.identity_db_path,
+                body.get("code"),
+                hmac_key=self.config.token_hmac_key,
+                now=self._now(),
+            )
+        except IdentityError as exc:
+            raise GatewayError(HTTPStatus.INTERNAL_SERVER_ERROR, "internal_error") from exc
+        if result.status == WATCH_PAIRING_ISSUED:
+            security_log.emit(
+                security_log.WATCH_PAIRING, security_log.ACCEPTED, key=self.config.token_hmac_key
+            )
+            return {
+                "status": result.status,
+                "credential": result.credential,
+                "account_label": result.account_label,
+            }
+        security_log.emit(
+            security_log.WATCH_PAIRING,
+            security_log.REFUSED,
+            key=self.config.token_hmac_key,
+            reason=security_log.INVALID_PAIRING_CODE,
+        )
+        return {"status": WATCH_PAIRING_INVALID}
+
     def planned_steps_today(self, owner_id: str) -> int | None:
         """Step count of the athlete's delivered running workout today, or ``None``.
 
@@ -2972,7 +3032,8 @@ class CoachGateway:
             return False
 
     def connect_watch(self, owner_id: str, token: str, body: dict[str, Any]) -> dict[str, Any]:
-        """Bind the code a watch shows to this connection's account (``connectWatch``).
+        """Connect a watch to this connection's account (``connectWatch``): bind the code a
+        watch shows, or, with no code, issue one for the field's settings on the phone.
 
         The account's Intervals email is read now. The reply carries it in full, so the
         athlete can tell whether this conversation is signed in to their own account; it is
@@ -2983,8 +3044,8 @@ class CoachGateway:
         if not self.config.watch_pairing:
             raise GatewayError(HTTPStatus.NOT_FOUND, "not_found")
         code = body.get("code")
-        if not isinstance(code, str) or not code.strip():
-            raise _invalid("code is the eight characters the watch shows")
+        if code is not None and (not isinstance(code, str) or not code.strip()):
+            raise _invalid("code is the eight characters the watch shows, or leave it out")
         wait = self._watch_claim_limit.allow(owner_id)
         if wait is not None:
             raise GatewayError(
@@ -2997,6 +3058,8 @@ class CoachGateway:
         label = connected_account.masked_email(email)
         # The address a label could be made from, and only then: one checked address or none.
         address = email.strip() if label is not None else None
+        if code is None:
+            return self._issue_phone_code(owner_id, label, address)
         try:
             claimed = claim_watch_pairing(
                 self.config.identity_db_path,
@@ -3020,20 +3083,7 @@ class CoachGateway:
                 **self._envelope(),
                 "detail": WATCH_CODE_NOT_ACCEPTED,
             }
-        # The field has no words: before a run it shows the account's masked email where
-        # pace, time and distance will be, or a link icon when the provider gave no address.
-        if label:
-            shown = f"{label} where pace, time and distance will be"
-            whose = (
-                f"This conversation is signed in to {address}: tell the athlete that "
-                "address in full. If it is not theirs"
-            )
-        else:
-            shown = "a link icon beside the trail"
-            whose = (
-                "The account's email could not be read, so name no address. If the athlete "
-                "did not mean the Intervals.icu account this conversation is signed in to"
-            )
+        shown, whose = self._watch_account_words(label, address)
         return {
             "status": "connected",
             **self._envelope(),
@@ -3043,6 +3093,64 @@ class CoachGateway:
                 f"Within a few seconds the field stops showing the code and, before each "
                 f"run, shows {shown}. {whose}, they uninstall the field, install it again, "
                 "and say the new code in a conversation signed in to the right account."
+            ),
+            "sends": WATCH_FIELD_SENDS,
+            "kept": WATCH_RUN_KEPT,
+            "stop": WATCH_STOP,
+        }
+
+    @staticmethod
+    def _watch_account_words(label: str | None, address: str | None) -> tuple[str, str]:
+        """What the field shows once paired, and how the athlete checks the account.
+
+        The field has no words: before a run it shows the account's masked email where
+        pace, time and distance will be, or a link icon when the provider gave no address.
+        """
+        if label:
+            return (
+                f"{label} where pace, time and distance will be",
+                f"This conversation is signed in to {address}: tell the athlete that "
+                "address in full. If it is not theirs",
+            )
+        return (
+            "a link icon beside the trail",
+            "The account's email could not be read, so name no address. If the athlete "
+            "did not mean the Intervals.icu account this conversation is signed in to",
+        )
+
+    def _issue_phone_code(
+        self, owner_id: str, label: str | None, address: str | None
+    ) -> dict[str, Any]:
+        """The code the athlete pastes into the field's settings on the phone. Asked
+        again before a watch redeems it, the same code."""
+        try:
+            code = issue_phone_pairing(
+                self.config.identity_db_path,
+                owner_id,
+                hmac_key=self.config.token_hmac_key,
+                account_label=label,
+                now=self._now(),
+                ttl_seconds=WATCH_PHONE_CODE_TTL_SECONDS,
+            )
+        except IdentityError as exc:
+            raise GatewayError(HTTPStatus.INTERNAL_SERVER_ERROR, "internal_error") from exc
+        if code is None:
+            raise GatewayError(HTTPStatus.INTERNAL_SERVER_ERROR, "internal_error")
+        security_log.emit(
+            security_log.WATCH_PAIRING, security_log.ACCEPTED, key=self.config.token_hmac_key
+        )
+        shown, whose = self._watch_account_words(label, address)
+        return {
+            "status": "code_issued",
+            **self._envelope(),
+            "code": code,
+            "account_email": address,
+            "account_label": label,
+            "paste": WATCH_PASTE,
+            "watch": (
+                f"Once the watch redeems the code, the field shows {shown} before each run. "
+                f"{whose}, they do not paste this code; they ask for one in a conversation "
+                "signed in to the right account."
             ),
             "sends": WATCH_FIELD_SENDS,
             "kept": WATCH_RUN_KEPT,
@@ -8311,6 +8419,9 @@ class CoachGatewayHandler(BaseHTTPRequestHandler):
                 status = HTTPStatus.OK
             elif kind == "watch_pairing_poll":
                 payload = gateway.poll_watch_pairing(self._json_body(max_bytes=1024))
+                status = HTTPStatus.OK
+            elif kind == "watch_pairing_redeem":
+                payload = gateway.redeem_phone_pairing(self._json_body(max_bytes=1024))
                 status = HTTPStatus.OK
             elif kind == "live_run_samples":
                 owner_id = gateway.live_run_writer(_bearer_token(self.headers.get("Authorization")))

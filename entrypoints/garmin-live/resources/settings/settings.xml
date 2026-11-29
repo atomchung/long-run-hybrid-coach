@@ -1,0 +1,7 @@
+<resources>
+    <settings>
+        <setting propertyKey="@Properties.pairingCode" title="@Strings.PairingCodeTitle" prompt="@Strings.PairingCodePrompt">
+            <settingConfig type="alphaNumeric" maxLength="32"/>
+        </setting>
+    </settings>
+</resources>
