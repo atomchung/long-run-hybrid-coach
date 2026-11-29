@@ -153,44 +153,67 @@ PROBES: list[tuple[str, str, dict[str, Any]]] = [
 ]
 
 
-def _entry_description(activity: str, minutes: int) -> str:
-    """Prose that could tempt a workout-text parser, for a calendar entry.
+# A swim or a ride with a repeat: the shape issue #541's title table calls
+# "游泳 4x200m 45分". The plan is a time_axis the validator accepts; the product renders its
+# steps as prose for a calendar entry and never as workout syntax.
+_REPEAT_PLAN: dict[str, Any] = {
+    "kind": "time_axis",
+    "name": "重複組",
+    "steps": _steps(
+        _work("熱身", TIME(600), OPEN),
+        {"kind": "repeat", "repetitions": 4, "steps": _steps(
+            _work("主段", DISTANCE(200), OPEN), _work("休息", TIME(30), OPEN))},
+    ),
+}
 
-    A duration, a repeat count written `4x200m`, and a line opening with a dash are the
-    three shapes Intervals' workout syntax reads. A calendar entry is delivered as plain
-    text with no executable steps, so the provider must store this verbatim and parse
-    nothing out of it. Whether it does is what the probe exists to find out.
+# One probe per plan shape the product delivers as a titled calendar entry rather than a
+# workout: (kind, label, sport, example session to rebase, planned minutes, plan or None).
+# `None` keeps the session's own plan. The title and the description are whatever the
+# product's own builder produces, with NO override: these are the pass/fail gate, and they
+# pass only if what the product really sends comes back with the same type, name and
+# description and no steps parsed out of it. The session comes from the product's own
+# example plan, so every plan is one the validator accepts.
+ENTRY_PROBES: list[tuple[str, str, str, str, int, dict[str, Any] | None]] = [
+    ("entry-cycling-minutes", "騎車 只有分鐘", "cycling", "mobility-01", 60, None),
+    ("entry-cycling-repeat", "騎車 重複組", "cycling", "run-easy-01", 60, _REPEAT_PLAN),
+    ("entry-swimming-minutes", "游泳 只有分鐘", "swimming", "mobility-01", 45, None),
+    ("entry-swimming-repeat", "游泳 重複組", "swimming", "run-easy-01", 45, _REPEAT_PLAN),
+    ("entry-hiking-minutes", "健行 只有分鐘", "hiking", "mobility-01", 120, None),
+    ("entry-rowing-minutes", "划船 只有分鐘", "rowing", "mobility-01", 30, None),
+    ("entry-mobility-minutes", "伸展 只有分鐘", "mobility", "mobility-01", 20, None),
+    ("entry-recovery-minutes", "恢復 只有分鐘", "recovery", "mobility-01", 30, None),
+    ("entry-strength-movements", "重訓 動作清單", "strength", "strength-full-01", 55, None),
+    ("entry-strength-unstructured", "重訓 無結構", "strength", "mobility-01", 50,
+     {"kind": "unstructured"}),
+]
+
+PARSE_CHECK_PREFIX = "parse-check-"
+
+
+def _parse_check_description() -> str:
+    """Prose that could tempt a workout-text parser. Information only, never a gate.
+
+    A duration, a repeat count written `4x200m` and dash-led lines are the shapes
+    Intervals' workout syntax reads. The product never emits this text; the probe sends it
+    to learn whether the provider parses step-like prose on an event type, so that a
+    future change to what the product writes can be judged against a known fact.
     """
     return (
-        f"{activity} {minutes}分鐘 輕鬆為主\n"
         "主段 4x200m 每趟間休息 60秒\n"
         "- 暖身 10m 輕鬆\n"
         "- 收操 5m"
     )
 
 
-# One probe per sport the product delivers as a titled calendar entry rather than a
-# workout: (kind, label, sport, plan session to rebase, description). The session comes
-# from the product's own example plan, so the plan is one the product accepts; only its
-# sport and the description text differ. The description replaces the rendered
-# prescription on both the payload and the proposal the verifier checks, exactly as the
-# name does for the run probes, because a validated plan cannot carry a digit-bearing
-# note and the thing under test is the provider's handling of such text.
-ENTRY_PROBES: list[tuple[str, str, str, str, str]] = [
-    ("strength-entry", "重訓 日曆項目", "strength", "strength-full-01",
-     _entry_description("深蹲與引體向上", 55)),
-    ("cycling-entry", "騎車 日曆項目", "cycling", "mobility-01",
-     _entry_description("室內騎車", 60)),
-    ("swimming-entry", "游泳 日曆項目", "swimming", "mobility-01",
-     _entry_description("自由式", 40)),
-    ("hiking-entry", "健行 日曆項目", "hiking", "mobility-01",
-     _entry_description("山徑健行", 120)),
-    ("rowing-entry", "划船 日曆項目", "rowing", "mobility-01",
-     _entry_description("划船機", 30)),
-    ("mobility-entry", "活動度 日曆項目", "mobility", "mobility-01",
-     _entry_description("髖與肩活動度", 20)),
-    ("recovery-entry", "恢復 日曆項目", "recovery", "mobility-01",
-     _entry_description("恢復日輕鬆走動", 25)),
+# One per provider event type that carries a calendar entry, named after the type.
+PARSE_CHECKS: list[tuple[str, str, str]] = [
+    (f"{PARSE_CHECK_PREFIX}ride", "Ride", "cycling"),
+    (f"{PARSE_CHECK_PREFIX}swim", "Swim", "swimming"),
+    (f"{PARSE_CHECK_PREFIX}hike", "Hike", "hiking"),
+    (f"{PARSE_CHECK_PREFIX}rowing", "Rowing", "rowing"),
+    (f"{PARSE_CHECK_PREFIX}yoga", "Yoga", "mobility"),
+    (f"{PARSE_CHECK_PREFIX}workout", "Workout", "recovery"),
+    (f"{PARSE_CHECK_PREFIX}weighttraining", "WeightTraining", "strength"),
 ]
 
 
@@ -246,8 +269,18 @@ def _rebased_example(day: str) -> dict[str, Any]:
     return plan
 
 
-def _entry_plan_for(sport: str, session_id: str, day: str) -> dict[str, Any]:
-    """A plan whose only session is a calendar-entry sport, on `day`."""
+def _entry_plan_for(
+    sport: str,
+    session_id: str,
+    day: str,
+    planned_minutes: int = 30,
+    plan_body: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """A plan whose only session is a calendar-entry sport, on `day`.
+
+    The prescription is regenerated from the plan, as the validator requires, so the
+    description is what the product itself would render and nothing else.
+    """
     plan = _rebased_example(day)
     session = next(
         item for item in plan["week"]["sessions"] if item["session_id"] == session_id
@@ -255,6 +288,10 @@ def _entry_plan_for(sport: str, session_id: str, day: str) -> dict[str, Any]:
     session["sport"] = sport
     session["scheduled_date"] = day
     session["match_status"] = "planned"
+    session["planned_minutes"] = planned_minutes
+    if plan_body is not None:
+        session["plan"] = copy.deepcopy(plan_body)
+    session["prescription"] = render_prescription(session["plan"])
     session["execution"] = {
         "publish_supported": True,
         "external_id": None,
@@ -262,6 +299,19 @@ def _entry_plan_for(sport: str, session_id: str, day: str) -> dict[str, Any]:
     }
     plan["week"]["sessions"] = [session]
     return plan
+
+
+def _entry_proposal(
+    sport: str,
+    session_id: str,
+    day: str,
+    planned_minutes: int = 30,
+    plan_body: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    plan = _entry_plan_for(sport, session_id, day, planned_minutes, plan_body)
+    proposal_set = prepare_delivery_set(plan, [session_id])
+    approve_delivery_set(proposal_set, approved_by="conformance-probe")
+    return proposal_set["items"][0]
 
 
 def _payloads(day: str) -> list[tuple[str, str, dict[str, Any], dict[str, Any]]]:
@@ -278,18 +328,23 @@ def _payloads(day: str) -> list[tuple[str, str, dict[str, Any], dict[str, Any]]]
         payload["external_id"] = f"{PROBE_PREFIX}{probe_kind}"
         payload["name"] = f"探測 {label}"
         built.append((probe_kind, label, proposal, payload))
-    for probe_kind, label, sport, session_id, description in ENTRY_PROBES:
-        plan = _entry_plan_for(sport, session_id, day)
-        proposal_set = prepare_delivery_set(plan, [session_id])
-        approve_delivery_set(proposal_set, approved_by="conformance-probe")
-        proposal = proposal_set["items"][0]
-        # The text the provider is asked to store replaces the rendered prescription on
-        # the proposal too, so the product's verifier checks what was actually sent.
-        proposal["workout"]["description"] = description
+    for probe_kind, label, sport, session_id, minutes, plan_body in ENTRY_PROBES:
+        proposal = _entry_proposal(sport, session_id, day, minutes, plan_body)
+        # Description and title are the product's own. Only the marker and the name's
+        # `探測` prefix are the probe's, so it cannot be mistaken for a delivered entry.
         payload = _provider_payload(proposal)
         payload["external_id"] = f"{PROBE_PREFIX}{probe_kind}"
-        payload["name"] = f"探測 {label}"
+        payload["name"] = f"探測 {proposal['workout']['name']}"
         built.append((probe_kind, label, proposal, payload))
+    for probe_kind, provider_type, sport in PARSE_CHECKS:
+        proposal = _entry_proposal(sport, "mobility-01", day)
+        # The one deliberate override: text the product never emits, reported as
+        # information about the provider and never as a verdict on the product.
+        proposal["workout"]["description"] = _parse_check_description()
+        payload = _provider_payload(proposal)
+        payload["external_id"] = f"{PROBE_PREFIX}{probe_kind}"
+        payload["name"] = f"探測 {probe_kind}"
+        built.append((probe_kind, provider_type, proposal, payload))
     return built
 
 
@@ -332,7 +387,23 @@ def main(argv: list[str] | None = None) -> int:
     if not (args.write or args.clean):
         print(f"{len(built)} probes would be written to {args.date}:\n")
         _report([(kind, "", payload["description"].replace("\n", " | ")[:80])
-                 for kind, _, _, payload in built])
+                 for kind, _, _, payload in built
+                 if kind in {entry[0] for entry in PROBES}])
+        print("\nCalendar entries, exactly as they would be sent (type, title, description):")
+        for kind, _, _, payload in built:
+            if kind in {entry[0] for entry in PROBES}:
+                continue
+            note = (
+                "information only, text the product never sends"
+                if kind.startswith(PARSE_CHECK_PREFIX)
+                else "pass/fail, text the product builds"
+            )
+            print(f"\n  {kind}  [{note}]")
+            print(f"    type:  {payload['type']}")
+            print(f"    title: {payload['name']}")
+            print("    description:")
+            for line in payload["description"].splitlines() or [""]:
+                print(f"      | {line}")
         print("\nNothing was written. Pass --write to send them.")
         return 0
 
@@ -378,6 +449,24 @@ def main(argv: list[str] | None = None) -> int:
             continue
         # The product's own verifier, against the product's own proposal: whatever it
         # accepts in production it must accept here, and the reverse.
+        if probe_kind.startswith(PARSE_CHECK_PREFIX):
+            # Information about the provider, never a verdict on the product: the text is
+            # one the product does not emit, so no outcome here is a mismatch.
+            document = readback.get("workout_doc")
+            steps = document.get("steps") if isinstance(document, dict) else None
+            stored_as_sent = (
+                readback.get("type") == payload["type"]
+                and str(readback.get("description", "")).strip()
+                == payload["description"].strip()
+            )
+            parses = "yes" if steps else "no"
+            extra = "" if stored_as_sent else "   (type or description came back changed)"
+            rows.append((
+                probe_kind,
+                "info",
+                f"provider parses step-like prose on {payload['type']}: {parses}{extra}",
+            ))
+            continue
         checked = copy.deepcopy(proposal)
         checked["owned_external_id"] = payload["external_id"]
         checked["workout"]["name"] = payload["name"]
@@ -401,9 +490,13 @@ def main(argv: list[str] | None = None) -> int:
     print(f"\nIntervals read-back for {args.date}:\n")
     _report(rows)
     print(
-        "\n  exact             = the product's own read-back verifier accepted it; for a\n"
-        "                      *-entry probe that means the same type, name and description\n"
-        "                      came back and Intervals parsed no workout steps out of it\n"
+        "\n  exact             = the product's own read-back verifier accepted it; for an\n"
+        "                      entry-* probe that means the product's own title and\n"
+        "                      description came back under the same type with no parsed steps\n"
+        "  MISMATCH          = on an entry-* probe, a failure of what the product sends\n"
+        "  info              = parse-check-* probes send text the product never emits, so\n"
+        "                      their outcome says what the provider does, never that the\n"
+        "                      product is wrong\n"
         "  provider analysis = Intervals computed zone times for it. Expected `no` only for\n"
         "                      an open target, which has no intensity to analyse. A `no` on\n"
         "                      any targeted probe means Intervals did not parse it, which is\n"
@@ -420,7 +513,7 @@ def main(argv: list[str] | None = None) -> int:
             "  hr-ceiling     expect a heart-rate ceiling\n"
             "A target that is exact here and absent there is a provider export gap, not a "
             "product bug -- record it in docs/workout-delivery-compatibility.md.\n\n"
-            "For each *-entry probe, look at the watch calendar for the probe date and "
+            "For each entry-* probe, look at the watch calendar for the probe date and "
             "write down, without inferring any of it from this report:\n"
             "  - does the entry appear on that day at all, and does the title read "
             "`探測 ...`\n"

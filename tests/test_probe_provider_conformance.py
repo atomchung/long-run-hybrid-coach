@@ -63,12 +63,12 @@ class ProbePayloadsBuildOffline(unittest.TestCase):
 
     def test_every_probe_shape_builds_a_payload(self) -> None:
         built = probe._payloads(DAY)
-        self.assertEqual(len(built), len(probe.PROBES) + len(probe.ENTRY_PROBES))
-        self.assertEqual(
-            [kind for kind, _, _, _ in built],
+        kinds = (
             [kind for kind, _, _ in probe.PROBES]
-            + [entry[0] for entry in probe.ENTRY_PROBES],
+            + [entry[0] for entry in probe.ENTRY_PROBES]
+            + [entry[0] for entry in probe.PARSE_CHECKS]
         )
+        self.assertEqual([kind for kind, _, _, _ in built], kinds)
         for kind, _, _, payload in built:
             with self.subTest(probe=kind):
                 self.assertTrue(payload.get("description"), "payload carries no workout text")
@@ -82,30 +82,61 @@ class ProbePayloadsBuildOffline(unittest.TestCase):
                 self.assertEqual(report["errors"], [])
 
     def test_entry_plans_are_plans_the_product_would_accept(self) -> None:
-        for kind, _, sport, session_id, _ in probe.ENTRY_PROBES:
+        for kind, _, sport, session_id, minutes, plan_body in probe.ENTRY_PROBES:
             with self.subTest(probe=kind):
-                plan = probe._entry_plan_for(sport, session_id, DAY)
+                plan = probe._entry_plan_for(sport, session_id, DAY, minutes, plan_body)
                 self.assertEqual(validate_plan_state(plan)["errors"], [])
 
-    def test_every_delivered_sport_has_a_probe(self) -> None:
+    def test_every_delivered_sport_has_a_gate_probe_and_a_type_has_a_parse_check(self) -> None:
         """A sport added to the product without a probe leaves the live gate uncovered."""
         probed = {"running"} | {entry[2] for entry in probe.ENTRY_PROBES}
         self.assertEqual(probed, set(delivery._PROVIDER_TYPES))
+        checked_types = {provider_type for _, provider_type, _ in probe.PARSE_CHECKS}
+        entry_types = {
+            delivery._PROVIDER_TYPES[sport] for sport in set(delivery._PROVIDER_TYPES)
+        } - {"Run"}
+        self.assertEqual(checked_types, entry_types)
 
-    def test_entry_payloads_use_the_provider_type_and_tempting_prose(self) -> None:
+    def test_the_plan_shapes_the_brief_names_are_all_covered(self) -> None:
+        by_kind = {entry[0]: entry for entry in probe.ENTRY_PROBES}
+        for sport in ("cycling", "swimming"):
+            repeat = by_kind[f"entry-{sport}-repeat"]
+            self.assertEqual(repeat[5]["kind"], "time_axis")
+            self.assertTrue(any(step["kind"] == "repeat" for step in repeat[5]["steps"]))
+        self.assertIsNone(by_kind["entry-strength-movements"][5])  # the example's own list
+        self.assertEqual(by_kind["entry-strength-unstructured"][5], {"kind": "unstructured"})
+
+    def test_gate_entries_send_exactly_what_the_products_builder_produces(self) -> None:
+        """No override: title and description are the product's, only the marker is ours."""
         built = {kind: (proposal, payload) for kind, _, proposal, payload in probe._payloads(DAY)}
-        for kind, _, sport, _, description in probe.ENTRY_PROBES:
+        for kind, _, sport, session_id, minutes, plan_body in probe.ENTRY_PROBES:
             with self.subTest(probe=kind):
                 proposal, payload = built[kind]
+                fresh = probe._entry_proposal(sport, session_id, DAY, minutes, plan_body)
                 self.assertEqual(payload["type"], delivery._PROVIDER_TYPES[sport])
-                self.assertEqual(payload["description"], description)
-                self.assertEqual(proposal["workout"]["description"], description)
-                self.assertNotIn("workout_doc", payload)
-                self.assertIn("4x200m", description)
-                self.assertTrue(
-                    any(line.startswith("- ") for line in description.splitlines())
+                self.assertEqual(
+                    payload["description"], delivery._provider_payload(fresh)["description"]
                 )
-                self.assertRegex(description, r"\d+分鐘")
+                self.assertEqual(payload["description"], fresh["workout"]["description"])
+                self.assertEqual(payload["name"], f"探測 {fresh['workout']['name']}")
+                self.assertNotIn("workout_doc", payload)
+
+    def test_parse_checks_send_step_like_prose_the_product_never_sends(self) -> None:
+        built = {kind: payload for kind, _, _, payload in probe._payloads(DAY)}
+        for kind, provider_type, _ in probe.PARSE_CHECKS:
+            with self.subTest(probe=kind):
+                payload = built[kind]
+                self.assertEqual(payload["type"], provider_type)
+                self.assertIn("4x200m", payload["description"])
+                self.assertTrue(
+                    any(line.startswith("- ") for line in payload["description"].splitlines())
+                )
+        gate_descriptions = {
+            payload["description"]
+            for kind, payload in built.items()
+            if kind.startswith("entry-")
+        }
+        self.assertNotIn(probe._parse_check_description(), gate_descriptions)
 
     def _echo(self, kind: str, **changes: object) -> tuple[dict, dict, str]:
         """What a faithful provider returns for one entry probe, with optional damage."""
@@ -143,11 +174,67 @@ class ProbePayloadsBuildOffline(unittest.TestCase):
                     delivery.verify_readback(*self._echo(kind, workout_doc=parsed))
 
     def test_the_products_verifier_refuses_another_type_or_description(self) -> None:
-        kind = "cycling-entry"
+        kind = "entry-cycling-minutes"
         for change in ({"type": "Run"}, {"description": "rewritten"}):
             with self.subTest(change=change):
                 with self.assertRaises(delivery.DeliveryError):
                     delivery.verify_readback(*self._echo(kind, **change))
+
+    def _run_write(self, parses_types: set[str], damage: set[str] = frozenset()) -> tuple[int, str, mock.Mock]:
+        """`--write` against a fake provider. `parses_types` parse step-like prose."""
+        stored: dict[str, dict] = {}
+
+        class Fake:
+            def list_events(self, day):
+                return []
+
+            def bulk_upsert(self, payload):
+                event_id = str(len(stored) + 1)
+                stored[event_id] = dict(payload, id=event_id)
+                return [{"id": event_id}]
+
+            def get_event(self, event_id):
+                event = dict(stored[event_id])
+                parsed = event["type"] in parses_types and (
+                    "4x200m" in event["description"]
+                    or event["external_id"].endswith(tuple(damage))
+                )
+                event["workout_doc"] = (
+                    {"description": event["description"], "steps": [{"duration": 600}]}
+                    if parsed else {"description": event["description"]}
+                )
+                return event
+
+            delete_event = mock.Mock()
+
+        fake = Fake()
+        out = io.StringIO()
+        with mock.patch.object(probe, "resolve_credentials", return_value=object()), \
+                mock.patch.object(probe, "IntervalsTransport", return_value=fake), \
+                contextlib.redirect_stdout(out):
+            # Run probes echo back no workout_doc steps here, so they report MISMATCH; the
+            # property under test is the entry-* and parse-check-* rows.
+            code = probe.main(["--write", "--date", DAY])
+        return code, out.getvalue(), fake
+
+    def test_a_provider_that_parses_prose_is_information_not_a_product_failure(self) -> None:
+        _, text, _ = self._run_write({"Ride", "Swim"})
+        lines = {line.split()[0]: line for line in text.splitlines() if line.startswith("  ")}
+        self.assertIn("provider parses step-like prose on Ride: yes", lines["parse-check-ride"])
+        self.assertIn("provider parses step-like prose on Hike: no", lines["parse-check-hike"])
+        for kind, *_ in probe.PARSE_CHECKS:
+            self.assertIn("info", lines[kind])
+            self.assertNotIn("MISMATCH", lines[kind])
+        for kind, *_ in probe.ENTRY_PROBES:
+            self.assertIn("exact", lines[kind], kind)
+
+    def test_a_provider_that_parses_what_the_product_sends_fails_the_gate_probe(self) -> None:
+        # Strength movement text contains `4x6`, but this fake only parses `4x200m`, so
+        # damage the repeat probe by name instead.
+        _, text, _ = self._run_write({"Swim"}, damage={"entry-swimming-repeat"})
+        lines = {line.split()[0]: line for line in text.splitlines() if line.startswith("  ")}
+        self.assertIn("MISMATCH", lines["entry-swimming-repeat"])
+        self.assertIn("exact", lines["entry-swimming-minutes"])
 
     def test_the_default_probe_date_is_computed_ahead(self) -> None:
         today = dt.date(2026, 11, 29)
@@ -165,7 +252,11 @@ class ProbePayloadsBuildOffline(unittest.TestCase):
             with contextlib.redirect_stdout(out):
                 self.assertEqual(probe.main([]), 0)
         self.assertIn(probe.default_probe_date(), out.getvalue())
-        self.assertIn("cycling-entry", out.getvalue())
+        for kind, *_ in probe.ENTRY_PROBES:
+            self.assertIn(kind, out.getvalue())
+        self.assertIn("type:  Ride", out.getvalue())
+        self.assertIn("title: 探測 游泳 4x200m 45分", out.getvalue())
+        self.assertIn("| 4趟：主段 200公尺、休息 30秒", out.getvalue())
 
     def test_clean_without_a_date_refuses_before_any_network_call(self) -> None:
         err = io.StringIO()
