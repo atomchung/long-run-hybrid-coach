@@ -13,7 +13,8 @@ heart rate instead of threshold heart rate (2026-08-12). Both writes succeeded. 
 caught by read-back, after the fact, on the athlete's own calendar.
 
 This runs the same check on purpose, on a date nobody trains on, for every shape the
-product can emit -- using the product's own payload builder and the product's own
+product can emit -- the run workout shapes, and a titled calendar entry for each other
+sport it delivers, whose description Intervals must store without parsing steps out of it -- using the product's own payload builder and the product's own
 `verify_readback`, not a hand-written copy of either. A probe that restated them would go
 stale exactly when it mattered.
 
@@ -34,10 +35,11 @@ Usage
     python3 scripts/probe_provider_conformance.py                 # show the probes only
     python3 scripts/probe_provider_conformance.py --write         # write, verify, report
     python3 scripts/probe_provider_conformance.py --write --keep  # leave them for a watch
-    python3 scripts/probe_provider_conformance.py --clean         # remove them
+    python3 scripts/probe_provider_conformance.py --clean --date YYYY-MM-DD   # remove them
 
 Credentials come from the same place every other command reads them. The probe date
-defaults to a far-future day and must be empty; probes carry a `gcl-probe:` marker, which
+defaults to about 400 days from today, computed at run time, and must be empty
+(`--date` overrides it, and `--clean` requires it); probes carry a `gcl-probe:` marker, which
 no delivery path can ever match, so this cannot touch a delivered workout.
 """
 
@@ -71,7 +73,19 @@ EXAMPLE = ROOT / "examples" / "garmin-coach-loop-28-day" / "plan-state-v1.json"
 # Never the product's own `gcl:` marker. A probe must be unable to collide with, update or
 # be mistaken for a delivered workout, in either direction.
 PROBE_PREFIX = "gcl-probe:"
-DEFAULT_DATE = "2026-12-01"
+# How far ahead the default probe date sits. Far enough that no athlete has planned
+# anything there, near enough that Intervals will still hold an event on it.
+DEFAULT_DATE_OFFSET_DAYS = 400
+
+
+def default_probe_date(today: dt.date | None = None) -> str:
+    """A day roughly `DEFAULT_DATE_OFFSET_DAYS` ahead of today, computed at run time.
+
+    A constant ages into the present and eventually lands on a day somebody trains. The
+    write path still refuses a date that holds any event the probe did not write.
+    """
+    base = today if today is not None else dt.date.today()
+    return (base + dt.timedelta(days=DEFAULT_DATE_OFFSET_DAYS)).isoformat()
 
 
 def _steps(*steps: dict[str, Any]) -> list[dict[str, Any]]:
@@ -139,6 +153,47 @@ PROBES: list[tuple[str, str, dict[str, Any]]] = [
 ]
 
 
+def _entry_description(activity: str, minutes: int) -> str:
+    """Prose that could tempt a workout-text parser, for a calendar entry.
+
+    A duration, a repeat count written `4x200m`, and a line opening with a dash are the
+    three shapes Intervals' workout syntax reads. A calendar entry is delivered as plain
+    text with no executable steps, so the provider must store this verbatim and parse
+    nothing out of it. Whether it does is what the probe exists to find out.
+    """
+    return (
+        f"{activity} {minutes}分鐘 輕鬆為主\n"
+        "主段 4x200m 每趟間休息 60秒\n"
+        "- 暖身 10m 輕鬆\n"
+        "- 收操 5m"
+    )
+
+
+# One probe per sport the product delivers as a titled calendar entry rather than a
+# workout: (kind, label, sport, plan session to rebase, description). The session comes
+# from the product's own example plan, so the plan is one the product accepts; only its
+# sport and the description text differ. The description replaces the rendered
+# prescription on both the payload and the proposal the verifier checks, exactly as the
+# name does for the run probes, because a validated plan cannot carry a digit-bearing
+# note and the thing under test is the provider's handling of such text.
+ENTRY_PROBES: list[tuple[str, str, str, str, str]] = [
+    ("strength-entry", "重訓 日曆項目", "strength", "strength-full-01",
+     _entry_description("深蹲與引體向上", 55)),
+    ("cycling-entry", "騎車 日曆項目", "cycling", "mobility-01",
+     _entry_description("室內騎車", 60)),
+    ("swimming-entry", "游泳 日曆項目", "swimming", "mobility-01",
+     _entry_description("自由式", 40)),
+    ("hiking-entry", "健行 日曆項目", "hiking", "mobility-01",
+     _entry_description("山徑健行", 120)),
+    ("rowing-entry", "划船 日曆項目", "rowing", "mobility-01",
+     _entry_description("划船機", 30)),
+    ("mobility-entry", "活動度 日曆項目", "mobility", "mobility-01",
+     _entry_description("髖與肩活動度", 20)),
+    ("recovery-entry", "恢復 日曆項目", "recovery", "mobility-01",
+     _entry_description("恢復日輕鬆走動", 25)),
+]
+
+
 def _read_run_threshold_hr() -> int | None:
     """The account's Run threshold HR, which a heart-rate ceiling probe resolves against.
 
@@ -156,6 +211,25 @@ def _read_run_threshold_hr() -> int | None:
 
 
 def _plan_for(probe_kind: str, plan_body: dict[str, Any], day: str) -> dict[str, Any]:
+    plan = _rebased_example(day)
+    session = next(
+        item for item in plan["week"]["sessions"] if item["session_id"] == "run-quality-01"
+    )
+    session["scheduled_date"] = day
+    session["match_status"] = "planned"
+    session["plan"] = copy.deepcopy(plan_body)
+    session["prescription"] = render_prescription(session["plan"])
+    session["execution"] = {
+        "publish_supported": True,
+        "external_id": None,
+        "delivery_state": "not_published",
+    }
+    plan["week"]["sessions"] = [session]
+    return plan
+
+
+def _rebased_example(day: str) -> dict[str, Any]:
+    """The product's example plan, moved so `day` falls in its week and cycle."""
     plan = json.loads(EXAMPLE.read_text(encoding="utf-8"))
     # A plan only validates when its session falls inside its own week and cycle, so the
     # fixture's calendar moves to the probe date rather than the probe moving to 2026-08.
@@ -169,13 +243,18 @@ def _plan_for(probe_kind: str, plan_body: dict[str, Any], day: str) -> dict[str,
     # is an invalid plan and `prepare_delivery_set` refuses before a probe is ever built.
     for index, entry in enumerate(plan["cycle"].get("outlook", [])):
         entry["week_start"] = (week_start + dt.timedelta(days=7 * (index + 1))).isoformat()
+    return plan
+
+
+def _entry_plan_for(sport: str, session_id: str, day: str) -> dict[str, Any]:
+    """A plan whose only session is a calendar-entry sport, on `day`."""
+    plan = _rebased_example(day)
     session = next(
-        item for item in plan["week"]["sessions"] if item["session_id"] == "run-quality-01"
+        item for item in plan["week"]["sessions"] if item["session_id"] == session_id
     )
+    session["sport"] = sport
     session["scheduled_date"] = day
     session["match_status"] = "planned"
-    session["plan"] = copy.deepcopy(plan_body)
-    session["prescription"] = render_prescription(session["plan"])
     session["execution"] = {
         "publish_supported": True,
         "external_id": None,
@@ -199,6 +278,18 @@ def _payloads(day: str) -> list[tuple[str, str, dict[str, Any], dict[str, Any]]]
         payload["external_id"] = f"{PROBE_PREFIX}{probe_kind}"
         payload["name"] = f"探測 {label}"
         built.append((probe_kind, label, proposal, payload))
+    for probe_kind, label, sport, session_id, description in ENTRY_PROBES:
+        plan = _entry_plan_for(sport, session_id, day)
+        proposal_set = prepare_delivery_set(plan, [session_id])
+        approve_delivery_set(proposal_set, approved_by="conformance-probe")
+        proposal = proposal_set["items"][0]
+        # The text the provider is asked to store replaces the rendered prescription on
+        # the proposal too, so the product's verifier checks what was actually sent.
+        proposal["workout"]["description"] = description
+        payload = _provider_payload(proposal)
+        payload["external_id"] = f"{PROBE_PREFIX}{probe_kind}"
+        payload["name"] = f"探測 {label}"
+        built.append((probe_kind, label, proposal, payload))
     return built
 
 
@@ -210,12 +301,27 @@ def _report(rows: list[tuple[str, str, str]]) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--date", default=DEFAULT_DATE, help="probe date; must be empty")
+    parser.add_argument(
+        "--date",
+        default=None,
+        help=f"probe date; must be empty (default: today + {DEFAULT_DATE_OFFSET_DAYS} days)",
+    )
     parser.add_argument("--write", action="store_true", help="write the probes and verify")
     parser.add_argument("--keep", action="store_true", help="leave them for a watch check")
     parser.add_argument("--clean", action="store_true", help="remove probes from the date")
     args = parser.parse_args(argv)
 
+    if args.clean and args.date is None:
+        # The default moves with the calendar, so a probe left by `--write --keep`
+        # yesterday is not on today's default date. Guessing would report "removed 0".
+        print(
+            "--clean needs the --date the probes were written to; "
+            "--write printed it",
+            file=sys.stderr,
+        )
+        return 2
+    if args.date is None:
+        args.date = default_probe_date()
     try:
         dt.date.fromisoformat(args.date)
     except ValueError:
@@ -281,6 +387,11 @@ def main(argv: list[str] | None = None) -> int:
             rows.append((probe_kind, "MISMATCH", str(exc)))
             continue
         document = readback.get("workout_doc") or {}
+        if proposal["workout"]["sport"] != "running":
+            # verify_readback already refused parsed steps; saying so here keeps the
+            # report from reading as though an entry were analysed like a workout.
+            rows.append((probe_kind, "exact", f"event {event_id}   type {readback.get('type')}, no steps"))
+            continue
         # Whether Intervals ran its own analysis over the workout, reported as the fact it
         # is rather than as a verdict: absent is correct for an open target, which has no
         # intensity to analyse, and is the known gap for the supplied-document path.
@@ -290,7 +401,9 @@ def main(argv: list[str] | None = None) -> int:
     print(f"\nIntervals read-back for {args.date}:\n")
     _report(rows)
     print(
-        "\n  exact             = the product's own read-back verifier accepted it\n"
+        "\n  exact             = the product's own read-back verifier accepted it; for a\n"
+        "                      *-entry probe that means the same type, name and description\n"
+        "                      came back and Intervals parsed no workout steps out of it\n"
         "  provider analysis = Intervals computed zone times for it. Expected `no` only for\n"
         "                      an open target, which has no intensity to analyse. A `no` on\n"
         "                      any targeted probe means Intervals did not parse it, which is\n"
@@ -306,8 +419,19 @@ def main(argv: list[str] | None = None) -> int:
             "  pace-*         expect a pace range\n"
             "  hr-ceiling     expect a heart-rate ceiling\n"
             "A target that is exact here and absent there is a provider export gap, not a "
-            "product bug -- record it in docs/workout-delivery-compatibility.md and run "
-            "--clean when done."
+            "product bug -- record it in docs/workout-delivery-compatibility.md.\n\n"
+            "For each *-entry probe, look at the watch calendar for the probe date and "
+            "write down, without inferring any of it from this report:\n"
+            "  - does the entry appear on that day at all, and does the title read "
+            "`探測 ...`\n"
+            "  - under which activity type it is filed (the type Intervals stored is "
+            "printed above; what the watch shows is not in any API)\n"
+            "  - whether opening it offers steps to start, or only a title and notes; an "
+            "entry is meant to be notes only\n"
+            "  - whether the description's text reaches the watch's notes at all\n"
+            "An entry missing, filed under another activity type, or offering steps is a "
+            "provider export gap to record in docs/workout-delivery-compatibility.md.\n\n"
+            f"Remove them when done: --clean --date {args.date}"
         )
     else:
         for event_id in written:
