@@ -35,7 +35,7 @@ What you need:
 - The Garmin Connect app on your phone during the run. Without it nothing is sent, and the run
   reaches the coach the usual way, through Intervals.icu.
 
-Pairing: add Coach as a data screen in Run. Before your first run it shows an 8-character code.
+Pairing: add PacePal Run as a data screen in Run. Before your first run it shows an 8-character code.
 Tell the coach "connect my watch" and the code.
 
 What is sent: about every five seconds while the timer runs, heart rate, cadence, speed, time,
@@ -64,7 +64,7 @@ PacePal Run 是跑步用的資料欄位。跑步時它把這一趟送到 Long Ru
   登入要用 Intervals.icu 帳號。設定步驟：paceandstaystrong.com。ChatGPT Plugin 版不能配對手錶。
 - 跑步時手機上要有 Garmin Connect App。沒有手機就不會送出，這一趟照原本的方式經 Intervals.icu 到教練那裡。
 
-配對：在「跑步」加一頁 Coach 資料欄位。第一次跑步前它會顯示 8 碼代碼，在對話裡跟教練說「連接我的手錶」加上代碼。
+配對：在「跑步」加一頁 PacePal Run 資料欄位。第一次跑步前它會顯示 8 碼代碼，在對話裡跟教練說「連接我的手錶」加上代碼。
 
 送出什麼：計時進行中約每五秒一筆，心率、步頻、速度、時間、距離、海拔、爬升、下降、功率與完成的課表步驟數。
 不送位置。服務只保留你最近的一趟，24 小時。隱私說明：paceandstaystrong.com/zh/privacy.html

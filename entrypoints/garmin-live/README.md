@@ -1,6 +1,6 @@
 # PacePal Run, the data field for Long Run Hybrid Coach
 
-A Connect IQ data field for the full Coach product. Add **Coach** to a data screen of a
+A Connect IQ data field for the full Coach product. Add **PacePal Run** to a data screen of a
 running activity, as a one-field page. While the timer runs it sends a sample about every five
 seconds through Garmin Connect on the phone, so the Coach can recap the run as soon as the
 watch stops, without waiting for Garmin → Intervals.icu. What it sends and how long it is
