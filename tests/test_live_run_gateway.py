@@ -1,6 +1,7 @@
 """The watch data field over HTTP: pairing, uploads, and the reads that carry the run."""
 
 import json
+import sqlite3
 import tempfile
 import threading
 import time
@@ -104,11 +105,15 @@ class WatchPairingTests(WatchGatewayTestCase):
         said = self.tool(TOKEN_A, "connectWatch", {"code": code.lower()[:4] + " " + code[4:]})
         self.assertFalse(said.get("isError"), said)
         result = said["structuredContent"]
-        label = connected_account.masked_email(athlete_profile("i1")["email"])
+        email = athlete_profile("i1")["email"]
+        label = connected_account.masked_email(email)
         self.assertEqual(("connected", label), (result["status"], result["account_label"]))
         self.assertEqual((WATCH_FIELD_SENDS, WATCH_RUN_KEPT, WATCH_STOP),
                          (result["sends"], result["kept"], result["stop"]))
+        # The conversation hears the whole address; the watch and the registry keep the mask.
+        self.assertEqual(email, result["account_email"])
         self.assertIn(label, result["watch"])
+        self.assertIn(email, result["watch"])
         self.assertNotIn("api_version", result)
         issued = self.poll(code)
         self.assertEqual(("issued", label), (issued["status"], issued["account_label"]))
@@ -119,6 +124,11 @@ class WatchPairingTests(WatchGatewayTestCase):
         self.assertEqual("connected", again["status"])
         self.assertEqual({"paired_at", "last_seen_at", "account_label"},
                          set(watch_device(self.identity_db, self.owner)))
+        self.assertEqual(label, watch_device(self.identity_db, self.owner)["account_label"])
+        with sqlite3.connect(self.identity_db) as db:
+            stored = "\n".join(repr(row) for table in ("watch_pairings", "watch_devices")
+                               for row in db.execute(f"SELECT * FROM {table}"))
+        self.assertNotIn(email, stored)
         # Nothing that opens anything reaches a log line: not the code, not either secret.
         for secret in (code, SECRET, issued["credential"]):
             self.assertFalse(any(secret in line for line in self.log_handler.records), secret)
@@ -160,7 +170,10 @@ class WatchPairingTests(WatchGatewayTestCase):
         self.fake.profile_status = 403
         code = self.start()["code"]
         result = self.tool(TOKEN_A, "connectWatch", {"code": code})["structuredContent"]
-        self.assertEqual(("connected", None), (result["status"], result["account_label"]))
+        self.assertEqual(("connected", None, None),
+                         (result["status"], result["account_label"], result["account_email"]))
+        self.assertIn("link icon", result["watch"])
+        self.assertNotIn("@", result["watch"])
         issued = self.poll(code)
         self.assertEqual(("issued", None), (issued["status"], issued["account_label"]))
 

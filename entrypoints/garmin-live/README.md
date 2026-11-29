@@ -33,8 +33,10 @@ There are no words on the field, so nothing needs translating.
     the `planned_steps` an upload receipt reported, a gold check with confetti shows instead.
 - **Unreadable heart rate:** "--", a dark arc, and the zone-1 mascot.
 - **Smaller slots:** heart rate with a zone bar, and the mascot where it fits.
-- **Before the run:** an unpaired field shows its pairing code. A paired field shows the
-  masked email of the account it sends to.
+- **Before the run:** pace, time and distance all read zero, so that row shows something
+  else. An unpaired field shows its pairing code there on one line; a paired field shows
+  the masked email of the account it sends to on two lines, the part before the `@` and
+  the domain.
 - **Upload status:** shown only when it fails. A crossed-out link appears after 30 seconds
   of failed uploads.
 
@@ -47,15 +49,18 @@ each sprite with a drawn pupil has its eye, comes from the same generator.
 ## Pairing
 
 Nothing secret is in a build. Unpaired, before a run starts, the field asks the Coach
-server for a code and shows it next to a link icon, for example `K7P4 QX9A`. The athlete
+server for a code and shows it in large type where pace, time and distance will be, for
+example `K7P4 QX9A`. The athlete
 tells the Coach in their AI chat "connect my watch K7P4QX9A" (連接我的手錶 K7P4QX9A), and the
 `connectWatch` tool binds the code to the account of that conversation. The field, polling
 every five seconds with a secret only it holds, then receives a credential that can only
 upload that account's runs, keeps it in `Application.Storage`, and shows the account's
-masked email under the trail (a link icon when the provider gave no address).
+masked email in the same row on two lines (a link icon by the trail when the provider gave
+no address). The conversation's reply names the account's full email, read then and not
+stored, so the athlete can confirm the account there.
 
-- A code lasts ten minutes and works once. The field shows at most three codes each time
-  the activity opens, then a crossed-out link until the next time. Three dots show while it
+- A code lasts ten minutes and works once. The field shows at most six codes, about an
+  hour, each time the activity opens, then a crossed-out link until the next time. Three dots show while it
   asks for a code. Without the phone it keeps retrying, with growing waits.
 - Paired, before the timer starts, the field shows whose account it sends to. During the
   run it shows nothing about the upload unless uploads have failed for 30 seconds.

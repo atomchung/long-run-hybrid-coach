@@ -11,10 +11,10 @@ import Toybox.System;
 // can only upload this account's runs, and is kept in Application.Storage.
 //
 // A field cannot be tapped, so it pairs by itself, and only before a run starts: at most
-// three codes each time the activity opens, then it waits for the next time. A failed
-// request is not a code: without the phone it keeps trying, which costs nothing.
+// six codes, about an hour, each time the activity opens, then it waits for the next time.
+// A failed request is not a code: without the phone it keeps trying, which costs nothing.
 class Pairing {
-    static const MAX_CODES = 3;
+    static const MAX_CODES = 6;
 
     private var server;
     private var secret = null;

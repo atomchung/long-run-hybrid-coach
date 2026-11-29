@@ -274,8 +274,13 @@ class LiveCoachField extends WatchUi.DataField {
         var ticks = System.getTimer();
         var zone = RunMath.zoneFor(hr, zones);
         Face.arc(p, zone);
-        Face.numbers(p, hr, RunMath.pace(moving ? speed : null, paceUnit), RunMath.clock(timerMs),
-            RunMath.distance(metres, unit));
+        var lines = bannerLines();
+        if (lines == null) {
+            Face.numbers(p, hr, RunMath.pace(moving ? speed : null, paceUnit), RunMath.clock(timerMs),
+                RunMath.distance(metres, unit));
+        } else {
+            Face.banner(p, hr, lines[0], lines[1]);
+        }
         // The lane: the trail, the next and the last whole-km flags, the mascot, then events.
         dc.setClip(p.x(0), p.y(298), p.len(454), p.len(160));
         var scroll = metres * Face.PX_PER_M;
@@ -306,36 +311,36 @@ class LiveCoachField extends WatchUi.DataField {
         drawLink(p);
     }
 
-    // Before the run: the pairing code, or the account this watch sends to. During it: a
-    // crossed-out link only when uploads have failed for 30 seconds.
-    private function drawLink(p as Painter) as Void {
+    // What replaces pace, time and distance before the run, while all three read zero: the
+    // pairing code on one line, or the account this watch sends to on two. Null keeps the
+    // numbers.
+    function bannerLines() {
         if (link == LINK_CODE && code != null) {
-            var parts = splitCode(code);
-            Face.link(p, 316, 322, false);
-            p.text(316, 352, Graphics.FONT_MEDIUM, parts[0], Ink.CREAM);
-            p.text(316, 384, Graphics.FONT_MEDIUM, parts[1], Ink.CREAM);
-        } else if (link == LINK_CONNECTING) {
-            Face.waiting(p, 316, 352, (System.getTimer() / 1000).toNumber());
-        } else if (link == LINK_READY && timer == Activity.TIMER_STATE_OFF) {
-            // Ready also holds through an activity that is not a run, which sends nothing.
+            return [code, null];
+        }
+        // Ready also holds through an activity that is not a run, which sends nothing.
+        if (link == LINK_READY && timer == Activity.TIMER_STATE_OFF && pairing != null) {
             var account = pairing.account();
             if (account != null) {
-                p.text(227, 434, Graphics.FONT_XTINY, account, Ink.DIM);
-            } else {
+                return RunMath.accountLines(account);
+            }
+        }
+        return null;
+    }
+
+    // Beside the trail: three dots while a code is asked for, a link icon for a paired account
+    // with no address, and a crossed-out link when pairing is resting or failing, or when
+    // uploads have failed for 30 seconds during the run.
+    private function drawLink(p as Painter) as Void {
+        if (link == LINK_CONNECTING) {
+            Face.waiting(p, 316, 352, (System.getTimer() / 1000).toNumber());
+        } else if (link == LINK_READY && timer == Activity.TIMER_STATE_OFF) {
+            if (pairing.account() == null) {
                 Face.link(p, 227, 430, false);
             }
         } else if (link == LINK_RETRY || link == LINK_NONE || link == LINK_FAILING || link == LINK_BROKEN) {
             Face.link(p, 360, 322, true);
         }
-    }
-
-    private function splitCode(value) as Lang.Array {
-        var space = value.find(" ");
-        if (space != null) {
-            return [value.substring(0, space), value.substring(space + 1, value.length())];
-        }
-        var half = value.length() / 2;
-        return [value.substring(0, half), value.substring(half, value.length())];
     }
 
     // A slot smaller than the page: heart rate and the zone, with the mascot when it fits.
