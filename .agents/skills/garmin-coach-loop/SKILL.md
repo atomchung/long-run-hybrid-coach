@@ -63,10 +63,11 @@ file exists to prevent. Nothing below applies until a connection exists.
    so this is where their first question is answered instead of stopping. It is
    not a questionnaire and not a separate mode: read what already came back
    before a plan existed — the training the provider is already holding, and
-   anything they have told the coach — answer the question they actually asked
-   from it, and ask only for the gaps that would change the answer. Usually that
-   is the goal, which days they can train, and a baseline no device measures.
-   Never fill one in. Then author the first 28 days through the same
+   anything they have told the coach — and answer the question they actually
+   asked from it. The no-plan answer's `first_plan` says what is still missing
+   and how to settle it: a draft from their own training, offered as a
+   recommendation they change, or one-line answers when there is none to draft
+   from. Then author the first 28 days through the same
    preview-and-one-confirmation path any other change goes through: it is a
    change with nothing before it, so every session is added and nothing is kept,
    moved or reduced. The entry's own operations say exactly how; this file only

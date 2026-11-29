@@ -2338,6 +2338,81 @@ def _no_activity_evidence(observations: dict[str, Any]) -> bool:
     return True
 
 
+# The first-plan offer on a no-plan answer (issue #578). A new account's first reply used
+# to end in two to five open questions, and every external account that never got a plan
+# stopped right there. Where the athlete's own training is visible, the coach drafts the
+# first plan from it as a recommendation and the athlete changes it from the preview;
+# where it is not, the athlete answers in one line. Either way a goal or training days the
+# athlete states still wins, and nothing is written before the one confirmation.
+#
+# A field on the answer rather than a sentence in ``orchestration.md``: claude.ai drops
+# server instructions, so the tool result is the only text every client's model reads on
+# this turn -- and it is read only on this turn, so no later turn pays for it.
+#
+# English on purpose: the model relays the replies in the athlete's own language.
+_FIRST_PLAN_REPLIES = {
+    "keep_current_rhythm": "Keep my current rhythm for now",
+    "goal": "I'm training for <race or distance> by <date>",
+    "training_days": "I can train on <days>",
+}
+_FIRST_PLAN_DRAFT = (
+    "Answer their question first, then draft the first plan from their recent training "
+    "as your recommendation -- say that it is one -- and show its preview; offer replies "
+    "as one-line ways to change it."
+)
+_FIRST_PLAN_ASK = (
+    "Answer their question first, then offer replies as one-line answers they can send "
+    "back. A goal or days counts once the athlete sends one; until then neither is "
+    "filled in."
+)
+
+
+def _training_seen(observations: dict[str, Any]) -> bool:
+    """True when a pre-plan read holds at least one session a rhythm can be kept from.
+
+    Narrower than ``not _no_activity_evidence``: a provider read that failed is not an
+    empty account, and it is not a rhythm either, so there is nothing to draft from.
+    """
+    recent = observations.get("recent_training") or {}
+    evidence = observations.get("athlete_evidence") or {}
+    return bool(
+        recent.get("recent_actuals")
+        or evidence.get("reported_activities")
+        or evidence.get("strength_reports")
+    )
+
+
+def _first_plan(evidence: dict[str, Any] | None, *, training_seen: bool | None) -> dict[str, Any]:
+    """What a first plan still lacks from the athlete, and how they answer it in a line.
+
+    ``missing`` names only what nothing on record states: a goal unless a long-term goal
+    is stored, training days unless recurring availability is. An empty list is the whole
+    answer -- the record already holds both, so there is nothing to offer.
+
+    ``training_seen`` is ``True`` when this read holds training to draft from, ``False``
+    when it looked and found none or could not tell, and ``None`` when it did not look
+    (the status read, which makes no provider call). Keeping the current rhythm is
+    offered unless the read looked and found nothing to keep; drafting is asked for only
+    where the training is in this same answer.
+    """
+    evidence = evidence or {}
+    missing = []
+    if not evidence.get("long_term_goals"):
+        missing.append("goal")
+    if not (evidence.get("availability") or {}).get("recurring"):
+        missing.append("training_days")
+    answer: dict[str, Any] = {"missing": missing}
+    if not missing:
+        return answer
+    replies = []
+    if training_seen is not False:
+        replies.append(_FIRST_PLAN_REPLIES["keep_current_rhythm"])
+    replies.extend(_FIRST_PLAN_REPLIES[gap] for gap in missing)
+    answer["replies"] = replies
+    answer["use"] = _FIRST_PLAN_DRAFT if training_seen else _FIRST_PLAN_ASK
+    return answer
+
+
 # --------------------------------------------------------------------------------------
 # The service: routes, provider calls, and the owner boundary
 # --------------------------------------------------------------------------------------
@@ -4926,6 +5001,10 @@ class CoachGateway:
                 "delivery": None,
                 "reconciliation": None,
                 "pre_plan_observations": observations,
+                "first_plan": _first_plan(
+                    observations.get("athlete_evidence"),
+                    training_seen=_training_seen(observations),
+                ),
                 **recovery_recording,
                 # The first plan is authored from this response, so it is the turn that
                 # needs the training judgment most, not the one that can do without it.
@@ -5548,6 +5627,9 @@ class CoachGateway:
                         self.config.health_data, NO_PLAN_STATE_READ_UNKNOWNS
                     ),
                 ],
+                "first_plan": _first_plan(
+                    athlete_evidence.load_evidence(state_dir), training_seen=None
+                ),
             }
         current = read_current_plan(state_dir)
         plan = current["current_plan"]

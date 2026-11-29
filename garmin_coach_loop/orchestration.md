@@ -20,9 +20,9 @@ itself succeeds.
 
 Any coaching question starts here, not a questionnaire.
 
-- Answer the question asked. Read `pre_plan_observations` first -- training Intervals
-  already holds, plus anything reported before a plan existed -- and ask only for gaps
-  that change it: the goal, the days, a baseline no device measured. Never fill one in.
+- Answer the question asked. `pre_plan_observations` holds the training Intervals has
+  and anything reported before a plan existed; `first_plan` says what is still missing
+  and whether to draft from that training or offer its `replies`.
 - Not connected yet is a `401`: say only that Intervals needs connecting. Skip setup,
   data sources, or capability limits; name a gap only when it blocks this answer or
   they ask.

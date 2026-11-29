@@ -1633,6 +1633,11 @@ class GatewayStateTests(GatewayTestCase):
             [entry for entry in payload["unknowns"] if "training history" in entry],
             payload["unknowns"],
         )
+        # The first-plan offer exists only while there is no plan.
+        self.assertNotIn("first_plan", payload)
+        _, session = self.route("session", body={"read": ["today"]}, token=TOKEN_A)
+        self.assertEqual("passed", session["status"], session)
+        self.assertNotIn("first_plan", session)
 
     def test_a_request_body_is_refused_rather_than_silently_ignored(self):
         status, payload = self.route(
@@ -11099,6 +11104,94 @@ class PrePlanObservationTests(GatewayTestCase):
         self.assertEqual(200, status)
         self.assertIsNone(payload["pre_plan_observations"]["recent_training"])
         self.assertEqual(orchestration.training_judgment(), payload["coaching_guidance"])
+
+    def test_a_new_account_with_training_gets_a_first_plan_drafted_from_it(self):
+        """Issue #578: the first reply on a new account ended in two to five open
+        questions, and every external account without a first plan stopped there. Where
+        Intervals holds their training, the coach drafts the first plan from it as a
+        recommendation, and the one-line replies are how the athlete changes it."""
+        _, payload = self.route("session", body={"read": ["today"]}, token=TOKEN_A)
+
+        first_plan = payload["first_plan"]
+        self.assertEqual(["goal", "training_days"], first_plan["missing"])
+        self.assertEqual(
+            [
+                "Keep my current rhythm for now",
+                "I'm training for <race or distance> by <date>",
+                "I can train on <days>",
+            ],
+            first_plan["replies"],
+        )
+        self.assertIn("draft the first plan from their recent training", first_plan["use"])
+        self.assertIn("as your recommendation -- say that it is one", first_plan["use"])
+        # Drafting is still a preview: nothing is written by reading.
+        self.assertFalse(self.state_dir.exists())
+
+    def test_the_offer_states_no_goal_or_days_on_the_athletes_behalf(self):
+        """The harmful case: a starter that names a goal, a distance or a weekday has
+        filled in what only the athlete may state. Every reply but the athlete's own
+        current rhythm is a template with a blank, and nothing outside the three keys
+        carries a value the plan could be written from."""
+        _, payload = self.route("session", body={"read": ["today"]}, token=TOKEN_A)
+
+        first_plan = payload["first_plan"]
+        self.assertEqual({"missing", "replies", "use"}, set(first_plan))
+        for reply in first_plan["replies"][1:]:
+            self.assertRegex(reply, r"<[a-z ]+>")
+        for day in ("mon", "tue", "wed", "thu", "fri", "sat", "sun"):
+            self.assertNotIn(day, first_plan["replies"][0].lower())
+        self.assertNotRegex(first_plan["replies"][0], r"\d")
+
+    def test_current_rhythm_is_not_offered_where_no_training_is_visible(self):
+        """An empty account, and a read that failed, have no rhythm to keep: offering it
+        would ask the athlete to confirm a plan written from nothing."""
+        self.fake.activities = []
+        _, empty = self.route("session", body={"read": ["today"]}, token=TOKEN_A)
+        self.fake.read_status = 500
+        _, failed = self.route("session", body={"read": ["today"]}, token=TOKEN_A)
+
+        for payload in (empty, failed):
+            self.assertNotIn("Keep my current rhythm for now", payload["first_plan"]["replies"])
+            self.assertEqual(["goal", "training_days"], payload["first_plan"]["missing"])
+            # Nothing to draft from, so the athlete's own answer is what the plan waits on.
+            self.assertNotIn("draft", payload["first_plan"]["use"])
+            self.assertIn("until then neither is filled in", payload["first_plan"]["use"])
+
+    def test_what_the_athlete_already_stated_is_not_offered_again(self):
+        """The false-positive control: an account that stated its goal and its days has
+        nothing left to ask, so no reply is offered and the first plan can be drafted."""
+        self.route(
+            "long_term_goal_record",
+            body={"metric": "半馬", "target": "2:00 in March"},
+            token=TOKEN_A,
+        )
+        _, goal_only = self.route("session", body={"read": ["today"]}, token=TOKEN_A)
+        self.route(
+            "availability_record",
+            body={"recurring": {"available_days": ["tue", "thu", "sat"]}},
+            token=TOKEN_A,
+        )
+        _, both = self.route("session", body={"read": ["today"]}, token=TOKEN_A)
+
+        self.assertEqual(["training_days"], goal_only["first_plan"]["missing"])
+        self.assertEqual(
+            ["Keep my current rhythm for now", "I can train on <days>"],
+            goal_only["first_plan"]["replies"],
+        )
+        self.assertEqual({"missing": []}, both["first_plan"])
+
+    def test_the_status_read_offers_the_same_answers_without_reading_intervals(self):
+        """A status check on a new account ended in the same open questions. It offers
+        the same lines; the training they keep is read by the session that follows."""
+        _, payload = self.route("state", token=TOKEN_A)
+
+        self.assertEqual("no_plan_state", payload["status"])
+        self.assertEqual(["goal", "training_days"], payload["first_plan"]["missing"])
+        self.assertIn("Keep my current rhythm for now", payload["first_plan"]["replies"])
+        # This read holds no training, so it cannot ask for a draft from it.
+        self.assertNotIn("draft", payload["first_plan"]["use"])
+        self.assertEqual([], self.fake.calls)
+        self.assertFalse(self.state_dir.exists())
 
     def test_a_permission_left_unticked_is_reported_on_the_first_conversation_too(self):
         """The first-use half of ``test_revoked_token_fails_explicitly...`` (issue #46).
