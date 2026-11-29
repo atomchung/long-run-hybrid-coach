@@ -1975,6 +1975,33 @@ class EverySportButRestDeliversAsAnEntryTests(unittest.TestCase):
         with self.assertRaisesRegex(DeliveryError, "cycling entry unexpectedly carries workout steps"):
             self._publish(plan, readback_steps=[{"duration": 600}])
 
+    def test_a_session_stored_as_unsupported_before_its_sport_delivered_is_refused_as_that(self):
+        # A plan stored under an earlier rule records a ride as unsupported although the
+        # ride has a title to send. The state store refuses to record a delivery from such
+        # a record, after the provider write, so the refusal is here, before any write --
+        # and it names the stale record rather than claiming the session cannot publish.
+        plan, session = self._plan_with("cycling", {"kind": "unstructured"}, planned_minutes=45)
+        session["execution"]["publish_supported"] = False
+
+        with self.assertRaises(DeliveryError) as caught:
+            prepare_delivery_proposal(plan, "run-quality-01", now=self.now)
+
+        message = str(caught.exception)
+        self.assertIn("stored it before its sport could be", message)
+        self.assertNotIn("does not support structured publishing", message)
+
+    def test_a_session_with_nothing_to_send_keeps_its_unsupported_refusal(self):
+        # False-positive control: a run that carries no time axis has no workout to build,
+        # so its flag is false by the rule and not by age.
+        plan, session = self._plan_with("running", {"kind": "unstructured"}, planned_minutes=45)
+        self.assertFalse(session["execution"]["publish_supported"])
+
+        with self.assertRaises(DeliveryError) as caught:
+            prepare_delivery_proposal(plan, "run-quality-01", now=self.now)
+
+        self.assertIn("does not support structured publishing", str(caught.exception))
+        self.assertNotIn("stored it before", str(caught.exception))
+
     def test_a_rest_day_is_refused_by_name_and_never_written(self):
         plan, session = self._plan_with("rest", {"kind": "unstructured"}, planned_minutes=0)
         self.assertFalse(session["execution"]["publish_supported"])

@@ -14,7 +14,8 @@ intent or continuously reconcile calendars.
 
 The existing decision scope and coaching request still describe the plan. Optional
 `publish_new_workouts: true` also includes new, undelivered, actionable future
-running/strength sessions in the preview. Its default is false: planning alone
+sessions of every sport except rest in the preview (`delivery._PROVIDER_TYPES` owns
+which sports deliver and as which Intervals event type). Its default is false: planning alone
 still does not publish new workouts. Changed previously delivered future sessions
 are automatically included as exact replacements or withdrawals. No affected
 existing delivery and no publication request means no additional provider reads.

@@ -1097,20 +1097,21 @@ def _apply_sessions(
             _bookkeeping(
                 session,
                 before_by_id.get(session_id),
-                # Every operation that can hand a session new executable content has to
-                # re-derive whether it publishes -- including reduce, which the check
-                # above requires to bring a matching plan. Only move is exempt: a
-                # different day executes the same thing. A keep that reworded purpose
-                # needs no recompute either: purpose decides nothing about whether a
-                # session publishes.
-                recompute_publish=operation in {"add", "replace", "reduce"},
+                # The flag is derived from the session, so every operation that hands a
+                # session new content re-derives it -- including reduce, which the check
+                # above requires to bring a matching plan, and move, which executes the
+                # same thing on another day but is also how a plan stored under an older
+                # rule has its flag brought back in line with the session. A keep that
+                # reworded purpose needs no recompute: purpose decides nothing about
+                # whether a session publishes.
+                recompute_publish=operation in {"add", "replace", "reduce", "move"},
                 language=language,
             )
         records.append({"operation": operation, "session_id": session_id})
     return records
 
 
-def _publish_supported(session: dict[str, Any]) -> bool:
+def publish_supported(session: dict[str, Any]) -> bool:
     """Whether delivery has something it could actually send for this session.
 
     Sport decides *how* a session is delivered, and both ways are implemented: a running
@@ -1126,6 +1127,10 @@ def _publish_supported(session: dict[str, Any]) -> bool:
         plan = session.get("plan")
         return isinstance(plan, dict) and plan.get("kind") == "time_axis"
     return session_title(session) is not None
+
+
+# plan_init imports the underscored name.
+_publish_supported = publish_supported
 
 
 def _bookkeeping(
@@ -1144,7 +1149,7 @@ def _bookkeeping(
     if recompute_publish:
         # Whether the product can publish a session is a fact about what delivery could
         # send for it, not a flag anybody gets to assert.
-        session["execution"]["publish_supported"] = _publish_supported(session)
+        session["execution"]["publish_supported"] = publish_supported(session)
     _reset_stale_delivery(before, session)
 
 

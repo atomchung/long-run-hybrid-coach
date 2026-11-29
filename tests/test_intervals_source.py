@@ -1463,6 +1463,63 @@ class SessionLabelTests(unittest.TestCase):
         # for a strength session, so on a run the concept does not apply at all.
         self.assertNotIn("session_label", context["recent_actuals"][0])
 
+    def test_a_yoga_sessions_own_name_survives_the_move_into_recent_actuals(self):
+        # Yoga used to be carried in other_activities with the athlete's own name; mapping
+        # it to mobility moves it into recent_actuals, where session_label is the field
+        # for that name. The name must not be lost by the move.
+        payload = [
+            {
+                "id": "i9010",
+                "type": "Yoga",
+                "name": "晚間伸展",
+                "start_date_local": "2026-01-06T21:00:00",
+                "moving_time": 1800,
+                "distance": None,
+                "average_speed": 0.0,
+                "average_heartrate": 82,
+            }
+        ]
+        context = self._context_for(payload)
+        self.assertFalse(context.get("other_activities"))
+        row = context["recent_actuals"][0]
+        self.assertEqual("mobility", row["sport"])
+        self.assertEqual("晚間伸展", row["session_label"])
+
+    def test_a_yoga_activity_with_no_name_carries_no_label(self):
+        payload = [
+            {
+                "id": "i9011",
+                "type": "Yoga",
+                "start_date_local": "2026-01-06T21:00:00",
+                "moving_time": 1800,
+                "distance": None,
+                "average_speed": 0.0,
+                "average_heartrate": 82,
+            }
+        ]
+        row = self._context_for(payload)["recent_actuals"][0]
+        self.assertEqual("mobility", row["sport"])
+        self.assertNotIn("session_label", row)
+
+    def test_a_ride_keeps_no_label_even_when_named(self):
+        # False-positive control: only the sports whose own name is what the coach reads
+        # carry one, so a ride's name still stays out of recent_actuals.
+        payload = [
+            {
+                "id": "i9012",
+                "type": "Ride",
+                "name": "Neighborhood Loop",
+                "start_date_local": "2026-01-06T07:00:00",
+                "moving_time": 1800,
+                "distance": 12000.0,
+                "average_speed": 6.5,
+                "average_heartrate": 140,
+            }
+        ]
+        row = self._context_for(payload)["recent_actuals"][0]
+        self.assertEqual("cycling", row["sport"])
+        self.assertNotIn("session_label", row)
+
     def test_missing_or_blank_name_on_a_strength_activity_is_none(self):
         payload = [
             {

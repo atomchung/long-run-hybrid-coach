@@ -18,6 +18,7 @@ import urllib.request
 from dataclasses import dataclass
 from typing import Any, Callable, Iterator, Protocol, Sequence
 
+from .plan_change import publish_supported
 from .prescription import duration_text as _duration_text
 from .prescription import pace_text as _pace_text
 from .prescription import language_of as _language_of
@@ -457,16 +458,18 @@ def _current_plan_is_valid(plan: dict[str, Any]) -> None:
         raise DeliveryError(f"current PlanState is invalid: {report['errors']}")
 
 
-# The Intervals event type each delivered sport is written as. Running is the one sport
-# delivered as a workout the watch executes; every other sport is a calendar entry with a
-# title and a description. Rest is absent: it is never sent, because an empty day is the
-# rest day.
+# The Intervals event type each delivered sport is written as, and the one table that owns
+# it: the docs and contracts name this table instead of restating it. Running is the one
+# sport delivered as a workout the watch executes; every other sport is a calendar entry
+# with a title and a description. Rest is absent: it is never sent, because an empty day is
+# the rest day.
 #
 # Every type reads back as the same sport through `source_intervals._map_activity_sport`,
 # so a planned session and the activity the watch records line up for reconciliation --
 # except recovery's `Workout`, deliberately: a generic workout activity is too broad to
-# read as recovery, so a recovery session is reconciled by the athlete's confirmation, as
-# an unmatched session is.
+# read as recovery. A recorded `Workout` is carried in `other_activities` with no activity
+# id, so nothing can attach to a planned recovery session; the athlete reports that
+# session, or confirms it was not trained.
 _PROVIDER_TYPES = {
     "running": "Run",
     "strength": "WeightTraining",
@@ -477,6 +480,12 @@ _PROVIDER_TYPES = {
     "mobility": "Yoga",
     "recovery": "Workout",
 }
+
+STALE_PUBLISH_FLAG_REASON = (
+    "session {session_id} can be delivered, but the plan stored it before its sport could "
+    "be and still records it as unsupported; it is not delivered until that record is "
+    "refreshed"
+)
 
 _REST_IS_NEVER_DELIVERED = (
     "a {sport} session is never delivered: an empty day on the calendar is the rest day"
@@ -667,6 +676,13 @@ def prepare_delivery_proposal(
         )
     execution = session.get("execution") if isinstance(session.get("execution"), dict) else {}
     if execution.get("publish_supported") is not True:
+        # A plan stored before a sport could be delivered still records that sport's
+        # sessions as unsupported although the session itself now has something to send.
+        # The state store refuses to record a delivery from a session whose stored record
+        # says so, after the provider write, so the refusal has to come here -- and say
+        # which of the two it is.
+        if publish_supported(session):
+            raise DeliveryError(STALE_PUBLISH_FLAG_REASON.format(session_id=session_id))
         raise DeliveryError("selected session does not support structured publishing")
     if not allow_delivered and (
         execution.get("delivery_state") != "not_published"

@@ -1059,6 +1059,14 @@ def _build_recent_actuals(
                 _safe_float(row.get("average_speed")), activity_id, notes, threshold_sec_per_km
             )
             body_stress = "lower"
+        elif sport == "mobility":
+            # Yoga is carried here rather than in other_activities because it is the type a
+            # planned mobility session is delivered as, and it brings the athlete's own name
+            # for the session with it: the same field a strength session's name travels in,
+            # so the move out of other_activities does not cost the coach what it read there.
+            # Everything else about it is as unstated as any cross-training actual below.
+            adaptation = body_stress = cost = None
+            session_label = _session_label(row.get("name"))
         else:
             # A cross-training actual states nothing it does not know. The running
             # classifier reads pace against the athlete's *run* threshold, and a swim or
