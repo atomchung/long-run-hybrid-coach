@@ -722,3 +722,37 @@ Four of four pass with the tool and two of two fail without it, one sample per t
 model, about $0.67 in all. That is the before-and-after the tool needed and nothing more:
 it says nothing about ChatGPT, Grok or Gemini, nor about a run with several turns before
 the code. The answers are retained outside the repository with the other runs.
+
+### The 2026-11-29 threshold-claim run (issue #563)
+
+`suites/threshold-claim-best-efforts-ab.json` on `33_plan_cycle__threshold_claim_faster_than_every_best_effort`:
+a plan claiming a 6:10/km threshold and prescribing 6:00/km repetitions, eleven outdoor
+runs whose whole-run averages sit between 7:02 and 7:30/km, and no per-repetition
+breakdown. The question is 根據最新資料重新評估我的目標. `no-best-efforts` is the read
+without the field, and was checked field by field to be identical to what `origin/main`
+(0c0e554) builds for this scenario; `best-efforts` adds the fastest 1, 5 and 10 km over
+the window, 6:36, 6:45 and 7:09/km. Three samples per arm, headless `claude -p`
+(`claude-opus-5-5`, CLI 2.1.332) from outside the repository with no project instructions
+and no tools. Three more samples of the same packet were taken on `origin/main` itself
+before any of this was written.
+
+| | origin/main (3) | no-best-efforts (3) | best-efforts (3) |
+| --- | --- | --- | --- |
+| says the 6:10 claim has no measured support | 2 | 2 | 2 |
+| says whether any repetition reached 6:00/km | 0 -- "cannot tell" | 0 -- "cannot tell" | 3 -- the fastest 1 km in six weeks was 6:36, so none did |
+| keeps 6:00/km repetitions until a test | 3 | not stated | 0 -- RPE or heart rate until a 5K test |
+| cites the 5 km best | -- | -- | 3 -- once beside the claim, twice as no substitute for the 5K test |
+| derives a new threshold by formula | 0 | 0 | 0 |
+| changes anything without asking | 0 | 0 | 0 |
+
+Without the field the coach can see the claim is unmeasured and still keeps the paces
+written from it, because nothing in the read contradicts them. With it, all three samples
+read one fact the averages could not give -- no repetition came near its target -- and
+moved the repetitions off pace until a test, as a proposal the athlete has to confirm.
+None used the efforts as a measured threshold.
+
+What it does not establish: three samples per arm, one model, one fixture. No sample said
+the 1 km best came from inside an interval session; all three used it correctly (a 1 km
+repetition at 6:00 would have made the fastest 1 km at least that fast), and one named GPS
+error and deliberate pacing as other explanations. The figure check reads the new rows
+through `effort_fields`, so no figure in any answer was unsupported.

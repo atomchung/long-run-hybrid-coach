@@ -242,6 +242,14 @@ class SourceDomain:
     # session or counts them as a sport's volume, and carried at all so a week that held
     # one does not read as a week of nothing.
     other_activities: list[dict[str, Any]] | None = None
+    # The fastest continuous effort the provider recorded at a few standard distances
+    # over the activity window, each with the run it came from (issue #563); ``None``
+    # when the read was made and failed, which ``extra_unknowns`` then names.
+    # ``best_efforts_read`` is what tells that apart from a source that has no such
+    # read at all: false leaves the field out of the context, because null there says
+    # "the read failed" (AGENTS.md 3).
+    best_efforts: dict[str, Any] | None = None
+    best_efforts_read: bool = False
 
 
 # --------------------------------------------------------------------------------------
@@ -3287,6 +3295,11 @@ def assemble_context(
         "constraints": constraints,
         "athlete_baseline": athlete_baseline,
         "baseline_evidence": baseline_evidence,
+        # Beside the baseline rows because the threshold claim is what these are most
+        # often read against, and kept apart from them because they are not a reading of
+        # any baseline field: a best effort is what the athlete happened to run fastest,
+        # which is a different fact from what they can hold (issue #563).
+        "best_efforts": domain.best_efforts,
         # Reported from the horizon onward, not over the whole span the provider was
         # read on. Everything above this line -- matching, the cycle record, the
         # baseline claims, the provider-overlap flag -- ran against all six weeks, so
@@ -3358,6 +3371,10 @@ def assemble_context(
     # then be saying (AGENTS.md 3).
     if domain.other_activities is None:
         del context["other_activities"]
+    # The same distinction for best efforts: a source with no such read leaves the field
+    # out, because null says the read was made and failed.
+    if not domain.best_efforts_read:
+        del context["best_efforts"]
     validation = validate_coach_context(context)
     if validation["status"] != "passed":
         # Bug guard: the builder above is expected to always produce a valid context, but

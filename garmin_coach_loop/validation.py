@@ -1930,6 +1930,60 @@ def _validate_other_activities(value: Any, field: str, errors: list[str]) -> Non
             errors.append(f"{row_field}.average_hr must be > 0 or null")
 
 
+BEST_EFFORTS_FIELDS = ("source", "window_start", "window_end", "effort_fields", "efforts")
+# The column order of one positional ``efforts`` row, declared again in the block's own
+# ``effort_fields`` so a reader never has to know this tuple.
+BEST_EFFORT_ROW_FIELDS = (
+    "distance_m",
+    "pace_sec_per_km",
+    "date",
+    "activity_id",
+    "recorded_indoors",
+)
+
+
+def _validate_best_efforts(value: Any, field: str, errors: list[str]) -> None:
+    """The provider's fastest continuous efforts at a few distances, or ``null`` when the
+    read failed (issue #563).
+
+    Structure only. Nothing deterministic reads these rows: there is no threshold derived
+    from them, no comparison to the plan's claim and no flag, so there is nothing here
+    that could block a plan. An empty ``efforts`` list is legitimate -- the read was made
+    and the curve reached none of the distances -- and is a different fact from null.
+
+    Rows are positional, so the declared column order is checked against this module's
+    own tuple rather than merely being present: a block naming a different order is one
+    whose paces would be read as distances.
+    """
+    if value is None:
+        return
+    block = _mapping(value, field, errors)
+    _keys(block, field, BEST_EFFORTS_FIELDS, errors)
+    _nonempty(block.get("source"), f"{field}.source", errors)
+    _date(block.get("window_start"), f"{field}.window_start", errors)
+    _date(block.get("window_end"), f"{field}.window_end", errors)
+    if list(block.get("effort_fields") or ()) != list(BEST_EFFORT_ROW_FIELDS):
+        errors.append(f"{field}.effort_fields must be {list(BEST_EFFORT_ROW_FIELDS)}")
+        return
+    rows = _list(block.get("efforts"), f"{field}.efforts", errors)
+    seen: set[Any] = set()
+    for index, raw in enumerate(rows):
+        row_field = f"{field}.efforts[{index}]"
+        row = _list(raw, row_field, errors)
+        if len(row) != len(BEST_EFFORT_ROW_FIELDS):
+            errors.append(f"{row_field} must have {len(BEST_EFFORT_ROW_FIELDS)} values")
+            continue
+        distance, pace, date, activity_id, indoors = row
+        _integer(distance, f"{row_field}.distance_m", errors, minimum=1)
+        _integer(pace, f"{row_field}.pace_sec_per_km", errors, minimum=1)
+        _date_or_null(date, f"{row_field}.date", errors)
+        _nonempty(activity_id, f"{row_field}.activity_id", errors)
+        _bool_or_null(indoors, f"{row_field}.recorded_indoors", errors)
+        if distance in seen:
+            errors.append(f"{row_field}.distance_m repeats an earlier row")
+        seen.add(distance)
+
+
 def validate_coach_context(context: dict[str, Any]) -> dict[str, Any]:
     """Validate sanitized context shape without interpreting unknown as recovery."""
 
@@ -1992,6 +2046,7 @@ def validate_coach_context(context: dict[str, Any]) -> dict[str, Any]:
             "training_breaks",
             "evidence_expectations",
             "other_activities",
+            "best_efforts",
         ),
     )
     if context.get("schema_version") != COACH_CONTEXT_SCHEMA_VERSION:
@@ -2512,6 +2567,7 @@ def validate_coach_context(context: dict[str, Any]) -> dict[str, Any]:
     _validate_other_activities(
         context.get("other_activities"), "context.other_activities", errors
     )
+    _validate_best_efforts(context.get("best_efforts"), "context.best_efforts", errors)
     _validate_evidence_expectations(
         context.get("evidence_expectations"), "context.evidence_expectations", errors
     )

@@ -365,6 +365,13 @@ class FakeIntervals:
         # and that is the shape most reads take. A test or scenario that wants the
         # per-segment read to actually return something assigns the rows here.
         self.segments_by_activity: dict[str, list[dict[str, Any]]] = {}
+        # What `/pace-curves` answers. ``None`` derives a curve from this fake's own
+        # activity rows, each run at its whole-activity average pace, so a scenario that
+        # never thought about best efforts still gets a curve consistent with the runs
+        # it declared -- no best effort slower than the run it came from, none from a run
+        # that is not there. A scenario about best efforts assigns the curve itself.
+        self.pace_curves: dict[str, Any] | None = None
+        self.pace_curves_status: int | None = None
         if plan is not None:
             self.register_plan_steps(plan)
 
@@ -435,6 +442,12 @@ class FakeIntervals:
             return json.dumps(run).encode("utf-8")
         if "/activities?" in url:
             return json.dumps(self.activities).encode("utf-8")
+        if method == "GET" and "/pace-curves?" in url:
+            if self.pace_curves_status is not None:
+                raise _http_error(url, self.pace_curves_status)
+            if self.pace_curves is not None:
+                return json.dumps(self.pace_curves).encode("utf-8")
+            return json.dumps(self._derived_pace_curves(url)).encode("utf-8")
         if "/wellness?" in url:
             return json.dumps(self.wellness).encode("utf-8")
         if self.calendar_status is not None and "/events" in url:
@@ -488,6 +501,59 @@ class FakeIntervals:
                 raise _http_error(url, 404)
             return json.dumps(self._readback(stored)).encode("utf-8")
         raise AssertionError(f"unexpected intervals URL in test: {method} {url}")
+
+    # The distances a derived curve reports. The live curve has 86 points from about 46 m
+    # upward; a reader looks up the distances it wants, so these are enough to stand in.
+    DERIVED_CURVE_DISTANCES = (400.0, 1000.0, 1609.34, 3000.0, 5000.0, 10000.0, 21097.5)
+
+    def _derived_pace_curves(self, url: str) -> dict[str, Any]:
+        """A pace curve consistent with this fake's activity rows.
+
+        Each run contributes every curve distance it covers, at its own average speed --
+        the slowest a best effort inside that run could honestly be. The fastest run at
+        each distance wins, which is how the provider builds a curve over many runs.
+        """
+        query = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)
+        curve_id = query.get("curves", ["42d"])[0]
+        best: dict[float, tuple[int, str]] = {}
+        named: dict[str, dict[str, Any]] = {}
+        for row in self.activities:
+            if row.get("type") not in {"Run", "VirtualRun", "TrailRun"}:
+                continue
+            distance = row.get("distance") or 0
+            speed = row.get("average_speed") or 0
+            if distance <= 0 or speed <= 0:
+                continue
+            activity_id = str(row["id"])
+            for target in self.DERIVED_CURVE_DISTANCES:
+                if target > distance:
+                    continue
+                seconds = round(target / speed)
+                if target not in best or seconds < best[target][0]:
+                    best[target] = (seconds, activity_id)
+                    named[activity_id] = {
+                        "id": activity_id,
+                        "start_date_local": row.get("start_date_local"),
+                        "distance": distance,
+                        "moving_time": row.get("moving_time"),
+                        "race": False,
+                    }
+        points = sorted(best.items())
+        return {
+            "list": [
+                {
+                    "id": curve_id,
+                    "type": "PACE",
+                    "distance": [distance for distance, _ in points],
+                    "values": [seconds for _, (seconds, _) in points],
+                    "activity_id": [activity_id for _, (_, activity_id) in points],
+                }
+            ],
+            "activities": {
+                activity_id: named[activity_id]
+                for activity_id in sorted({activity_id for _, (_, activity_id) in points})
+            },
+        }
 
     def _remember_profile(self, token_payload: dict[str, Any]) -> None:
         """Teach `/athlete/0` about a token the exchange just minted.
@@ -4776,7 +4842,7 @@ class OversizedReadRefusalTests(GatewayTestCase):
         """Under 66,000 at the projection, over it once envelope, as_of and plan_state
         are serialized into the client-facing result.
 
-        Compact JSON of the heavy `read: all` projection is 64,557 -- under the
+        Compact JSON of the heavy `read: all` projection is 64,909 -- under the
         ceiling, and the number the context-budget tests hold. The gateway result
         for the same read is not that object: it carries the envelope, context_id,
         as_of and the plan when this expansion is the first plan-bearing read.
@@ -13038,7 +13104,8 @@ class GatewayProviderRequestBudgetTests(GatewayTestCase):
         self.assertEqual("passed", payload["status"])
         self.assertEqual([], payload["reconciliation"]["applied"])
         self.assertEqual(
-            ["/activities", "/wellness", "/sport-settings"], self.provider_gets()
+            ["/activities", "/wellness", "/pace-curves", "/sport-settings"],
+            self.provider_gets(),
         )
 
     def test_a_plan_with_no_measured_max_hr_never_asks_for_sport_settings(self):
@@ -13057,7 +13124,7 @@ class GatewayProviderRequestBudgetTests(GatewayTestCase):
 
         self.assertEqual(200, status, payload)
         self.assertEqual("passed", payload["status"])
-        self.assertEqual(["/activities", "/wellness"], self.provider_gets())
+        self.assertEqual(["/activities", "/wellness", "/pace-curves"], self.provider_gets())
 
     def test_a_session_that_reconciles_still_reads_each_endpoint_once(self):
         """The rebuild reads the moved plan, not the provider, a second time."""
@@ -13103,6 +13170,7 @@ class GatewayProviderRequestBudgetTests(GatewayTestCase):
                 "/wellness",
                 "/activity/i9100/intervals",
                 "/activity/i9100/streams",
+                "/pace-curves",
                 "/sport-settings",
             ],
             self.provider_gets(),

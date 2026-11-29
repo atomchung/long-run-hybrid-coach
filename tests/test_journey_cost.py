@@ -33,11 +33,18 @@ from tests.test_gateway import (
 # paragraph moves all four numbers at once and why the cost is stated here rather than
 # absorbed. What it fixes is a coach answering "cannot tell" about a visible,
 # direction-consistent trend because the cycle's measurement protocol was never run.
+#
+# Raised again by 500 on the three journeys it crossed, for `best_efforts` (issue #563):
+# the fastest 1, 5 and 10 km the provider recorded, which ride the `week` and `cycle`
+# groups beside the threshold claim they are read against, so a journey that reads both
+# pays for it twice (measured +500 to +552 against the base, +201 on the day question).
+# What it fixes is a reassessment keeping pace targets from a claim no recent run came
+# near, because nothing in the read stated an effort.
 CANDIDATE_CEILINGS: dict[str, int] = {
     "what_should_i_do_today": 27_500,
-    "correct_a_goal_then_move_thursday": 31_500,
-    "how_did_thursdays_session_go": 31_000,
-    "review_the_week_and_roll_it": 53_000,
+    "correct_a_goal_then_move_thursday": 32_000,
+    "how_did_thursdays_session_go": 31_500,
+    "review_the_week_and_roll_it": 53_500,
 }
 
 # The one journey the candidate arm does not win, and by how much. A day question

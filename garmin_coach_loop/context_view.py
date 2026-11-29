@@ -5,7 +5,7 @@ proposal binds its bytes, and the retained copy a confirmation names is the same
 it always was. What changed is that the *response* no longer has to be that object.
 
 **What this buys, measured rather than assumed.** A heavy account's whole
-CoachContext is 64,557 characters. A day-and-week read is 35,637, a day read 24,155 and
+CoachContext is 64,909 characters. A day-and-week read is 35,989, a day read 24,155 and
 a stored-record correction 11,192. That peak is the thing that has actually broken:
 issue #233 recorded a 77,166-character result past a client's own per-result limit, and
 #355 a 38.2 KB context the model could not echo back to author against. Neither failure
@@ -119,12 +119,22 @@ EVIDENCE_GROUPS: dict[str, tuple[str, ...]] = {
     ),
     # Planning or reviewing a week: the cycle's own sessions against what happened, the
     # calendar, and the weekly volume those weeks sit in.
-    "week": ("cycle_sessions", "current_calendar", "baseline_evidence", "other_activities"),
+    # `best_efforts` rides with `baseline_evidence` wherever it goes: the threshold claim
+    # beside the fastest efforts actually run is one comparison, and a read holding one
+    # half of it is the #249 failure (issue #563).
+    "week": (
+        "cycle_sessions",
+        "current_calendar",
+        "baseline_evidence",
+        "best_efforts",
+        "other_activities",
+    ),
     # Reassessing the 28-day direction: the same sessions, plus what the athlete's
     # training looked like before this cycle and where it stopped.
     "cycle": (
         "cycle_sessions",
         "baseline_evidence",
+        "best_efforts",
         "training_breaks",
         "training_history",
         # A review of the cycle reads what each week held; a week whose only sessions
@@ -146,6 +156,7 @@ EVIDENCE_GROUPS: dict[str, tuple[str, ...]] = {
         "training_breaks",
         "reported_activities",
         "baseline_evidence",
+        "best_efforts",
     ),
     # What the athlete stated themselves. Their goals and habits are in the core already
     # -- a coach must not contradict a stated habit in any turn -- so this adds the

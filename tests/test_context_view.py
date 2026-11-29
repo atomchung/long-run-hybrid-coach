@@ -2,7 +2,7 @@
 
 The projection in `garmin_coach_loop/context_view.py` is the one place in this product
 where evidence the build assembled does not reach the coach. That is worth having --
-a heavy account builds 64,557 characters and a question about a stored goal reads almost
+a heavy account builds 64,909 characters and a question about a stored goal reads almost
 none of it -- and it is also exactly the mechanism that turns into "the coach never saw
 the interval session" if nobody holds it to anything.
 
@@ -48,7 +48,7 @@ def _size(value: object) -> int:
 
 
 # What each read costs on the heavy fixture, in characters of compact JSON. The whole
-# context is 64,557 there, which is the number every line below is a saving against.
+# context is 64,909 there, which is the number every line below is a saving against.
 #
 # Ceilings rather than measurements, set just above what the projection produces today,
 # for the reason the per-field budgets are: a read that grows has to say what it bought.
@@ -58,11 +58,18 @@ def _size(value: object) -> int:
 # These bound the projection, which is not a payload any client receives. The runtime
 # owner of the client-facing 66,000-character ceiling is ``MAX_CLIENT_RESULT_CHARACTERS``
 # in ``mcp_transport.py``.
+#
+# `week`, `cycle` and the default read were raised by 400 for `best_efforts` (issue #563),
+# which measures 336 on this fixture with every distance reached -- the most rows the
+# field holds. It rides beside `baseline_evidence` in every group that carries the
+# threshold claim, because the claim and the efforts it is read against are one
+# comparison. What it buys is a reassessment that can see the claim is faster than
+# anything the athlete has run lately, which a whole-run average cannot show.
 READ_CEILINGS: dict[tuple[str, ...], int] = {
-    DEFAULT_READ: 36_000,
+    DEFAULT_READ: 36_400,
     ("today",): 24_500,
-    ("week",): 17_500,
-    ("cycle",): 22_000,
+    ("week",): 17_900,
+    ("cycle",): 22_400,
     ("strength",): 15_000,
     ("session_detail",): 11_500,
     ("recovery",): 11_000,

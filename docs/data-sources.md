@@ -61,6 +61,26 @@ is null when intervals.icu holds none, and absent from a context built from
 `health.db`, which skips these types without recording them: a source that never
 looked does not say there were none.
 
+`best_efforts` is the provider's own pace curve, read once per build over exactly the
+activity window (`GET /athlete/{id}/pace-curves?type=Run&curves=r.<start>.<end>`,
+verified 2026-11-29): the fastest continuous 1 km, 5 km and 10 km it recorded, each as
+a positional row with its pace, the date, the run it came from and that run's indoor
+flag (issue #563). It exists because the plan's threshold-pace claim was only ever set
+beside whole-run averages in `baseline_evidence`, and a whole-run average of a quality
+session spans its warm-up and every recovery jog. Three things about a row are the
+coach's to weigh and are why the provenance is carried:
+
+- A best effort is the fastest the athlete happened to run, so it reads slower than
+  their ability when nothing in the window was run hard. It is not a race result.
+- Over a distance longer than one repetition, the fastest stretch can sit inside an
+  interval session and include its recoveries. On a real account on 2026-11-29 the
+  42-day 1 km and 3 km bests both came from one interval session.
+- An indoor run rests on the treadmill's distance.
+
+No threshold is derived from the rows and nothing compares them to the claim. A failed
+read is null with its reason in `unknowns`; a read whose curve reaches none of the
+distances is an empty list; a context built from `health.db` leaves the field out.
+
 The complete wellness record for one day (2026-08-11) is: sleep duration,
 quality and score; `hrv_rmssd`; `resting_hr`; `weight`; `steps`; `ctl` and
 `atl`. Note `temp_weight: true` on that record — the weight is an estimate

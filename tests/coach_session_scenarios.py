@@ -1437,6 +1437,15 @@ def _segments(
     return apply
 
 
+def _pace_curves(curve: dict[str, Any]) -> Callable[[FakeIntervals], None]:
+    """Answer ``/pace-curves`` with a stated curve rather than one derived from the runs."""
+
+    def apply(fake: FakeIntervals) -> None:
+        fake.pace_curves = copy.deepcopy(curve)
+
+    return apply
+
+
 def _wellness(rows: list[dict[str, Any]]) -> Callable[[FakeIntervals], None]:
     def apply(fake: FakeIntervals) -> None:
         fake.wellness = copy.deepcopy(rows)
@@ -1573,6 +1582,56 @@ QUALITY_SERIES_WEEK_THREE = (
     segment_row(seconds=113, meters=258, hr=160),
     segment_row(seconds=246, meters=530, hr=141),
 )
+
+# A cycle whose plan still claims a 6:10/km threshold (``athlete_baseline``, 370 s/km)
+# while no run in six weeks came near it. Whole-run averages sit between 7:01 and 7:30/km,
+# which is what a whole-run average of a quality session or an easy run looks like whatever
+# the threshold is -- so they cannot settle the claim, and ``baseline_evidence`` says as
+# much. The provider's pace curve can: the fastest continuous 1 km, 5 km and 10 km over
+# the same window are 6:36, 6:45 and 7:09/km, every one at least 26 s/km slower than the
+# claim. The curve also lists 400 m, a mile and 3 km, as the live one does; the read keeps
+# only its three distances. The 1 km comes from inside a quality session, so it may
+# include part of a recovery -- which is exactly why each row carries the run it came
+# from. Issue #563.
+THRESHOLD_CLAIM_RUNS = (
+    ("i-easy-01", "2026-08-11", 8000, 2.222, 141),
+    ("i-quality-01", "2026-08-13", 8500, 2.353, 156),
+    ("i-long-01", "2026-08-16", 11000, 2.273, 145),
+    ("i-easy-02", "2026-08-18", 8000, 2.222, 140),
+    ("i-quality-02", "2026-08-20", 8600, 2.360, 157),
+    ("i-long-02", "2026-08-23", 12000, 2.270, 146),
+    ("i-easy-03", "2026-08-25", 8000, 2.230, 140),
+    ("i-quality-03", "2026-08-27", 8700, 2.370, 158),
+    ("i-long-03", "2026-08-30", 13000, 2.260, 147),
+    ("i-easy-04", "2026-09-01", 6000, 2.220, 139),
+    ("i-quality-04", "2026-09-03", 8600, 2.360, 157),
+)
+
+THRESHOLD_CLAIM_CURVE = {
+    "list": [
+        {
+            "id": "r.2026-07-25.2026-09-04",
+            "type": "PACE",
+            "distance": [400.0, 1000.0, 1609.34, 3000.0, 5000.0, 10000.0],
+            "values": [150, 396, 642, 1203, 2025, 4290],
+            "activity_id": [
+                "i-quality-03", "i-quality-03", "i-quality-03", "i-quality-04",
+                "i-long-02", "i-long-03",
+            ],
+        }
+    ],
+    "activities": {
+        activity_id: {
+            "id": activity_id,
+            "start_date_local": f"{date}T07:00:00",
+            "distance": distance,
+            "race": False,
+        }
+        for activity_id, date, distance, _, _ in THRESHOLD_CLAIM_RUNS
+        if activity_id in {"i-quality-03", "i-quality-04", "i-long-02", "i-long-03"}
+    },
+}
+
 
 def scenarios() -> list[Scenario]:
     """Every read this regression covers, in the order the snapshots are written.
@@ -2536,6 +2595,37 @@ def scenarios() -> list[Scenario]:
                 _segments("i-series-01", *QUALITY_SERIES_WEEK_ONE),
                 _segments("i-series-02", *QUALITY_SERIES_WEEK_TWO),
                 _segments("i-series-03", *QUALITY_SERIES_WEEK_THREE),
+            ),
+            seed_store=roll_the_week_to_the_measurement_week,
+        ),
+        # ---- a threshold claim no recent run came near --------------------------------
+        #
+        # Issue #563. Not a pinned scenario, so the A/B arm that withholds the pace curve
+        # can be measured without re-capturing a historical commit.
+        Scenario(
+            name="33_plan_cycle__threshold_claim_faster_than_every_best_effort",
+            modes=("plan_cycle", "review_cycle"),
+            purpose=(
+                "Day 26 of a cycle whose plan claims a 6:10/km threshold while every "
+                "best effort the provider recorded over the window -- 1 km to 10 km -- "
+                "is 26 s/km or more slower, and every whole-run average slower still"
+            ),
+            now=NOW_CYCLE_REVIEW,
+            plan=publishable_plan,
+            body={},
+            configure_fake=_configure(
+                _with_run_settings,
+                _wellness(wellness_rows("2026-09-04")),
+                _activities(
+                    *(
+                        activity_row(
+                            activity_id, date, minutes=round(distance / speed / 60, 1),
+                            distance_m=distance, avg_speed=speed, hr=hr,
+                        )
+                        for activity_id, date, distance, speed, hr in THRESHOLD_CLAIM_RUNS
+                    )
+                ),
+                _pace_curves(THRESHOLD_CLAIM_CURVE),
             ),
             seed_store=roll_the_week_to_the_measurement_week,
         ),
