@@ -51,7 +51,7 @@
         "destructiveHint": false
       },
       "justifications": {
-        "read_only_justification": "Returns evidence startCoachSession already assembled, out of the snapshot it held; no provider request, no reconciliation, and the plan store is never opened. No owner-scoped record of the call is written. Like every authenticated request, the service writes one process log line (request line plus one security event) naming no athlete data and stored in no database; see docs/distribution/openai-review-conformance.md.",
+        "read_only_justification": "Returns evidence startCoachSession already assembled, out of the snapshot it held; no provider request, no reconciliation, and the plan store is never opened. The tool writes no record of the call to the identity registry or the owner store. Like every authenticated request, the server's transport records the call outside the tool: one process log line (request line plus one security event) and one operational row kept for 90 days (time, the account's keyed log handle, tool, outcome code, refused field path, client class, protocol revision, Intervals call count, duration), holding no arguments, results, conversation, plan or health content. The tool itself writes nothing to the identity registry, the owner store or anything a tool reads; see docs/distribution/openai-review-conformance.md.",
         "open_world_justification": "Reads nothing outside this product's own held snapshot and publishes nothing.",
         "destructive_justification": "Adds no data and replaces none; repeating the same read returns the same rows."
       }
@@ -63,7 +63,7 @@
         "destructiveHint": false
       },
       "justifications": {
-        "read_only_justification": "Reads the stored plan summary: no provider request, no reconciliation, and no owner-scoped record of the call. Like every authenticated request, the service writes one process log line (request line plus one security event) naming no athlete data and stored in no database; see docs/distribution/openai-review-conformance.md.",
+        "read_only_justification": "Reads the stored plan summary: no provider request, no reconciliation, and no record of the call in the identity registry or the owner store. Like every authenticated request, the server's transport records the call outside the tool: one process log line (request line plus one security event) and one operational row kept for 90 days (time, the account's keyed log handle, tool, outcome code, refused field path, client class, protocol revision, Intervals call count, duration), holding no arguments, results, conversation, plan or health content. The tool itself writes nothing to the identity registry, the owner store or anything a tool reads; see docs/distribution/openai-review-conformance.md.",
         "open_world_justification": "Operates on private product state or reads the connected provider without publishing or changing third-party state.",
         "destructive_justification": "Does not overwrite or delete training records."
       }
@@ -75,7 +75,7 @@
         "destructiveHint": false
       },
       "justifications": {
-        "read_only_justification": "Reads Intervals Settings, calendar and profile with GET requests and classifies what the connection may do. Changes nothing on either side and writes no owner-scoped record of the call. Like every authenticated request, the service writes one process log line (request line plus one security event) naming no athlete data and stored in no database; see docs/distribution/openai-review-conformance.md.",
+        "read_only_justification": "Reads Intervals Settings, calendar and profile with GET requests and classifies what the connection may do. Changes nothing on either side and writes no record of the call in the identity registry or the owner store. Like every authenticated request, the server's transport records the call outside the tool: one process log line (request line plus one security event) and one operational row kept for 90 days (time, the account's keyed log handle, tool, outcome code, refused field path, client class, protocol revision, Intervals call count, duration), holding no arguments, results, conversation, plan or health content. The tool itself writes nothing to the identity registry, the owner store or anything a tool reads; see docs/distribution/openai-review-conformance.md.",
         "open_world_justification": "Operates on private product state or reads the connected provider without publishing or changing third-party state.",
         "destructive_justification": "Does not modify training data; an invalid connection may require reconnection."
       }
@@ -219,7 +219,7 @@
         "destructiveHint": false
       },
       "justifications": {
-        "read_only_justification": "Projects the requested change and returns the before/after preview with a signed proposal. The signed proposal names exact plan and calendar effects retained with the preview in bounded process memory for one hour; no durable plan or provider write occurs until applyCoachDecision, and uncommitted effects are lost on restart. Like every authenticated request, the service writes one process log line (request line plus one security event) naming no athlete data and stored in no database; see docs/distribution/openai-review-conformance.md.",
+        "read_only_justification": "Projects the requested change and returns the before/after preview with a signed proposal. The signed proposal names exact plan and calendar effects retained with the preview in bounded process memory for one hour; no durable plan or provider write occurs until applyCoachDecision, and uncommitted effects are lost on restart. Like every authenticated request, the server's transport records the call outside the tool: one process log line (request line plus one security event) and one operational row kept for 90 days (time, the account's keyed log handle, tool, outcome code, refused field path, client class, protocol revision, Intervals call count, duration), holding no arguments, results, conversation, plan or health content. The tool itself writes nothing to the identity registry, the owner store or anything a tool reads; see docs/distribution/openai-review-conformance.md.",
         "open_world_justification": "Operates on private product state or reads the connected provider without publishing or changing third-party state.",
         "destructive_justification": "Does not perform the proposed overwrite or withdrawal; those effects require confirmation at apply."
       }
@@ -243,7 +243,7 @@
         "destructiveHint": false
       },
       "justifications": {
-        "read_only_justification": "Reads the Intervals prerequisites an exact preview needs with GET requests and returns the workouts that would be written. The write itself belongs to applyWorkoutDelivery; the exact prepared set is retained in bounded process memory for one hour under a signed proposal, and uncommitted effects are lost on restart. Like every authenticated request, the service writes one process log line (request line plus one security event) naming no athlete data and stored in no database; see docs/distribution/openai-review-conformance.md.",
+        "read_only_justification": "Reads the Intervals prerequisites an exact preview needs with GET requests and returns the workouts that would be written. The write itself belongs to applyWorkoutDelivery; the exact prepared set is retained in bounded process memory for one hour under a signed proposal, and uncommitted effects are lost on restart. Like every authenticated request, the server's transport records the call outside the tool: one process log line (request line plus one security event) and one operational row kept for 90 days (time, the account's keyed log handle, tool, outcome code, refused field path, client class, protocol revision, Intervals call count, duration), holding no arguments, results, conversation, plan or health content. The tool itself writes nothing to the identity registry, the owner store or anything a tool reads; see docs/distribution/openai-review-conformance.md.",
         "open_world_justification": "Operates on private product state or reads the connected provider without publishing or changing third-party state.",
         "destructive_justification": "Does not perform the proposed calendar or settings changes."
       }
@@ -279,7 +279,7 @@
         "destructiveHint": false
       },
       "justifications": {
-        "read_only_justification": "Reads and returns the athlete's own data; changes nothing and writes no owner-scoped record of the call. Like every authenticated request, the service writes one process log line (request line plus one security event) naming no athlete data and stored in no database; see docs/distribution/openai-review-conformance.md.",
+        "read_only_justification": "Reads and returns the athlete's own data; changes nothing and writes no record of the call in the identity registry or the owner store. Like every authenticated request, the server's transport records the call outside the tool: one process log line (request line plus one security event) and one operational row kept for 90 days (time, the account's keyed log handle, tool, outcome code, refused field path, client class, protocol revision, Intervals call count, duration), holding no arguments, results, conversation, plan or health content. The tool itself writes nothing to the identity registry, the owner store or anything a tool reads; see docs/distribution/openai-review-conformance.md.",
         "open_world_justification": "Operates on private product state or reads the connected provider without publishing or changing third-party state.",
         "destructive_justification": "Does not delete or overwrite the exported training records."
       }
