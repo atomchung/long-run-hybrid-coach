@@ -1616,6 +1616,8 @@ def _training_break_observation(observation: dict[str, Any]) -> dict[str, Any]:
 def _build_training_breaks(
     observations: list[dict[str, Any]],
     training_history: dict[str, Any] | None,
+    *,
+    read_window_start: dt.date | None = None,
 ) -> tuple[list[dict[str, Any]] | None, bool]:
     """The stretches one sport was not observed at all, derived at read time (issue #222).
 
@@ -1658,6 +1660,14 @@ def _build_training_breaks(
     trained through, which is the number the question is about. ``None`` when this context
     has no monthly buckets at all, or none of that sport on that side.
 
+    **A blank that crosses the provider read window's start is unknown, not a stop**
+    (issue #532). Rows before ``read_window_start`` can only come from the store, and the
+    provider's rows for the days after them have aged out of the read, so the span up to
+    the window's first provider row was never observed as empty. A pair whose earlier day
+    is before ``read_window_start`` and whose later day is on or after it is skipped;
+    pairs wholly inside the window or wholly before it are read as ever. ``None`` keeps
+    every pair.
+
     Returns ``None`` -- never an empty list -- when no blank ran long enough, plus
     whether the cap dropped anything. A null is bounded by evidence already in this
     context: ``training_history.earliest_observed_month`` says how far back the record
@@ -1690,6 +1700,11 @@ def _build_training_breaks(
         for earlier, later in zip(ordered, ordered[1:]):
             days = (later["date"] - earlier["date"]).days - 1
             if days < TRAINING_BREAK_MIN_DAYS:
+                continue
+            if (
+                read_window_start is not None
+                and earlier["date"] < read_window_start <= later["date"]
+            ):
                 continue
             break_start = earlier["date"] + dt.timedelta(days=1)
             break_end = later["date"] - dt.timedelta(days=1)
@@ -3203,7 +3218,9 @@ def assemble_context(
     )
 
     training_breaks, training_breaks_truncated = _build_training_breaks(
-        activity_observations, training_history
+        activity_observations,
+        training_history,
+        read_window_start=domain.actuals_window_start,
     )
     if training_breaks_truncated:
         # Never silently: a dropped break is a stop the athlete took, and a list that

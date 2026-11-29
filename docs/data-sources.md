@@ -527,6 +527,9 @@ nothing here says why, nothing concludes anything about what the athlete came ba
 able to do, and nothing is scored. `null` means no blank of at least 28 days runs
 inside the record — which `training_history.earliest_observed_month` says the reach
 of, so it is never a claim that no stop ever happened.
+A blank that runs from a stored row before the provider's read window to the first
+row inside it is skipped, because the provider's rows for that span have aged out of
+the read: that span is unknown, not a stop (issue #532).
 
 `evidence_expectations` is not an eighth source either. It reads evidence the
 groups above already carry and reports one dated row per *stream* that has ever
