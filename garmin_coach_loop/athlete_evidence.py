@@ -2638,8 +2638,8 @@ def record_activity_summary(
     without, and they are the only required ones: "我今天游了 40 分鐘" is a complete
     statement, while a route asking for distance would turn it into a form. Everything
     else is taken when the athlete volunteers it and left null when they do not.
-    ``subjective_feel`` is the same 1-5 scale ``recent_actuals`` already carries, so a
-    reported session and a recorded one describe effort in one vocabulary.
+    ``subjective_feel`` is the same 1 (worst) to 5 (best) scale ``recent_actuals`` already
+    carries, so a reported session and a recorded one say how it felt in one vocabulary.
 
     **This is not an actual, and nothing here makes it one.** It gets no activity id, it
     never enters ``recent_actuals``, it completes no planned session, and reconciliation

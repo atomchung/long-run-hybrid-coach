@@ -28,7 +28,11 @@ Read through the direct read-only REST adapter (`--source intervals`).
 
 Carries, and is the only source that carries:
 
-- **Subjective feel** on an activity. `health.db` has no column for it.
+- **Subjective feel** on an activity. `health.db` has no column for it. It is the
+  watch's own how-did-you-feel question, saved in the FIT file as `workout_feel`
+  (0–100 in steps of 25, weakest to strongest). intervals.icu stores it as `feel`
+  1–5 the other way round, 1 the strongest; the product turns it back into the
+  watch's order, 1 the weakest, which is also the scale an athlete reports in.
 - **Trustworthy elevation gain.** The same 2026-08-10 activity reads 145 m here
   and 8 m in `health.db` — an order of magnitude apart, so the local value is not
   read at all.
@@ -45,6 +49,17 @@ Carries, and is the only source that carries:
   done as one continuous effort is reported completely by its average pace and
   average heart rate in `recent_actuals`, and reading its auto-laps costs one
   provider request per activity for nothing further.
+
+An activity whose `type` the product does not plan — a generic `Workout`, a
+`Walk`, a ski day — never enters `recent_actuals`: nothing matches it to a planned
+session or counts it toward a sport's volume, and its type is named once in
+`unknowns`. It still reaches the coach as `other_activities`, one row per activity
+with its date, the provider's type, its name, minutes and average heart rate, from
+the same horizon `recent_actuals` reports from — so a week that held a long session
+of an unplanned type does not read as a week without activity (issue #558). The field
+is null when intervals.icu holds none, and absent from a context built from
+`health.db`, which skips these types without recording them: a source that never
+looked does not say there were none.
 
 The complete wellness record for one day (2026-08-11) is: sleep duration,
 quality and score; `hrv_rmssd`; `resting_hr`; `weight`; `steps`; `ctl` and

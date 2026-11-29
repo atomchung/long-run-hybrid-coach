@@ -23,6 +23,7 @@ changed shape, which is the change worth stopping.
 from __future__ import annotations
 
 import copy
+import dataclasses
 import datetime as dt
 import json
 import unittest
@@ -113,6 +114,12 @@ FIELD_BUDGETS: dict[str, int] = {
     # copy of anything.
     "movement_history": 4_200,
     "reported_activities": 8_000,
+    # One row per activity of a type the plan does not hold, about 100 characters each,
+    # from the review horizon on. Set from the shape that grows most: an athlete who
+    # records a walk every day measures 2,551 on this fixture's 25-day horizon. What it
+    # buys is issue #558 -- without it a week holding a 105-minute workout read as a week
+    # with no activity at all.
+    "other_activities": 3_000,
     "strength_execution": 7_000,
     "training_history": 6_000,
     # What this line is, after issue #441: the shape of this fixture's field, and not a
@@ -466,6 +473,21 @@ def _domain() -> context_core.SourceDomain:
         coverage_resting_hr=coverage,
         recovery_trends={"sleep": trend, "hrv": trend, "resting_hr": trend},
         recent_actuals=actuals,
+        # Two activities a week of a type the plan does not hold -- a long cardio class
+        # and a walk -- beside the nine planned sessions (issue #558). The shape that
+        # grows most, a walk every day, is measured in FIELD_BUDGETS rather than carried
+        # here, for the reason `_quality_cadence_context` gives.
+        other_activities=[
+            {
+                "date": (AS_OF_DATE - dt.timedelta(days=offset)).isoformat(),
+                "provider_type": "Workout" if offset % 7 == 2 else "Walk",
+                "name": "Cardio class" if offset % 7 == 2 else "Walking",
+                "duration_minutes": 105 if offset % 7 == 2 else 45,
+                "average_hr": 133.0 if offset % 7 == 2 else 98.0,
+            }
+            for offset in range(41, -1, -1)
+            if offset % 7 in (2, 5)
+        ],
         segment_execution={
             "source": "intervals-icu-api",
             "window_start": (AS_OF_DATE - dt.timedelta(days=27)).isoformat(),
@@ -843,6 +865,34 @@ class ContextBudgetTests(unittest.TestCase):
             "the synthetic widest row is narrower than a row the builder emitted; it is "
             "missing a key the builder can write",
         )
+
+    def test_a_walk_every_day_still_fits_its_ceiling(self):
+        """The shape the ``other_activities`` budget is set from, built rather than quoted.
+
+        The heavy fixture carries two such activities a week; the ceiling is for an
+        athlete who records a walk on every day of the review horizon, and a number in a
+        comment is not what holds it.
+        """
+        walks = [
+            {
+                "date": (AS_OF_DATE - dt.timedelta(days=offset)).isoformat(),
+                "provider_type": "Walk",
+                "name": "Walking",
+                "duration_minutes": 45,
+                "average_hr": 98.0,
+            }
+            for offset in range(41, -1, -1)
+        ]
+        domain = dataclasses.replace(_domain(), other_activities=walks)
+        report = assemble_context(_request(), _plan(), _window(), domain, **_evidence_groups())
+        self.assertEqual("passed", report["status"], report)
+        rows = report["context"]["other_activities"]
+        horizon = report["context"]["review_frame"]["detail_horizon_start"]
+        # Every day from the horizon to as_of, so the measurement is of the whole shape.
+        self.assertEqual(
+            (AS_OF_DATE - dt.date.fromisoformat(horizon)).days + 1, len(rows)
+        )
+        self.assertLessEqual(_size(rows), FIELD_BUDGETS["other_activities"])
 
     def test_a_fully_attached_cycle_still_fits_its_ceiling(self):
         """The shape the `cycle_sessions` ceiling is set from, built rather than claimed.

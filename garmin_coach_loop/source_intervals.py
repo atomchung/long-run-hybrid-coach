@@ -700,7 +700,7 @@ def _fetch_activities(
     """The 42-day cycle-planning activity window. Confirmed fields: id, type,
     start_date_local, moving_time (s), distance (m), average_speed (m/s),
     average_heartrate, paired_event_id,
-    total_elevation_gain (m), and feel (1-5 athlete self-rating).
+    total_elevation_gain (m), and feel (1-5 athlete self-rating, 1 the strongest).
 
     Returns ``(rows, malformed_row_count)``. ``rows`` holds only dict-shaped list
     entries, exactly as before; a non-dict entry (a string, a number, ``null``, ...)
@@ -811,6 +811,29 @@ def _safe_feel(value: Any) -> int | None:
     if isinstance(value, float) and value.is_integer():
         return int(value)
     return None
+
+
+def _feel_in_watch_order(value: Any) -> int | None:
+    """intervals.icu's ``feel`` turned back into the order the watch asked it in.
+
+    The watch's own question -- how did you feel, saved in the FIT session as
+    ``workout_feel``, 0-100 in steps of 25 -- runs from weakest to strongest.
+    intervals.icu stores the same answer as 1-5 the other way round: its own developer
+    says so (forum.intervals.icu/t/26588), and an account's files agree -- a session the
+    watch saved as ``workout_feel`` 75 reads back as ``feel`` 2, one saved as 25 reads
+    back as 4.
+
+    This product's 1-5 is the watch's order, 1 the weakest and 5 the strongest, because
+    that is also the scale an athlete answers in when they report a session themselves
+    (``recordActivitySummary``). Passing the provider's number through unchanged put two
+    scales running opposite ways under one field name, and a coach read a good session
+    as the worst of the week. An out-of-range value passes through unflipped, for
+    validation to reject rather than for this mapper to disguise.
+    """
+    feel = _safe_feel(value)
+    if feel is None or not 1 <= feel <= 5:
+        return feel
+    return 6 - feel
 
 
 def _paired_event_id(value: Any) -> str | None:
@@ -1080,7 +1103,7 @@ def _build_recent_actuals(
                 "recorded_indoors": _recorded_indoors(row) if sport == "running" else None,
                 "completion": "completed",
                 "elevation_gain_m": _safe_float(row.get("total_elevation_gain")),
-                "subjective_feel": _safe_feel(row.get("feel")),
+                "subjective_feel": _feel_in_watch_order(row.get("feel")),
             }
         )
     for label in sorted(excluded_types):
@@ -1091,6 +1114,56 @@ def _build_recent_actuals(
     recent = candidates
     recent.sort(key=lambda item: (item["date"], item["activity_id"]))
     return recent
+
+
+def _build_other_activities(
+    activities: list[dict[str, Any]], window: BuildWindow
+) -> list[dict[str, Any]]:
+    """Every activity in the read window whose type ``_build_recent_actuals`` leaves out,
+    as what was recorded and nothing more -- an empty list when the window holds none.
+
+    Empty, never ``None``: this source read the window, so "none" is something it knows.
+    ``None`` on a ``SourceDomain`` means a source that cannot tell, and the assembler
+    leaves the field out for it rather than claiming there were none.
+
+    ``_build_recent_actuals`` keeps a type this product does not plan out of
+    ``recent_actuals`` and names it once in ``unknowns``. That keeps a generic
+    ``Workout`` from being matched to a planned session or counted as a sport's volume,
+    which stays right: the record does not say which sport a generic workout was. What it
+    lost was the session itself: a type name with no date, no length and no heart rate
+    read as nothing trained, and a coach reassessing a goal said a week
+    holding a 105-minute workout had no activity at all (issue #558).
+
+    So each such activity is carried as five facts the record states -- the date, the
+    provider's type, the athlete's own name for it, minutes and average heart rate --
+    and none it does not: no sport, no intensity, no cost. Reading what a 105-minute
+    "cardio" at heart rate 133 meant for the week is the coach's (AGENTS.md 4).
+    """
+    rows: list[dict[str, Any]] = []
+    for row in activities:
+        day = _activity_date(row)
+        if day is None or not (window.window42_start <= day <= window.window42_end):
+            continue
+        raw_type = row.get("type")
+        if _map_activity_sport(raw_type) is not None:
+            continue
+        moving_time = _safe_float(row.get("moving_time"))
+        average_hr = _safe_float(row.get("average_heartrate"))
+        rows.append(
+            {
+                "date": day.isoformat(),
+                "provider_type": _activity_type_label(raw_type),
+                "name": _session_label(row.get("name")),
+                "duration_minutes": (
+                    max(1, round(moving_time / 60))
+                    if moving_time is not None and moving_time > 0
+                    else None
+                ),
+                "average_hr": average_hr if average_hr is not None and average_hr > 0 else None,
+            }
+        )
+    rows.sort(key=lambda item: (item["date"], item["provider_type"], item["name"] or ""))
+    return rows
 
 
 def _segment_pace_sec_per_km(speed: float | None) -> int | None:
@@ -2123,6 +2196,7 @@ def fetch_domain(
         sport_settings_max_hr=sport_settings_max_hr,
         extra_unknowns=list(notes),
         recovery_days=_recovery_days(wellness, window),
+        other_activities=_build_other_activities(activities, window),
     )
 
 

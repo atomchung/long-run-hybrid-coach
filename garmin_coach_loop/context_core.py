@@ -234,6 +234,14 @@ class SourceDomain:
     # from a local file or a client upload keeps doing so; this is what a hosted athlete
     # with neither has instead of nothing.
     recovery_days: list[dict[str, Any]] | None = None
+    # Activities this source holds whose type the product does not plan -- a generic
+    # workout, a walk -- as date, type, name, minutes and average heart rate. An empty
+    # list when the source read them and there were none; ``None`` when this source cannot
+    # tell, which leaves the field out of the context, because null there says "none"
+    # (AGENTS.md 3). Kept out of ``recent_actuals`` so nothing matches them to a planned
+    # session or counts them as a sport's volume, and carried at all so a week that held
+    # one does not read as a week of nothing.
+    other_activities: list[dict[str, Any]] | None = None
 
 
 # --------------------------------------------------------------------------------------
@@ -3286,6 +3294,15 @@ def assemble_context(
             if not isinstance(actual.get("date"), str)
             or actual["date"] >= review_frame["detail_horizon_start"]
         ],
+        # The same horizon as `recent_actuals` just above, for the same reason: what
+        # predates the cycle is history, not a session a review reads one by one. Null,
+        # not an empty list, when nothing is left -- the shape `training_breaks` takes.
+        "other_activities": [
+            row
+            for row in domain.other_activities or []
+            if row["date"] >= review_frame["detail_horizon_start"]
+        ]
+        or None,
         "recovery_trends": domain.recovery_trends,
         "current_calendar": current_calendar,
         "cycle_sessions": cycle_session_records,
@@ -3318,6 +3335,12 @@ def assemble_context(
         },
     }
 
+    # A source that cannot report activities of an unplanned type -- the local health
+    # database skips them without a note -- leaves the field out. Null would say the
+    # provider was read and held none, the same thing a source that never looked would
+    # then be saying (AGENTS.md 3).
+    if domain.other_activities is None:
+        del context["other_activities"]
     validation = validate_coach_context(context)
     if validation["status"] != "passed":
         # Bug guard: the builder above is expected to always produce a valid context, but
