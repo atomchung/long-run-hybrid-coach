@@ -1534,7 +1534,8 @@ def issue_phone_pairing(
     watch has redeemed it, this answers the same code, with ``account_label`` brought up to
     date. Once it is redeemed or expired, the next ask issues a new one. Only the code's
     fingerprint is stored; the code is derived again from the owner and the moment it was
-    issued.
+    issued. Pairings that expired more than a day ago are deleted here, as on a watch's
+    code request.
     """
     if not isinstance(owner_id, str) or not owner_id:
         return None
@@ -1546,8 +1547,12 @@ def issue_phone_pairing(
         raise IdentityError("token fingerprint key must be non-empty bytes")
     moment = _watch_time(now)
     stamp = _watch_stamp(moment)
+    cutoff = _watch_stamp(moment - _WATCH_PAIRING_RETAIN)
     try:
         with _write_transaction(db_path) as connection:
+            # The same sweep a watch's code request runs, so an account that only ever
+            # pairs from the phone does not leave expired codes and labels behind.
+            connection.execute("DELETE FROM watch_pairings WHERE expires_at < ?", (cutoff,))
             if connection.execute(
                 "SELECT 1 FROM owners WHERE owner_id = ?", (owner_id,)
             ).fetchone() is None:

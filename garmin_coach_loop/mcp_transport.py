@@ -3268,9 +3268,10 @@ TOOLS: tuple[Tool, ...] = (
         # Not read-only: it binds a pairing in this service's registry, or opens one for
         # the watch's settings. Destructive, because the watch that picks the pairing up
         # replaces any watch this account had paired before, which then stops sending.
-        # Idempotent both ways: the same code said again by the same account is the same
-        # pairing, and asking with no code while an issued one is unredeemed answers that
-        # code again. Nothing reaches Intervals.
+        # Idempotent both ways, within one pairing: the same code said again by the same
+        # account is the same pairing, and asking with no code while an issued one is
+        # unredeemed answers that code again. Once a watch has redeemed it, or it has
+        # expired, asking with no code issues a new one. Nothing reaches Intervals.
         annotations=_hints(
             "Connect the athlete's watch",
             read_only=False,

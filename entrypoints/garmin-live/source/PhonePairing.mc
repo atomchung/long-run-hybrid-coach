@@ -12,9 +12,10 @@ import Toybox.Time;
 //
 // A setting that arrives while Run is closed wakes nothing, so the service looks on a
 // timer, and only while it is worth it: every 5 minutes for the first hour after the field
-// is installed or updated, Run opens unpaired, or a new code is seen; every 30 minutes
-// until a week after that; never once the field is paired. A value that cannot be a code is
-// never sent, and a code the server answered is not sent again.
+// is installed or updated or a new code is seen, then every 30 minutes until a week after
+// that; Run opening unpaired adds an hour of 5-minute looks and nothing more; never once
+// the field is paired. A value that cannot be a code is never sent, and a code the server
+// answered is not sent again.
 (:background)
 module PhonePairing {
     const REDEEM_PATH = "/v1/watch/pairings/redeem";
@@ -74,27 +75,37 @@ module PhonePairing {
         return code;
     }
 
-    // Start looking again from now.
+    // Install, update or a new code: an hour of quick looks, then slow ones for a week.
     function arm(now) as Void {
         Application.Storage.setValue("phoneArmed", now);
     }
 
+    // Run opened unpaired: an hour of quick looks, without extending the week.
+    function armQuick(now) as Void {
+        Application.Storage.setValue("phoneQuick", now);
+    }
+
     // Seconds between looks, or null for none.
-    function every(isPaired, armedAt, now) {
+    function every(isPaired, armedAt, quickAt, now) {
         if (isPaired) {
             return null;
         }
         var since = (armedAt instanceof Lang.Number) ? now - armedAt : 0;
-        if (since < FAST_FOR) {
+        if (since < FAST_FOR || (quickAt instanceof Lang.Number && now - quickAt < FAST_FOR)) {
             return FAST;
         }
         return (since < LOOK_FOR) ? SLOW : null;
     }
 
-    // Register, change or delete the timer to match every(). Re-registering the same
-    // interval is skipped, so a look never postpones the next one.
     function schedule() as Void {
-        var want = every(paired(), Application.Storage.getValue("phoneArmed"), Time.now().value());
+        scheduleAt(Time.now().value());
+    }
+
+    // Register, change or delete the timer to match every() at `now`. Re-registering the
+    // same interval is skipped, so a look never postpones the next one.
+    function scheduleAt(now) as Void {
+        var want = every(paired(), Application.Storage.getValue("phoneArmed"),
+            Application.Storage.getValue("phoneQuick"), now);
         var have = Background.getTemporalEventRegisteredTime();
         if (want == null) {
             if (have != null) {

@@ -74,22 +74,26 @@ stored, so the athlete can confirm the account there.
 
 The other direction ends in the same credential. The athlete asks Coach to connect the
 watch without a code; `connectWatch` returns one, which they paste into the field's
-settings in the Connect IQ app (the watch, Long Run Hybrid Coach, Settings, "Pairing
-code"). The field's background service (`source/PhonePairing.mc`) redeems it at
+settings in the Connect IQ app (the watch, PacePal Run, Settings, "Pairing code"). The
+field's background service (`source/PhonePairing.mc`) redeems it at
 `/v1/watch/pairings/redeem` and stores the credential and masked email where the code on
 the watch would. Both directions work side by side.
 
 - A setting that arrives while Run is closed wakes nothing, so the service looks on a
-  timer: every 5 minutes for the first hour after the field is installed or updated, Run
-  opens unpaired, or a new code is seen; then every 30 minutes until a week after that;
-  never once paired. It needs the Background permission.
+  timer: every 5 minutes for the first hour after the field is installed or updated or a
+  new code is seen, then every 30 minutes until a week after that. Opening Run unpaired
+  adds an hour of 5-minute looks and does not extend the week. Never once paired. It needs
+  the Background permission.
 - A value that is not eight characters of the code alphabet (spaces and hyphens aside) is
   never sent; a code the server answered is not sent again.
-- Unpaired with a code in the settings, the row of zeros shows the code on the first line
-  and, on the second, when the service first saw it, when it last asked and what came
-  back: `no` refused, a number the request's status (`-104` no phone, `404` a server
-  without the route). `--:--` until the service has seen it. Once refused, the first line
-  is the field's own code again.
+- Unpaired with a code in the settings, the row of zeros shows the code's first four
+  characters with the rest masked (`M2N3 ****`: the code alone redeems for the account's
+  credential, and a problem is reported with a photo of this row) and, on the second line,
+  when the service first saw it, when it last asked and what came back: `no` refused, a
+  number the request's status (`-104` no phone, `404` a server without the route, `429`
+  the server's ceiling, tried again on the next look). `--:--` until the service has seen
+  it. Once refused, the first line is the field's own code again and `no` sits next to the
+  pasted code: the athlete asks the conversation for a new code and pastes that.
 
 ## Build
 

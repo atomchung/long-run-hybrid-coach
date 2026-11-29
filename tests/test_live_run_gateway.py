@@ -266,6 +266,22 @@ class PhonePairingTests(WatchGatewayTestCase):
         refused = self.tool(TOKEN_A, "connectWatch", {"code": "  "})
         self.assertTrue(refused.get("isError"), refused)
 
+    def test_redeeming_has_a_ceiling_for_everyone_together(self):
+        """A caller that varies X-Real-IP is still held to one count for all."""
+        self.gateway._watch_redeem_ceiling = RateLimiter(3, 600)
+        code = self.ask()["code"]
+        # A normal redeem inside the ceiling is unaffected.
+        self.assertEqual("issued", self.redeem(code, headers={"X-Real-IP": "198.51.100.21"})["status"])
+        for index in range(2):
+            self.assertEqual({"status": "invalid"},
+                             self.redeem("ZZZZ2222", headers={"X-Real-IP": f"198.51.100.{index + 22}"}))
+        status, headers, refused = self.raw_post(WATCH_PAIRING_REDEEM_PATH, {"code": "ZZZZ2222"},
+                                                 headers={"X-Real-IP": "203.0.113.99"})
+        self.assertEqual((429, "rate_limited"), (status, refused["error"]))
+        self.assertGreaterEqual(int(headers["Retry-After"]), 1)
+        # Asking for a code and polling are not held to it.
+        self.assertEqual("pending", self.poll(self.start()["code"])["status"])
+
     def test_redeeming_is_counted_per_source_address(self):
         here = {"X-Real-IP": "198.51.100.9"}
         for _ in range(10):

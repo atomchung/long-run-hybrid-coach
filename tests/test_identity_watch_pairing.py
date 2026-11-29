@@ -375,6 +375,16 @@ class PhonePairingTests(unittest.TestCase):
         self.assertEqual(2, len(self.rows("watch_pairings")))
         self.assertEqual("invalid", self.redeem(code, now=at(70)).status)
 
+    def test_asking_sweeps_codes_that_expired_more_than_a_day_ago(self):
+        self.issue(ttl=600)
+        self.issue(owner=self.other, now=at(3600), ttl=600)
+        self.assertEqual(2, len(self.rows("watch_pairings")))
+        # A day after the first expired, an ask from either account clears it with its label.
+        self.issue(owner=self.other, now=at(600 + 86_400 + 1), ttl=600)
+        remaining = self.rows("watch_pairings")
+        self.assertEqual(2, len(remaining))
+        self.assertNotIn(self.owner, [row[4] for row in remaining])
+
     def test_forgetting_the_watch_forgets_an_unredeemed_code(self):
         code = self.issue()
         forget_watch_devices(self.db_path, self.owner)

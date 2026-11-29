@@ -1,9 +1,11 @@
 import Toybox.Application;
+import Toybox.Background;
 import Toybox.Lang;
 import Toybox.Test;
+import Toybox.Time;
 
-const PHONE_KEYS = ["credential", "account", "phoneArmed", "phoneTried", "phoneSeenCode", "phoneSeenAt",
-    "phoneAt", "phoneResult"];
+const PHONE_KEYS = ["credential", "account", "phoneArmed", "phoneQuick", "phoneTried", "phoneSeenCode",
+    "phoneSeenAt", "phoneAt", "phoneResult"];
 
 function clearPhonePairing() as Void {
     Application.Properties.setValue("pairingCode", "");
@@ -30,14 +32,55 @@ function onlyWhatCanBeACodeIsReadFromTheSettings(logger) {
 (:test)
 function itLooksOftenAtFirstThenRarelyThenNotAtAll(logger) {
     var armed = 1000000;
-    Test.assert(PhonePairing.every(false, null, armed) == PhonePairing.FAST);
-    Test.assert(PhonePairing.every(false, armed, armed) == PhonePairing.FAST);
-    Test.assert(PhonePairing.every(false, armed, armed + 3599) == PhonePairing.FAST);
-    Test.assert(PhonePairing.every(false, armed, armed + 3600) == PhonePairing.SLOW);
-    Test.assert(PhonePairing.every(false, armed, armed + 604799) == PhonePairing.SLOW);
-    Test.assert(PhonePairing.every(false, armed, armed + 604800) == null);
-    Test.assert(PhonePairing.every(true, armed, armed) == null);
+    Test.assert(PhonePairing.every(false, null, null, armed) == PhonePairing.FAST);
+    Test.assert(PhonePairing.every(false, armed, null, armed) == PhonePairing.FAST);
+    Test.assert(PhonePairing.every(false, armed, null, armed + 3599) == PhonePairing.FAST);
+    Test.assert(PhonePairing.every(false, armed, null, armed + 3600) == PhonePairing.SLOW);
+    Test.assert(PhonePairing.every(false, armed, null, armed + 604799) == PhonePairing.SLOW);
+    Test.assert(PhonePairing.every(false, armed, null, armed + 604800) == null);
+    Test.assert(PhonePairing.every(true, armed, null, armed) == null);
+    // Run opened unpaired: an hour of quick looks, and the week is not extended.
+    var opened = armed + 604800 * 2;
+    Test.assert(PhonePairing.every(false, armed, opened, opened + 3599) == PhonePairing.FAST);
+    Test.assert(PhonePairing.every(false, armed, opened, opened + 3600) == null);
+    Test.assert(PhonePairing.every(false, armed, armed + 86400, armed + 86400 + 3600) == PhonePairing.SLOW);
+    Test.assert(PhonePairing.every(true, armed, opened, opened) == null);
     Test.assert(PhonePairing.FAST == 300 && PhonePairing.SLOW == 1800);
+    return true;
+}
+
+function registeredEvery() {
+    var have = Background.getTemporalEventRegisteredTime();
+    return (have instanceof Time.Duration) ? have.value() : have;
+}
+
+// A watch never paired, nothing in the settings, Run opened once a day: a week after the
+// install, each opening leaves a timer for an hour and none after it.
+(:test)
+function openingRunDailyAfterAWeekLeavesNoTimerAfterTheHour(logger) {
+    clearPhonePairing();
+    var installed = 1795000000;
+    PhonePairing.arm(installed);
+    PhonePairing.scheduleAt(installed);
+    Test.assert(registeredEvery() == PhonePairing.FAST);
+    PhonePairing.scheduleAt(installed + 3600);
+    Test.assert(registeredEvery() == PhonePairing.SLOW);
+    for (var day = 1; day <= 9; day += 1) {
+        var opened = installed + day * 86400;
+        PhonePairing.armQuick(opened);
+        PhonePairing.scheduleAt(opened);
+        Test.assert(registeredEvery() == PhonePairing.FAST);
+        PhonePairing.scheduleAt(opened + 3600);
+        var after = registeredEvery();
+        logger.debug("day " + day.toString() + " after the hour: " + after);
+        Test.assert(day < 7 ? after == PhonePairing.SLOW : after == null);
+    }
+    // Paired: no timer, whatever was armed.
+    PhonePairing.armQuick(installed + 10 * 86400);
+    Application.Storage.setValue("credential", "device-credential");
+    PhonePairing.scheduleAt(installed + 10 * 86400);
+    Test.assert(registeredEvery() == null);
+    clearPhonePairing();
     return true;
 }
 
@@ -53,6 +96,10 @@ function aCodeWaitsUntilTheServerAnswersItOrTheFieldIsPaired(logger) {
     PhonePairing.record("K7P4QX9A", -104, null, 1000);
     Test.assert("K7P4QX9A".equals(PhonePairing.waiting()));
     Test.assert(Application.Storage.getValue("phoneResult") == -104);
+    // The server's ceiling for everyone: the code is kept and asked again too.
+    PhonePairing.record("K7P4QX9A", 429, {"error" => "rate_limited"}, 1050);
+    Test.assert("K7P4QX9A".equals(PhonePairing.waiting()));
+    Test.assert(Application.Storage.getValue("phoneResult") == 429);
     // A reply that is not one is not an answer either.
     PhonePairing.record("K7P4QX9A", 200, {"status" => "issued"}, 1100);
     Test.assert("K7P4QX9A".equals(PhonePairing.waiting()) && !PhonePairing.paired());
@@ -77,7 +124,7 @@ function anIssuedCodeStoresWhatTheCodeOnTheWatchWould(logger) {
     var pairing = new Pairing("https://example.invalid");
     Test.assert("device-credential".equals(pairing.credential()));
     Test.assert("t***@gmail.com".equals(pairing.account()));
-    Test.assert(PhonePairing.every(PhonePairing.paired(), 1000, 1000) == null);
+    Test.assert(PhonePairing.every(PhonePairing.paired(), 1000, 1000, 1000) == null);
     // No label: none shown, and none left over from before.
     clearPhonePairing();
     Application.Storage.setValue("account", "old***@gmail.com");
@@ -116,16 +163,16 @@ function aPastedCodeShowsWhereItIsInTheRowOfZeros(logger) {
     Application.Properties.setValue("pairingCode", "TEST1234");
     var lines = field.bannerLines();
     Test.assert(lines[0].equals("K7P4 QX9A") && lines[1] == null);
-    // Pasted, not yet seen by the background service.
+    // Pasted, not yet seen by the background service. Only the first four show.
     Application.Properties.setValue("pairingCode", "m2n3pq4r");
     lines = field.bannerLines();
-    Test.assert(lines[0].equals("M2N3 PQ4R") && lines[1].equals("--:--"));
+    Test.assert(lines[0].equals("M2N3 ****") && lines[1].equals("--:--"));
     // Seen and tried without the phone, then tried again later.
     PhonePairing.noteSeen("M2N3PQ4R", 1795920000);
     PhonePairing.record("M2N3PQ4R", -104, null, 1795920000);
     lines = field.bannerLines();
     logger.debug(lines[1]);
-    Test.assert(lines[0].equals("M2N3 PQ4R") && lines[1].length() == 10 && lines[1].find(" -104") == 5);
+    Test.assert(lines[0].equals("M2N3 ****") && lines[1].length() == 10 && lines[1].find(" -104") == 5);
     PhonePairing.record("M2N3PQ4R", 404, null, 1795920300);
     lines = field.bannerLines();
     logger.debug(lines[1]);
@@ -133,7 +180,9 @@ function aPastedCodeShowsWhereItIsInTheRowOfZeros(logger) {
     // Refused: the watch's own code is back on top, and the refusal under it.
     PhonePairing.record("M2N3PQ4R", 200, {"status" => "invalid"}, 1795920600);
     lines = field.bannerLines();
-    Test.assert(lines[0].equals("K7P4 QX9A") && lines[1].equals("M2N3 PQ4R no"));
+    Test.assert(lines[0].equals("K7P4 QX9A") && lines[1].equals("M2N3 **** no"));
+    // The masked part is never on the row, waiting or refused.
+    Test.assert(lines[0].find("PQ4R") == null && lines[1].find("PQ4R") == null);
     clearPhonePairing();
     return true;
 }

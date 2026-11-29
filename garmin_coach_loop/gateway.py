@@ -391,6 +391,13 @@ _WATCH_UPLOADS_PER_ACCOUNT = (30, 60)
 # a caller with many addresses grow the table without end. Only a watch not yet paired
 # asks, at most three times each time Run opens; when this is spent, watches wait.
 _WATCH_STARTS_OVERALL = (120, 600)
+# Redeem attempts per ten minutes from everyone together. The per-address count rests on
+# the edge setting `X-Real-IP` (see `_client_address`), so a caller able to vary it is held
+# here instead: 120 guesses per ten minutes keeps a live code out of reach at 30**8. A
+# watch redeems at most once per background look, five minutes apart at the fastest, so
+# 120 is sixty watches pairing in the same ten minutes; when it is spent, a watch gets 429,
+# keeps its code and asks again on its next look.
+_WATCH_REDEEMS_OVERALL = (120, 600)
 # How many codes one account may say per ten minutes. Guessing a code someone else's
 # watch shows is already hopeless at 30**8; this keeps it so for a client that loops.
 _WATCH_CLAIMS_PER_ACCOUNT = (10, 600)
@@ -415,11 +422,13 @@ WATCH_STOP = (
     "watch to a different account, uninstall the field and install it again first."
 )
 WATCH_PASTE = (
-    "Install the Long Run Hybrid Coach field from the Connect IQ app if it is not on the "
-    "watch yet. Then, in the Connect IQ app: the watch, Long Run Hybrid Coach, Settings; "
-    "paste the code into Pairing code and save. The watch picks it up by itself without "
-    "Run open, usually within half an hour; opening Run without starting it makes it look "
-    "within five minutes. The code works once, for 24 hours."
+    "Install the PacePal Run field from the Connect IQ app if it is not on the watch yet. "
+    "Then, in the Connect IQ app: the watch, PacePal Run, Settings; paste the code into "
+    "Pairing code and save. The watch picks it up by itself without Run open; opening Run "
+    "without starting it makes it look within five minutes. The code works once. Asked "
+    "for again before a watch uses it, it is the same code, still ending 24 hours after it "
+    "was first given. If the field shows \"no\" next to the pasted code, it was not "
+    "accepted: ask here for a new code and paste that one instead."
 )
 WATCH_CODE_NOT_ACCEPTED = (
     "No pairing waits under this code for this account: mistyped, more than 10 minutes "
@@ -2517,6 +2526,7 @@ class CoachGateway:
         }
         self._watch_upload_limit = RateLimiter(*_WATCH_UPLOADS_PER_ACCOUNT)
         self._watch_start_ceiling = RateLimiter(*_WATCH_STARTS_OVERALL)
+        self._watch_redeem_ceiling = RateLimiter(*_WATCH_REDEEMS_OVERALL)
         self._watch_claim_limit = RateLimiter(*_WATCH_CLAIMS_PER_ACCOUNT)
         # Everything this process handed out or accepted that a later call may name
         # instead of resend, per owner, most recent last. Process memory and nothing
@@ -2785,11 +2795,13 @@ class CoachGateway:
     # -- the watch data field ------------------------------------------------------------
 
     def limit_watch_route(self, kind: str, address: str) -> None:
-        """Refuse a watch route past its per-address count, or a code request past the
-        count for everyone together, with how long to wait."""
+        """Refuse a watch route past its per-address count, or a code request or a redeem
+        past the count for everyone together, with how long to wait."""
         wait = self._watch_address_limits[kind].allow(address)
         if wait is None and kind == "watch_pairing_start":
             wait = self._watch_start_ceiling.allow("all")
+        if wait is None and kind == "watch_pairing_redeem":
+            wait = self._watch_redeem_ceiling.allow("all")
         if wait is not None:
             raise GatewayError(
                 HTTPStatus.TOO_MANY_REQUESTS, "rate_limited", headers={"Retry-After": str(wait)}

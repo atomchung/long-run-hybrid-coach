@@ -16,7 +16,7 @@ class LiveCoachApp extends Application.AppBase {
     }
 
     function getInitialView() {
-        lookForPastedCode();
+        lookAgainForPastedCode();
         field = newCoachField();
         return [field];
     }
@@ -26,8 +26,8 @@ class LiveCoachApp extends Application.AppBase {
     }
 
     // Installed or updated from the phone, the field starts looking for a pasted code in
-    // the background, Run closed; Run opening unpaired or a setting changed while it is
-    // open starts the hour of quick looks again. Paired, it stops.
+    // the background, Run closed, for up to a week; Run opening unpaired or a setting
+    // changed while it is open adds an hour of quick looks. Paired, it stops.
     function onAppInstall() as Void {
         lookForPastedCode();
     }
@@ -37,7 +37,7 @@ class LiveCoachApp extends Application.AppBase {
     }
 
     function onSettingsChanged() as Void {
-        lookForPastedCode();
+        lookAgainForPastedCode();
         WatchUi.requestUpdate();
     }
 
@@ -48,6 +48,13 @@ class LiveCoachApp extends Application.AppBase {
     function lookForPastedCode() as Void {
         if (!PhonePairing.paired()) {
             PhonePairing.arm(Time.now().value());
+        }
+        PhonePairing.schedule();
+    }
+
+    function lookAgainForPastedCode() as Void {
+        if (!PhonePairing.paired()) {
+            PhonePairing.armQuick(Time.now().value());
         }
         PhonePairing.schedule();
     }
@@ -65,8 +72,9 @@ function newCoachField() {
 }
 
 // A code pasted in the field's settings on the phone, for the row of zeros while the field
-// is not paired: the code as the field read it, then when the background service first saw
-// it, when it last asked the server and what came back ("no" refused; a number is the
+// is not paired: its first four characters, the rest masked because the code alone redeems
+// for the account's credential and the way to report a problem is a photo of this row; then
+// when the background service first saw it, when it last asked the server and what came back ("no" refused; a number is the
 // request's status, such as -104 when the phone was out of reach), and whether the server
 // refused it. "--:--" until the service has seen it. Null when the setting holds nothing
 // that can be a code.
@@ -75,7 +83,7 @@ function pastedCodeLines() {
     if (pasted == null) {
         return null;
     }
-    var first = pasted.substring(0, 4) + " " + pasted.substring(4, 8);
+    var first = pasted.substring(0, 4) + " ****";
     if (!pasted.equals(Application.Storage.getValue("phoneSeenCode"))) {
         return [first, "--:--", false];
     }
