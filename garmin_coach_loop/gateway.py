@@ -979,9 +979,11 @@ def _unreadable_availability_warnings(request: Any) -> list[str]:
     conversation opened by asking again. Issue #28 exists to stop exactly that.
 
     So the same parse runs here, where the answer costs nothing: the model re-sends the
-    request with `["mon","wed","sat"]` and keeps the athlete's own words in
-    ``availability.note``. It stays a warning rather than a refusal -- a first plan is
-    still a correct plan without its availability note, and blocking one over a
+    request with `["mon","wed","sat"]` and puts a time of day in the session's
+    ``time_window``. The warning names only fields a first plan accepts
+    (``plan_init._AVAILABILITY_FIELDS`` is ``days`` and ``equipment``): a model that does
+    what it says must not be refused for it. It stays a warning rather than a refusal --
+    a first plan is still a correct plan without readable days, and blocking one over a
     transcription would be the shadow coach AGENTS.md 5 forbids. Nothing is guessed at:
     an unrecognised day is named back, never mapped.
     """
@@ -1001,7 +1003,8 @@ def _unreadable_availability_warnings(request: Any) -> list[str]:
         f"availability.days will not be stored: {named} "
         + ("is not a weekday" if len(unreadable) == 1 else "are not weekdays")
         + " this reads. Send mon, tue, wed, thu, fri, sat, sun (or the full English "
-        "names) and put what the athlete actually said in availability.note."
+        "names) in availability.days, and put a time of day such as evening in the "
+        "session's time_window."
     ]
 
 

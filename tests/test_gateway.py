@@ -11,6 +11,7 @@ import http.client
 import importlib.metadata
 import json
 import logging
+import re
 import os
 import signal
 import socket
@@ -63,7 +64,7 @@ from garmin_coach_loop.gateway import (
     run_gateway,
     run_preflight,
 )
-from garmin_coach_loop import athlete_evidence, context_core, context_view, orchestration, owner_data, security_log, token_envelope
+from garmin_coach_loop import athlete_evidence, context_core, context_view, orchestration, owner_data, plan_init, security_log, token_envelope
 from garmin_coach_loop import delivery as delivery_module
 from garmin_coach_loop import proposals
 from garmin_coach_loop import gateway as gateway_module
@@ -2837,9 +2838,10 @@ class GatewayInitializationTests(GatewayTestCase):
         ordinary transcription in this product's primary language, and so is
         "Monday evening" in English. Neither parses, and nothing the model reads says so.
 
-        At preview it costs nothing: the model re-sends with mon/wed/sat and keeps the
-        athlete's own words in the note. Still a warning and not a refusal -- a first plan
-        without its availability note is still a correct first plan.
+        At preview it costs nothing: the model re-sends with mon/wed/sat and puts the time
+        of day in the session's time_window. Still a warning and not a refusal. The warning
+        may only name fields a first plan accepts: a model that obeys it must not be
+        refused for doing so.
         """
         _, prepared = self.prepare()
 
@@ -2851,7 +2853,11 @@ class GatewayInitializationTests(GatewayTestCase):
         self.assertEqual(1, len(warned), prepared["warnings"])
         self.assertIn("週一晚上", warned[0])
         self.assertIn("mon, tue, wed, thu, fri, sat, sun", warned[0])
-        self.assertIn("availability.note", warned[0])
+        self.assertIn("time_window", warned[0])
+        self.assertNotIn("availability.note", warned[0])
+        named = set(re.findall(r"availability\.([a-z_]+)", warned[0]))
+        self.assertTrue(named, warned[0])
+        self.assertLessEqual(named, set(plan_init._AVAILABILITY_FIELDS), warned[0])
 
     def test_days_already_in_the_form_that_stores_are_not_warned_about(self):
         """The false-positive control: a request that will store cleanly says nothing."""
