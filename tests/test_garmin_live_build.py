@@ -30,7 +30,7 @@ class BetaBuildTest(unittest.TestCase):
     def test_beta_name_says_beta_in_every_language(self):
         for strings in ROOT.glob("resources*/strings/strings.xml"):
             renamed = build.beta_name(strings.read_text(encoding="utf-8"))
-            self.assertIn("Long Run Hybrid Coach Beta</string>", renamed)
+            self.assertIn("PacePal Run Beta</string>", renamed)
 
     def test_a_package_version_replaces_the_manifest_version_only(self):
         text = (ROOT / "manifest.xml").read_text(encoding="utf-8")

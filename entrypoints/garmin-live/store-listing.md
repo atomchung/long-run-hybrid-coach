@@ -8,7 +8,7 @@ listed watches; the resource compiler scales it down for the rest), come from
 `store_assets.py` beside the sprite generator.
 
 - **Developer display name:** chosen in the dashboard; it may not contain spaces.
-- **App name:** Long Run Hybrid Coach
+- **App name:** PacePal Run
 - **Activity types:** Running.
 - **Requires payment:** no.
 - **Privacy policy:** https://paceandstaystrong.com/privacy.html#watch-field
@@ -19,7 +19,7 @@ listed watches; the resource compiler scales it down for the rest), come from
 
 Ask your AI coach about the run the moment you stop the watch.
 
-Coach is a running data field. While you run it sends your run to Long Run Hybrid Coach, so the
+PacePal Run is a running data field. While you run it sends your run to Long Run Hybrid Coach, so the
 coach in your AI chat can recap it as soon as you stop, without waiting for the activity to sync.
 
 On the watch:
@@ -35,7 +35,7 @@ What you need:
 - The Garmin Connect app on your phone during the run. Without it nothing is sent, and the run
   reaches the coach the usual way, through Intervals.icu.
 
-Pairing: add Coach as a data screen in Run. Before your first run it shows an 8-character code.
+Pairing: add PacePal Run as a data screen in Run. Before your first run it shows an 8-character code.
 Tell the coach "connect my watch" and the code.
 
 What is sent: about every five seconds while the timer runs, heart rate, cadence, speed, time,
@@ -51,7 +51,7 @@ Support: paceandstaystrong.com/support.html
 
 停錶那一刻，就能問 AI 教練這一趟跑得怎麼樣。
 
-Coach 是跑步用的資料欄位。跑步時它把這一趟送到 Long Run Hybrid Coach，停錶後在 AI 對話裡就能請教練回顧，
+PacePal Run 是跑步用的資料欄位。跑步時它把這一趟送到 Long Run Hybrid Coach，停錶後在 AI 對話裡就能請教練回顧，
 不用等活動同步。
 
 手錶上會看到：
@@ -64,7 +64,7 @@ Coach 是跑步用的資料欄位。跑步時它把這一趟送到 Long Run Hybr
   登入要用 Intervals.icu 帳號。設定步驟：paceandstaystrong.com。ChatGPT Plugin 版不能配對手錶。
 - 跑步時手機上要有 Garmin Connect App。沒有手機就不會送出，這一趟照原本的方式經 Intervals.icu 到教練那裡。
 
-配對：在「跑步」加一頁 Coach 資料欄位。第一次跑步前它會顯示 8 碼代碼，在對話裡跟教練說「連接我的手錶」加上代碼。
+配對：在「跑步」加一頁 PacePal Run 資料欄位。第一次跑步前它會顯示 8 碼代碼，在對話裡跟教練說「連接我的手錶」加上代碼。
 
 送出什麼：計時進行中約每五秒一筆，心率、步頻、速度、時間、距離、海拔、爬升、下降、功率與完成的課表步驟數。
 不送位置。服務只保留你最近的一趟，24 小時。隱私說明：paceandstaystrong.com/zh/privacy.html
