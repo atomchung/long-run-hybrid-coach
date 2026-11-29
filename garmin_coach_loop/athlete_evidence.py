@@ -2713,6 +2713,13 @@ def record_activity_summary(
                 if same_reported_session(activities[index], content)
             ]
             position = same[0] if len(same) == 1 else None
+            beside_upload = [
+                index
+                for index in _activity_positions(activities, content["date"], parsed_sport)
+                if activities[index].get("import")
+            ]
+        else:
+            beside_upload = []
         if position is not None and activities[position].get("summary_id") == summary_id:
             return {
                 "summary_id": summary_id,
@@ -2755,8 +2762,32 @@ def record_activity_summary(
             # the one place the spoken-summary limitation can actually bite: a caller that
             # meant to add a second session has just overwritten the first, and it can
             # see so here rather than after the athlete notices a missing run.
-            "replaced_note": _replaced_activity_note(replaced, parsed_sport, content["date"]),
+            "replaced_note": _replaced_activity_note(replaced, parsed_sport, content["date"])
+            or _kept_beside_upload_note(beside_upload, parsed_sport, content["date"]),
         }
+
+
+def _kept_beside_upload_note(
+    uploaded: list[int], sport: str, day: str
+) -> str | None:
+    """What to say when a spoken session joined a day an upload already holds of that sport.
+
+    Nothing was overwritten, which is the point: a spoken session the uploaded one does not
+    agree with is a different session. Without a word, though, the day simply reads as two
+    sessions and the coach cannot tell where the second came from. ``uploaded`` is empty
+    when the day holds no upload of that sport, and then there is nothing to say.
+    """
+    if not uploaded:
+        return None
+    if len(uploaded) > 1:
+        return (
+            f"{len(uploaded)} uploaded {sport} sessions already exist for {day} and this one "
+            "does not single out one of them, so it was kept as a separate session"
+        )
+    return (
+        f"an uploaded {sport} session already exists for {day}; it does not agree with "
+        "this one, so this was kept as a separate session"
+    )
 
 
 def _replaced_activity_note(

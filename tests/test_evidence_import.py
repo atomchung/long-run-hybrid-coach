@@ -1088,6 +1088,60 @@ class SpokenAndImportedTests(unittest.TestCase):
             "the upload's own session must survive a different session being reported",
         )
 
+    def test_a_spoken_session_kept_beside_an_imported_one_says_so(self):
+        """Issue #466: the day reads as two sessions, and the response now says why.
+
+        Nothing is overwritten, which is right; what was missing was any sign that the
+        second row joined an uploaded one it disagreed with.
+        """
+        result = record_activity_summary(
+            self.state_dir, sport="swimming", duration_minutes=20, date="2026-08-11",
+            now=NOW,
+        )
+
+        self.assertIsNone(result["replaced"])
+        self.assertIsInstance(result["replaced_note"], str)
+        self.assertIn("swimming", result["replaced_note"])
+        self.assertIn("2026-08-11", result["replaced_note"])
+        self.assertIn("uploaded", result["replaced_note"])
+        self.assertIn("separate session", result["replaced_note"])
+
+    def test_a_spoken_session_beside_two_agreeing_uploads_does_not_claim_disagreement(self):
+        """Two uploaded runs a spoken one agrees with leave the match ambiguous: kept apart, but not for disagreeing."""
+        reading = read_payload(
+            format_name="csv",
+            content=(
+                "Activity ID,Activity Date,Activity Name,Activity Type,Elapsed Time,Distance\n"
+                "9101,2026-08-12 06:00:00,A,Run,2400,8.0\n"
+                "9102,2026-08-12 18:00:00,B,Run,2760,8.1\n"
+            ),
+        )
+        import_reported_evidence(
+            self.state_dir, activities=reading["activities"], measurements=[],
+            unreadable=[], format_name="csv", recognised_as="strava",
+            digest=reading["digest"], source_name="Strava export", now=NOW,
+        )
+
+        result = record_activity_summary(
+            self.state_dir, sport="running", duration_minutes=43, date="2026-08-12",
+            now=NOW,
+        )
+
+        self.assertIsNone(result["replaced"])
+        self.assertIsInstance(result["replaced_note"], str)
+        self.assertNotIn("does not agree", result["replaced_note"])
+
+    def test_a_spoken_session_on_a_day_with_no_upload_of_that_sport_has_no_note(self):
+        """Control: the note is only for a spoken row that joined an uploaded one."""
+        for sport, day in (("running", "2026-08-12"), ("mobility", "2026-08-10")):
+            with self.subTest(sport=sport, day=day):
+                result = record_activity_summary(
+                    self.state_dir, sport=sport, duration_minutes=20, date=day, now=NOW
+                )
+
+                self.assertIsNone(result["replaced"])
+                self.assertIsNone(result["replaced_note"])
+
     def test_a_session_the_upload_does_not_hold_is_a_new_record(self):
         result = record_activity_summary(
             self.state_dir, sport="mobility", duration_minutes=20, date="2026-08-10", now=NOW
