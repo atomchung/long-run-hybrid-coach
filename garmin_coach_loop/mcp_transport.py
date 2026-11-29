@@ -1589,6 +1589,11 @@ _WATCH_CONNECT_OUTPUT = _output(
                 "pairing up, or null when the account's email could not be read."
             ),
         },
+        "code": {
+            "type": "string",
+            "description": "The code to give the athlete exactly, for the watch's settings.",
+        },
+        "paste": {"type": "string"},
         "watch": {"type": "string"},
         "sends": {"type": "string"},
         "kept": {"type": "string"},
@@ -1598,7 +1603,8 @@ _WATCH_CONNECT_OUTPUT = _output(
     status=(
         '"connected": the code now belongs to this account. "code_not_accepted": no '
         "pairing waits under it -- mistyped, expired or already used, which are not told "
-        "apart."
+        'apart. "code_issued": no code was given; `code` is for the athlete to paste as '
+        "`paste` says."
     ),
 )
 
@@ -3259,10 +3265,13 @@ TOOLS: tuple[Tool, ...] = (
         kind="watch_connect",
         output_schema=_WATCH_CONNECT_OUTPUT,
         redactions=_ENVELOPE_REDACTIONS,
-        # Not read-only: it binds a pairing in this service's registry. Destructive,
-        # because the watch that picks the pairing up replaces any watch this account
-        # had paired before, which then stops sending. Idempotent: the same code said
-        # again by the same account is the same pairing. Nothing reaches Intervals.
+        # Not read-only: it binds a pairing in this service's registry, or opens one for
+        # the watch's settings. Destructive, because the watch that picks the pairing up
+        # replaces any watch this account had paired before, which then stops sending.
+        # Idempotent both ways, within one pairing: the same code said again by the same
+        # account is the same pairing, and asking with no code while an issued one is
+        # unredeemed answers that code again. Once a watch has redeemed it, or it has
+        # expired, asking with no code issues a new one. Nothing reaches Intervals.
         annotations=_hints(
             "Connect the athlete's watch",
             read_only=False,
@@ -3271,23 +3280,24 @@ TOOLS: tuple[Tool, ...] = (
             affects_intervals=False,
         ),
         description=(
-            "Call when the athlete gives the code the Coach data field shows on their "
-            "watch -- 連接我的手錶 K7P4QX9A. It ties that watch to this account so its "
-            "runs reach this coach without waiting for Intervals. Never invent a code; "
-            "if they want to connect without one, tell them to open Run and read it off "
-            "the field. Relay what the result says the field sends, how long a run is "
-            "kept, and how to stop."
+            "Call when the athlete wants their watch connected so its runs reach this "
+            "coach without waiting for Intervals. With the code the Coach data field shows "
+            "on the watch -- 連接我的手錶 K7P4QX9A -- it ties that watch to this account. "
+            "Without one -- 連接我的手錶 -- call it with no code: it returns a code for them "
+            "to paste into the field's settings in the Connect IQ app. Never invent a "
+            "code. Relay what the result says the field sends, how long a run is kept, and "
+            "how to stop."
         ),
         input_schema={
             "type": "object",
-            "required": ["code"],
             "properties": {
                 "code": {
                     "type": "string",
                     "maxLength": 32,
                     "description": (
                         "The eight characters on the watch as the athlete read them; "
-                        "case and spaces do not matter."
+                        "case and spaces do not matter. Leave out to get a code for the "
+                        "phone instead."
                     ),
                 },
             },

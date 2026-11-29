@@ -161,6 +161,8 @@ function forgettingTheCredentialStartsOver(logger) {
 
 (:test)
 function theCodeTakesTheRowOfZerosBeforeTheRun(logger) {
+    // A code pasted on the phone takes this row too; start from none.
+    clearPhonePairing();
     Test.assert(Pairing.MAX_CODES == 6);
     var field = new ShowingField();
     field.unpaired(true, 1000);

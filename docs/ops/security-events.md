@@ -104,10 +104,13 @@ The watch data field (full product only) adds two events with no `client` handle
 
 - `watch_pairing accepted` — a watch asked for a code, a conversation said one
   (`connectWatch`), or a watch picked up its credential. One pairing writes three, in
-  that order. A poll that is still waiting writes nothing.
+  that order. A poll that is still waiting writes nothing. A code issued for the watch's
+  settings writes one when the conversation issues it (again on each repeat) and one when
+  a watch redeems it at `/v1/watch/pairings/redeem`; the access line's path tells the
+  redeem apart from a poll.
 - `watch_pairing refused / invalid_pairing_code` — a code that is unknown, expired,
   already used, or polled with the wrong watch secret, which the product does not tell
-  apart. A watch stops polling once it stores its credential, so one of these right after
+  apart; on the redeem path, a settings value that is not a live issued code. A watch stops polling once it stores its credential, so one of these right after
   an issuing acceptance means that reply never reached the watch: the conversation said
   connected, and the field will ask for a new code. A run of them from conversations is
   someone saying codes that are not on their watch.

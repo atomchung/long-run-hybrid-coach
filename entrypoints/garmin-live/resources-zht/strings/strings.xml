@@ -1,3 +1,5 @@
 <resources>
     <string id="AppName">PacePal Run</string>
+    <string id="PairingCodeTitle">配對代碼</string>
+    <string id="PairingCodePrompt">Coach 在對話裡給你的代碼</string>
 </resources>
