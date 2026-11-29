@@ -5,7 +5,7 @@ proposal binds its bytes, and the retained copy a confirmation names is the same
 it always was. What changed is that the *response* no longer has to be that object.
 
 **What this buys, measured rather than assumed.** A heavy account's whole
-CoachContext is 63,782 characters. A day-and-week read is 34,862, a day read 23,380 and
+CoachContext is 64,557 characters. A day-and-week read is 35,637, a day read 24,155 and
 a stored-record correction 11,192. That peak is the thing that has actually broken:
 issue #233 recorded a 77,166-character result past a client's own per-result limit, and
 #355 a 38.2 KB context the model could not echo back to author against. Neither failure
@@ -112,9 +112,9 @@ EVIDENCE_GROUPS: dict[str, tuple[str, ...]] = {
         # field -- the #249 failure this module's own rule exists to prevent. It is
         # small: at most 28 days of four numbers.
         "reported_recovery",
-        # Training of a type the product does not plan -- a generic workout, a walk.
+        # Activities of a type the product does not plan -- a generic workout, a walk.
         # Beside `recent_actuals` because "what did they actually do lately" is one
-        # question, and a day holding only one of these is not a day of rest.
+        # question; what one meant for the day is the coach's reading.
         "other_activities",
     ),
     # Planning or reviewing a week: the cycle's own sessions against what happened, the
@@ -127,8 +127,8 @@ EVIDENCE_GROUPS: dict[str, tuple[str, ...]] = {
         "baseline_evidence",
         "training_breaks",
         "training_history",
-        # A review of the cycle reads which weeks were trained; a week whose only
-        # sessions were of a type the plan does not hold still was (issue #558).
+        # A review of the cycle reads what each week held; a week whose only sessions
+        # were of a type the plan does not hold was not a week of nothing (issue #558).
         "other_activities",
     ),
     # Lifting: the sets as reported, the per-movement arithmetic, and how a session's

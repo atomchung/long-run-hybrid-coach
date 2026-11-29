@@ -1522,8 +1522,8 @@ def _validate_reported_activities(value: Any, field: str, errors: list[str]) -> 
     both a report and an activity (AGENTS.md 8).
 
     ``sport`` is the plan's own vocabulary minus rest, the same set ``recent_actuals``
-    uses. ``subjective_feel`` is the same 1-5 scale, so one reported session and one
-    recorded session describe effort identically.
+    uses. ``subjective_feel`` is the same 1 (worst) to 5 (best) scale, so one reported
+    session and one recorded session say how it felt identically.
 
     ``provider_actual_same_day`` is an observation, not an attachment: it says the
     provider also holds an activity of this sport on this day -- the late-sync case

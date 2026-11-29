@@ -700,7 +700,7 @@ def _fetch_activities(
     """The 42-day cycle-planning activity window. Confirmed fields: id, type,
     start_date_local, moving_time (s), distance (m), average_speed (m/s),
     average_heartrate, paired_event_id,
-    total_elevation_gain (m), and feel (1-5 athlete self-rating).
+    total_elevation_gain (m), and feel (1-5 athlete self-rating, 1 the strongest).
 
     Returns ``(rows, malformed_row_count)``. ``rows`` holds only dict-shaped list
     entries, exactly as before; a non-dict entry (a string, a number, ``null``, ...)
@@ -1113,9 +1113,13 @@ def _build_recent_actuals(
 
 def _build_other_activities(
     activities: list[dict[str, Any]], window: BuildWindow
-) -> list[dict[str, Any]] | None:
+) -> list[dict[str, Any]]:
     """Every activity in the read window whose type ``_build_recent_actuals`` leaves out,
-    as what was recorded and nothing more -- or ``None`` when there is none.
+    as what was recorded and nothing more -- an empty list when the window holds none.
+
+    Empty, never ``None``: this source read the window, so "none" is something it knows.
+    ``None`` on a ``SourceDomain`` means a source that cannot tell, and the assembler
+    leaves the field out for it rather than claiming there were none.
 
     ``_build_recent_actuals`` keeps a type this product does not plan out of
     ``recent_actuals`` and names it once in ``unknowns``. That keeps a generic
@@ -1154,7 +1158,7 @@ def _build_other_activities(
             }
         )
     rows.sort(key=lambda item: (item["date"], item["provider_type"], item["name"] or ""))
-    return rows or None
+    return rows
 
 
 def _segment_pace_sec_per_km(speed: float | None) -> int | None:

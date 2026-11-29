@@ -235,10 +235,12 @@ class SourceDomain:
     # with neither has instead of nothing.
     recovery_days: list[dict[str, Any]] | None = None
     # Activities this source holds whose type the product does not plan -- a generic
-    # workout, a walk -- as date, type, name, minutes and average heart rate, or ``None``
-    # when there are none or this source cannot tell. Kept out of ``recent_actuals`` so
-    # nothing matches them to a planned session or counts them as a sport's volume, and
-    # carried at all so a week that held one does not read as a week of nothing.
+    # workout, a walk -- as date, type, name, minutes and average heart rate. An empty
+    # list when the source read them and there were none; ``None`` when this source cannot
+    # tell, which leaves the field out of the context, because null there says "none"
+    # (AGENTS.md 3). Kept out of ``recent_actuals`` so nothing matches them to a planned
+    # session or counts them as a sport's volume, and carried at all so a week that held
+    # one does not read as a week of nothing.
     other_activities: list[dict[str, Any]] | None = None
 
 
@@ -3333,6 +3335,12 @@ def assemble_context(
         },
     }
 
+    # A source that cannot report activities of an unplanned type -- the local health
+    # database skips them without a note -- leaves the field out. Null would say the
+    # provider was read and held none, the same thing a source that never looked would
+    # then be saying (AGENTS.md 3).
+    if domain.other_activities is None:
+        del context["other_activities"]
     validation = validate_coach_context(context)
     if validation["status"] != "passed":
         # Bug guard: the builder above is expected to always produce a valid context, but

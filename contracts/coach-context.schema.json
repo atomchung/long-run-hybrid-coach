@@ -458,7 +458,7 @@
       }
     },
     "other_activities": {
-      "description": "Activities the provider holds whose type this product does not plan or reconcile -- a generic workout, a walk, a ski day -- from review_frame.detail_horizon_start onward, one row each, or null when there are none. Training that happened: never matched to a planned session and never counted toward any sport's volume, so a day holding one is not a day without training. The row states what was recorded and nothing it does not know: no sport, no intensity, no cost.",
+      "description": "Activities the provider recorded whose type this product does not plan -- a generic workout, a walk, a ski day -- from review_frame.detail_horizon_start onward, one row each; null when it recorded none, absent when the source cannot report them. Never matched to a planned session or counted toward any sport's volume. A row states what was recorded and nothing more: no sport, no intensity, no cost.",
       "anyOf": [
         {
           "type": "null"
@@ -1057,6 +1057,7 @@
           "minimum": 0
         },
         "subjective_feel": {
+          "description": "How the athlete said the session felt, 1 (worst) to 5 (best), when the provider carries one.",
           "type": [
             "integer",
             "null"
@@ -1315,7 +1316,7 @@
           ],
           "minimum": 1,
           "maximum": 5,
-          "description": "The athlete's own 1-5 feel for the session, when the provider carries one."
+          "description": "How the athlete said the session felt, 1 (worst) to 5 (best), when the provider carries one."
         },
         "session_label": {
           "type": [
@@ -1476,7 +1477,7 @@
           "minimum": 0
         },
         "subjective_feel": {
-          "description": "The athlete's own 1-5 effort rating, the same scale recent_actuals carries, or null when they did not give one.",
+          "description": "How the athlete said the session felt, 1 (worst) to 5 (best) -- the same scale recent_actuals carries -- or null when they did not give one.",
           "type": [
             "integer",
             "null"
@@ -3651,7 +3652,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 40,
-          "description": "The provider's own type for the activity, verbatim, e.g. Workout or Walk."
+          "description": "The provider's type for the activity, e.g. Workout or Walk; missing when it carried none."
         },
         "name": {
           "type": [
@@ -3660,7 +3661,7 @@
           ],
           "minLength": 1,
           "maxLength": 80,
-          "description": "The athlete's or the device's name for the activity, verbatim, or null when it has none."
+          "description": "The athlete's or the device's name for the activity, or null when it has none."
         },
         "duration_minutes": {
           "type": [

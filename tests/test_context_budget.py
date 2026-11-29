@@ -113,6 +113,12 @@ FIELD_BUDGETS: dict[str, int] = {
     # copy of anything.
     "movement_history": 4_200,
     "reported_activities": 8_000,
+    # One row per activity of a type the plan does not hold, about 100 characters each,
+    # from the review horizon on. Set from the shape that grows most: an athlete who
+    # records a walk every day measures 2,551 on this fixture's 25-day horizon. What it
+    # buys is issue #558 -- without it a week holding a 105-minute workout read as a week
+    # with no activity at all.
+    "other_activities": 3_000,
     "strength_execution": 7_000,
     "training_history": 6_000,
     # What this line is, after issue #441: the shape of this fixture's field, and not a
@@ -466,6 +472,21 @@ def _domain() -> context_core.SourceDomain:
         coverage_resting_hr=coverage,
         recovery_trends={"sleep": trend, "hrv": trend, "resting_hr": trend},
         recent_actuals=actuals,
+        # Two activities a week of a type the plan does not hold -- a long cardio class
+        # and a walk -- beside the nine planned sessions (issue #558). The shape that
+        # grows most, a walk every day, is measured in FIELD_BUDGETS rather than carried
+        # here, for the reason `_quality_cadence_context` gives.
+        other_activities=[
+            {
+                "date": (AS_OF_DATE - dt.timedelta(days=offset)).isoformat(),
+                "provider_type": "Workout" if offset % 7 == 2 else "Walk",
+                "name": "Cardio class" if offset % 7 == 2 else "Walking",
+                "duration_minutes": 105 if offset % 7 == 2 else 45,
+                "average_hr": 133.0 if offset % 7 == 2 else 98.0,
+            }
+            for offset in range(41, -1, -1)
+            if offset % 7 in (2, 5)
+        ],
         segment_execution={
             "source": "intervals-icu-api",
             "window_start": (AS_OF_DATE - dt.timedelta(days=27)).isoformat(),

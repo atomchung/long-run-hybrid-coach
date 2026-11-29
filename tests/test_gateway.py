@@ -4684,7 +4684,7 @@ class OversizedReadRefusalTests(GatewayTestCase):
         """Under 66,000 at the projection, over it once envelope, as_of and plan_state
         are serialized into the client-facing result.
 
-        Compact JSON of the heavy `read: all` projection is 63,782 -- under the
+        Compact JSON of the heavy `read: all` projection is 64,557 -- under the
         ceiling, and the number the context-budget tests hold. The gateway result
         for the same read is not that object: it carries the envelope, context_id,
         as_of and the plan when this expansion is the first plan-bearing read.

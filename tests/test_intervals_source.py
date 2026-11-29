@@ -1329,6 +1329,9 @@ class ActivityTypeVocabularyTests(unittest.TestCase):
         ]
         context = self._context_for(payload)
         self.assertEqual(["cycling"], [row["sport"] for row in context["recent_actuals"]])
+        # Null, and present: this source read the window and found none, which is a
+        # different fact from a source that cannot tell.
+        self.assertIn("other_activities", context)
         self.assertIsNone(context["other_activities"])
 
     def test_an_excluded_activity_before_the_horizon_is_history_not_a_session(self):

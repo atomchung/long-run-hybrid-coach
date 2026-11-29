@@ -56,7 +56,10 @@ session or counts it toward a sport's volume, and its type is named once in
 `unknowns`. It still reaches the coach as `other_activities`, one row per activity
 with its date, the provider's type, its name, minutes and average heart rate, from
 the same horizon `recent_actuals` reports from — so a week that held a long session
-of an unplanned type does not read as a week without training (issue #558).
+of an unplanned type does not read as a week without activity (issue #558). The field
+is null when intervals.icu holds none, and absent from a context built from
+`health.db`, which skips these types without recording them: a source that never
+looked does not say there were none.
 
 The complete wellness record for one day (2026-08-11) is: sleep duration,
 quality and score; `hrv_rmssd`; `resting_hr`; `weight`; `steps`; `ctl` and
