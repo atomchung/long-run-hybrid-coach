@@ -3006,7 +3006,7 @@ def assemble_context(
             # say "the concept does not apply" in one container and "looked, found
             # nothing" in the other. A measured value always survives, whatever the
             # sport says about it; a session label is the provider's name for a
-            # strength session only.
+            # strength or mobility session.
             sport = session.get("sport")
             inapplicable = _SPORT_INAPPLICABLE_KEYS.get(sport, ())
             for key in ("distance_km", "average_pace_sec_per_km", "elevation_gain_m"):

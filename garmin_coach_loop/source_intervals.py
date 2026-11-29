@@ -913,6 +913,10 @@ _CYCLING_ACTIVITY_TYPES = frozenset({"ride", "virtualride", "mountainbikeride", 
 _SWIMMING_ACTIVITY_TYPES = frozenset({"swim", "openwaterswim"})
 _HIKING_ACTIVITY_TYPES = frozenset({"hike"})
 _ROWING_ACTIVITY_TYPES = frozenset({"rowing", "virtualrow"})
+# The type a planned mobility session is delivered as, so a recorded yoga or stretching
+# session reconciles with it. `Workout` is deliberately not mapped to recovery: a generic
+# workout activity is too broad to read as any one sport.
+_MOBILITY_ACTIVITY_TYPES = frozenset({"yoga"})
 
 _SPORT_BY_ACTIVITY_TYPE = {
     **{member: "running" for member in _RUNNING_ACTIVITY_TYPES},
@@ -921,6 +925,7 @@ _SPORT_BY_ACTIVITY_TYPE = {
     **{member: "swimming" for member in _SWIMMING_ACTIVITY_TYPES},
     **{member: "hiking" for member in _HIKING_ACTIVITY_TYPES},
     **{member: "rowing" for member in _ROWING_ACTIVITY_TYPES},
+    **{member: "mobility" for member in _MOBILITY_ACTIVITY_TYPES},
 }
 
 
@@ -1068,6 +1073,14 @@ def _build_recent_actuals(
                 _safe_float(row.get("average_speed")), activity_id, notes, threshold_sec_per_km
             )
             body_stress = "lower"
+        elif sport == "mobility":
+            # Yoga is carried here rather than in other_activities because it is the type a
+            # planned mobility session is delivered as, and it brings the athlete's own name
+            # for the session with it: the same field a strength session's name travels in,
+            # so the move out of other_activities does not cost the coach what it read there.
+            # Everything else about it is as unstated as any cross-training actual below.
+            adaptation = body_stress = cost = None
+            session_label = _session_label(row.get("name"))
         else:
             # A cross-training actual states nothing it does not know. The running
             # classifier reads pace against the athlete's *run* threshold, and a swim or
