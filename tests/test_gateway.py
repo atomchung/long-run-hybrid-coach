@@ -11,6 +11,7 @@ import http.client
 import importlib.metadata
 import json
 import logging
+import re
 import os
 import signal
 import socket
@@ -48,6 +49,7 @@ from garmin_coach_loop.gateway import (
     RELEASE_INSTRUCTIONS_SHA_ENV_VAR,
     RELEASE_SKILL_SHA_ENV_VAR,
     RELEASE_TOOL_CATALOGUE_SHA_ENV_VAR,
+    STATE_READ_UNKNOWNS,
     CoachGateway,
     PRODUCT_VERSION,
     CoachGatewayHandler,
@@ -62,7 +64,7 @@ from garmin_coach_loop.gateway import (
     run_gateway,
     run_preflight,
 )
-from garmin_coach_loop import athlete_evidence, context_core, context_view, orchestration, owner_data, security_log, token_envelope
+from garmin_coach_loop import athlete_evidence, context_core, context_view, orchestration, owner_data, plan_init, security_log, token_envelope
 from garmin_coach_loop import delivery as delivery_module
 from garmin_coach_loop import proposals
 from garmin_coach_loop import gateway as gateway_module
@@ -1595,6 +1597,43 @@ class GatewayStateTests(GatewayTestCase):
         # Reading an account with no plan must not be the thing that creates one.
         self.assertFalse(self.owner_dir(owner_id).exists())
 
+    def test_a_status_read_with_no_plan_says_the_training_history_is_unread(self):
+        # The harmful case: a status check on a new account answered only "no plan", and
+        # the coach asked the athlete how far they run each week -- a figure Intervals
+        # already held and this read never looked at. The answer has to say which read
+        # holds it, so the first plan is authored from that history rather than from a
+        # questionnaire about it.
+        self.seed_owner(TOKEN_B, athlete_id="i2")
+
+        _, payload = self.route("state", token=TOKEN_B)
+
+        history = [entry for entry in payload["unknowns"] if "training history" in entry]
+        self.assertEqual(1, len(history), payload["unknowns"])
+        self.assertIn("made no Intervals request", history[0])
+        self.assertIn("startCoachSession reads it", history[0])
+        self.assertIn("first plan", history[0])
+        # There is no stored evidence on this branch whose freshness could be in doubt.
+        self.assertFalse(
+            [entry for entry in payload["unknowns"] if entry.startswith("freshness")],
+            payload["unknowns"],
+        )
+        # Today's status is still the session's to take.
+        self.assertIn(STATE_READ_UNKNOWNS[1], payload["unknowns"])
+        self.assertEqual([], self.fake.calls)
+
+    def test_a_status_read_with_a_plan_keeps_its_freshness_unknown(self):
+        # The false-positive control: a plan's summary still says its evidence may be
+        # stale, and does not claim the athlete's training history is unread. TOKEN_A's
+        # account holds a plan from setUp.
+        _, payload = self.route("state", token=TOKEN_A)
+
+        self.assertEqual("passed", payload["status"])
+        self.assertEqual(list(STATE_READ_UNKNOWNS), payload["unknowns"])
+        self.assertFalse(
+            [entry for entry in payload["unknowns"] if "training history" in entry],
+            payload["unknowns"],
+        )
+
     def test_a_request_body_is_refused_rather_than_silently_ignored(self):
         status, payload = self.route(
             "state", body={"unexpected": True}, token=TOKEN_A
@@ -1704,6 +1743,54 @@ class GatewayPermissionDiagnosticTests(GatewayTestCase):
         self.assertEqual("invalid_or_expired", payload["settings_read"])
         self.assertEqual("invalid_or_expired", payload["calendar_read"])
         self._assert_redacted_diagnostic_log()
+
+    def test_a_429_on_either_probe_keeps_retry_after_and_says_why(self):
+        """The same provider failure answers the same way through every route.
+
+        The session route turns a 429 into `provider_error` with the provider's
+        `Retry-After` and a sentence saying the shared budget is dry; the probes used to
+        raise a bare `provider_error`, so the model could not tell the athlete to wait.
+        """
+        self._exchange_connected_token()
+        original = self.fake
+        for label, marker in (
+            ("settings probe", "/sport-settings"),
+            ("calendar probe", "/events"),
+        ):
+            with self.subTest(label):
+
+                def fetch(request: urllib.request.Request, marker=marker) -> ProviderResponse:
+                    if marker in request.full_url:
+                        raise urllib.error.HTTPError(
+                            request.full_url, 429, "too many", {"Retry-After": "9"}, None
+                        )
+                    return FakeIntervals.__call__(original, request)
+
+                self.gateway.fetch = fetch
+                status, payload = self.route("permissions", token=TOKEN_A)
+
+                self.assertEqual(502, status, payload)
+                self.assertEqual("provider_error", payload["error"])
+                self.assertEqual("9", payload.get("retry_after"))
+                self.assertIn("429", payload.get("detail", ""))
+        self.gateway.fetch = original
+
+    def test_a_401_on_the_probes_is_still_invalid_or_expired_beside_a_429_fix(self):
+        """Control for the 429 repair: 401 and 403 keep their own classification."""
+        self._exchange_connected_token()
+        original = self.fake
+
+        def fetch(request: urllib.request.Request) -> ProviderResponse:
+            raise urllib.error.HTTPError(request.full_url, 401, "no", {"Retry-After": "9"}, None)
+
+        self.gateway.fetch = fetch
+        status, payload = self.route("permissions", token=TOKEN_A)
+        self.gateway.fetch = original
+
+        self.assertEqual(200, status, payload)
+        self.assertEqual("invalid_or_expired", payload["settings_read"])
+        self.assertEqual("invalid_or_expired", payload["calendar_read"])
+        self.assertNotIn("retry_after", payload)
 
     def test_a_calendar_denied_to_a_token_recorded_with_calendar_write_is_reported(self):
         """The 2026-08-18 connection, which this diagnostic called healthy (issue #162).
@@ -2751,9 +2838,10 @@ class GatewayInitializationTests(GatewayTestCase):
         ordinary transcription in this product's primary language, and so is
         "Monday evening" in English. Neither parses, and nothing the model reads says so.
 
-        At preview it costs nothing: the model re-sends with mon/wed/sat and keeps the
-        athlete's own words in the note. Still a warning and not a refusal -- a first plan
-        without its availability note is still a correct first plan.
+        At preview it costs nothing: the model re-sends with mon/wed/sat and puts the time
+        of day in the session's time_window. Still a warning and not a refusal. The warning
+        may only name fields a first plan accepts: a model that obeys it must not be
+        refused for doing so.
         """
         _, prepared = self.prepare()
 
@@ -2765,7 +2853,11 @@ class GatewayInitializationTests(GatewayTestCase):
         self.assertEqual(1, len(warned), prepared["warnings"])
         self.assertIn("週一晚上", warned[0])
         self.assertIn("mon, tue, wed, thu, fri, sat, sun", warned[0])
-        self.assertIn("availability.note", warned[0])
+        self.assertIn("time_window", warned[0])
+        self.assertNotIn("availability.note", warned[0])
+        named = set(re.findall(r"availability\.([a-z_]+)", warned[0]))
+        self.assertTrue(named, warned[0])
+        self.assertLessEqual(named, set(plan_init._AVAILABILITY_FIELDS), warned[0])
 
     def test_days_already_in_the_form_that_stores_are_not_warned_about(self):
         """The false-positive control: a request that will store cleanly says nothing."""

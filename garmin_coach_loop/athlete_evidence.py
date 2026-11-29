@@ -227,6 +227,7 @@ __all__ = [
     "ATHLETE_EVIDENCE_VERSION",
     "ATHLETE_REPORTED_SOURCE",
     "BODY_MEASUREMENT_BOUNDS",
+    "NOT_GIVEN",
     "PRESCRIBED_CONFIRMED_SOURCE",
     "REPORTABLE_SPORTS",
     "SUBJECTIVE_STATE_MAX_CHARS",
@@ -2712,6 +2713,13 @@ def record_activity_summary(
                 if same_reported_session(activities[index], content)
             ]
             position = same[0] if len(same) == 1 else None
+            beside_upload = [
+                index
+                for index in _activity_positions(activities, content["date"], parsed_sport)
+                if activities[index].get("import")
+            ]
+        else:
+            beside_upload = []
         if position is not None and activities[position].get("summary_id") == summary_id:
             return {
                 "summary_id": summary_id,
@@ -2754,8 +2762,32 @@ def record_activity_summary(
             # the one place the spoken-summary limitation can actually bite: a caller that
             # meant to add a second session has just overwritten the first, and it can
             # see so here rather than after the athlete notices a missing run.
-            "replaced_note": _replaced_activity_note(replaced, parsed_sport, content["date"]),
+            "replaced_note": _replaced_activity_note(replaced, parsed_sport, content["date"])
+            or _kept_beside_upload_note(beside_upload, parsed_sport, content["date"]),
         }
+
+
+def _kept_beside_upload_note(
+    uploaded: list[int], sport: str, day: str
+) -> str | None:
+    """What to say when a spoken session joined a day an upload already holds of that sport.
+
+    Nothing was overwritten, which is the point: a spoken session the uploaded one does not
+    agree with is a different session. Without a word, though, the day simply reads as two
+    sessions and the coach cannot tell where the second came from. ``uploaded`` is empty
+    when the day holds no upload of that sport, and then there is nothing to say.
+    """
+    if not uploaded:
+        return None
+    if len(uploaded) > 1:
+        return (
+            f"{len(uploaded)} uploaded {sport} sessions already exist for {day} and this one "
+            "does not single out one of them, so it was kept as a separate session"
+        )
+    return (
+        f"an uploaded {sport} session already exists for {day}; it does not agree with "
+        "this one, so this was kept as a separate session"
+    )
 
 
 def _replaced_activity_note(
@@ -2785,12 +2817,22 @@ def _replaced_activity_note(
     )
 
 
+class _NotGiven:
+    """The type of ``NOT_GIVEN``: an argument that was left out, which ``None`` is not."""
+
+    def __repr__(self) -> str:
+        return "NOT_GIVEN"
+
+
+NOT_GIVEN: Any = _NotGiven()
+
+
 def retract_activity_summary(
     state_dir: Path | str,
     *,
     sport: Any,
     date: Any = None,
-    started_at: Any = None,
+    started_at: Any = NOT_GIVEN,
     duration_minutes: Any = None,
     distance_km: Any = None,
     subjective_feel: Any = None,
@@ -2820,6 +2862,12 @@ def retract_activity_summary(
     ``candidates`` lists what it found, each with its start time and duration, and
     ``started_at`` picks one. Deleting the wrong session silently is the one outcome worth
     a second turn of conversation to avoid.
+
+    ``started_at`` has three meanings: left out (``NOT_GIVEN``) selects nothing and so
+    lists every candidate; a string selects the record stored with that start time; an
+    explicit ``None`` selects the records stored with none. A spoken summary is stored
+    with no start time by construction, so null is the only name it has once an imported
+    session of the same sport shares its day.
     """
     if (
         duration_minutes is not None
@@ -2837,11 +2885,14 @@ def retract_activity_summary(
         )
     parsed_sport = sport.strip().lower()
     day = _reported_date(date, today=athlete_today(timezone_name, now)).isoformat()
-    if started_at is not None and (not isinstance(started_at, str) or not started_at.strip()):
+    if started_at is not NOT_GIVEN and started_at is not None and (
+        not isinstance(started_at, str) or not started_at.strip()
+    ):
         raise AthleteEvidenceError("started_at must be a non-empty string or null")
     # Matched as the stored string rather than as a moment. It is the value this product
     # handed back in `candidates`, so an athlete choosing one of them is choosing a label,
     # and re-parsing it into a time would only add a way for the choice to miss.
+    filter_on_start = started_at is not NOT_GIVEN
     selected_start = started_at.strip() if isinstance(started_at, str) else None
 
     root = resolve_state_root(state_dir)
@@ -2853,17 +2904,19 @@ def retract_activity_summary(
         evidence = load_evidence(root)
         activities = evidence["reported_activities"]
         positions = _activity_positions(activities, day, parsed_sport)
-        if selected_start is not None:
+        if filter_on_start:
             positions = [
                 index
                 for index in positions
-                if str(activities[index].get("started_at") or "") == selected_start
+                if str(activities[index].get("started_at") or "") == (selected_start or "")
             ]
         if not positions:
             on_record = _names_on_record(activities, day, "sport")
             miss_note = f"no {parsed_sport} summary for {day} was found to retract"
             if selected_start is not None:
                 miss_note += f" starting {selected_start}"
+            elif filter_on_start:
+                miss_note += " without a start time"
             if on_record:
                 miss_note += f"; on record for that day: {', '.join(on_record)}"
             return {

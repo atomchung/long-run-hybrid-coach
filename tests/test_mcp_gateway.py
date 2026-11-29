@@ -1275,6 +1275,61 @@ class McpToolTests(McpTestCase):
         self.assertEqual([], stored["body_measurements"])
         self.assertEqual([], stored["reported_activities"])
 
+    def test_a_spoken_session_beside_an_imported_one_retracts_by_naming_a_null_start(self):
+        """Issue #461 over the wire: omitted, null and a string are three different asks.
+
+        A spoken summary has no start time, so once an upload holds a swim on the same
+        day the only name it has is the `null` the input schema already declares.
+        """
+        self.tool_payload(
+            self.tool_result(
+                "importAthleteHistory",
+                {
+                    "format": "records",
+                    "records": [
+                        {
+                            "date": "2026-08-11",
+                            "sport": "swimming",
+                            "duration_minutes": 40,
+                            "distance_km": 1.2,
+                            "started_at": "2026-08-11 07:00:00",
+                        }
+                    ],
+                },
+            )
+        )
+        self.tool_payload(
+            self.tool_result(
+                "recordActivitySummary",
+                {"sport": "swimming", "duration_minutes": 20, "date": "2026-08-11"},
+            )
+        )
+        key = {"kind": "activity_summary", "sport": "swimming", "date": "2026-08-11"}
+
+        omitted = self.tool_payload(self.tool_result("retractAthleteRecord", key))
+        self.assertFalse(omitted["retracted"], omitted)
+        self.assertEqual(
+            [None, "2026-08-11 07:00:00"],
+            sorted((c["started_at"] for c in omitted["candidates"]), key=lambda v: v or ""),
+        )
+        self.assertEqual(2, omitted["record_count"])
+
+        cleared = self.tool_payload(
+            self.tool_result("retractAthleteRecord", {**key, "started_at": None})
+        )
+        self.assertTrue(cleared["retracted"], cleared)
+        self.assertEqual(20, cleared["removed"]["duration_minutes"])
+        self.assertEqual(1, cleared["record_count"])
+
+        imported = self.tool_payload(
+            self.tool_result(
+                "retractAthleteRecord", {**key, "started_at": "2026-08-11 07:00:00"}
+            )
+        )
+        self.assertTrue(imported["retracted"], imported)
+        self.assertEqual(40, imported["removed"]["duration_minutes"])
+        self.assertEqual(0, imported["record_count"])
+
     def test_a_subjective_state_is_stored_and_echoed_verbatim(self):
         """Issue #188: the athlete's sentence, over the transport, unread by anything."""
         payload = self.tool_payload(
