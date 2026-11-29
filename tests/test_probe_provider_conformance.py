@@ -217,6 +217,67 @@ class ProbePayloadsBuildOffline(unittest.TestCase):
             code = probe.main(["--write", "--date", DAY])
         return code, out.getvalue(), fake
 
+    def _run_write_refusing(self, refused: dict[str, str]) -> tuple[int, str]:
+        """`--write` where the write of the named probes raises the given message."""
+        stored: dict[str, dict] = {}
+
+        class Fake:
+            def list_events(self, day):
+                return []
+
+            def bulk_upsert(self, payload):
+                message = refused.get(payload["external_id"].removeprefix(probe.PROBE_PREFIX))
+                if message is not None:
+                    raise delivery.DeliveryError(message)
+                event_id = str(len(stored) + 1)
+                stored[event_id] = dict(payload, id=event_id)
+                return [{"id": event_id}]
+
+            def get_event(self, event_id):
+                event = dict(stored[event_id])
+                event["workout_doc"] = {"description": event["description"]}
+                return event
+
+            delete_event = mock.Mock()
+
+        out = io.StringIO()
+        with mock.patch.object(probe, "resolve_credentials", return_value=object()), \
+                mock.patch.object(probe, "IntervalsTransport", return_value=Fake()), \
+                contextlib.redirect_stdout(out):
+            code = probe.main(["--write", "--date", DAY])
+        return code, out.getvalue()
+
+    def test_a_refused_parse_check_is_information_and_leaves_other_probes_alone(self) -> None:
+        refusal = "Intervals POST failed with HTTP 422"
+        code, text = self._run_write_refusing({"parse-check-yoga": refusal})
+        lines = {line.split()[0]: line for line in text.splitlines() if line.startswith("  ")}
+        self.assertEqual(code, 0)
+        self.assertIn("info", lines["parse-check-yoga"])
+        self.assertIn("provider refuses step-like prose on Yoga (HTTP 422)", lines["parse-check-yoga"])
+        self.assertNotIn("ERROR", lines["parse-check-yoga"])
+        self.assertIn("info", lines["parse-check-ride"])
+        for kind, *_ in probe.ENTRY_PROBES:
+            self.assertIn("exact", lines[kind], kind)
+
+    def test_a_refused_gate_probe_or_a_non_refusal_stays_an_error(self) -> None:
+        refusal = "Intervals POST failed with HTTP 422"
+        _, text = self._run_write_refusing({"entry-cycling-minutes": refusal})
+        lines = {line.split()[0]: line for line in text.splitlines() if line.startswith("  ")}
+        self.assertIn("ERROR", lines["entry-cycling-minutes"])
+        self.assertIn("exact", lines["entry-cycling-repeat"])
+        for message in (
+            "Intervals POST failed with HTTP 500",
+            "Intervals POST was rate-limited (HTTP 429)",
+            "Intervals POST failed with HTTP 403",
+            "connection reset",
+        ):
+            with self.subTest(message=message):
+                _, text = self._run_write_refusing({"parse-check-ride": message})
+                lines = {
+                    line.split()[0]: line for line in text.splitlines() if line.startswith("  ")
+                }
+                self.assertIn("ERROR", lines["parse-check-ride"])
+
     def test_a_provider_that_parses_prose_is_information_not_a_product_failure(self) -> None:
         _, text, _ = self._run_write({"Ride", "Swim"})
         lines = {line.split()[0]: line for line in text.splitlines() if line.startswith("  ")}

@@ -30,6 +30,12 @@ That is also why every probe below now leaves through workout text: after the de
 check, the product sends no supplied `workout_doc` at all, and a probe carrying one would
 be exercising a path production does not have.
 
+Observed live (2026-11-29)
+-------------------------
+Product-built descriptions on Ride, Swim, Hike, Rowing, Yoga, Workout and WeightTraining
+came back with no parsed steps. Step-like prose with dash lines was parsed into steps on
+Ride, Swim, Hike and Rowing and refused with HTTP 422 on Yoga, Workout and WeightTraining.
+
 Usage
 -----
     python3 scripts/probe_provider_conformance.py                 # show the probes only
@@ -49,6 +55,7 @@ import argparse
 import copy
 import datetime as dt
 import json
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -348,6 +355,20 @@ def _payloads(day: str) -> list[tuple[str, str, dict[str, Any], dict[str, Any]]]
     return built
 
 
+def _refusal_status(message: str) -> int | None:
+    """The HTTP status of a provider refusal of one write, or None for anything else.
+
+    Only a client error that says the provider rejected this payload counts. Auth (401,
+    403) and rate limiting (429) describe the environment, not the payload, and stay
+    errors.
+    """
+    match = re.search(r"HTTP (\d{3})", message)
+    if match is None:
+        return None
+    status = int(match.group(1))
+    return status if 400 <= status < 500 and status not in {401, 403, 429} else None
+
+
 def _report(rows: list[tuple[str, str, str]]) -> None:
     width = max(len(row[0]) for row in rows)
     for name, verdict, detail in rows:
@@ -445,6 +466,16 @@ def main(argv: list[str] | None = None) -> int:
             written.append(event_id)
             readback = transport.get_event(event_id)
         except DeliveryError as exc:
+            refused = _refusal_status(str(exc))
+            if probe_kind.startswith(PARSE_CHECK_PREFIX) and refused is not None:
+                # Each probe is its own request, so a refusal here touches no other
+                # probe. What the provider will not store is a fact about the provider.
+                rows.append((
+                    probe_kind,
+                    "info",
+                    f"provider refuses step-like prose on {payload['type']} (HTTP {refused})",
+                ))
+                continue
             rows.append((probe_kind, "ERROR", str(exc)))
             continue
         # The product's own verifier, against the product's own proposal: whatever it
