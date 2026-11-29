@@ -23,6 +23,7 @@ changed shape, which is the change worth stopping.
 from __future__ import annotations
 
 import copy
+import dataclasses
 import datetime as dt
 import json
 import unittest
@@ -864,6 +865,34 @@ class ContextBudgetTests(unittest.TestCase):
             "the synthetic widest row is narrower than a row the builder emitted; it is "
             "missing a key the builder can write",
         )
+
+    def test_a_walk_every_day_still_fits_its_ceiling(self):
+        """The shape the ``other_activities`` budget is set from, built rather than quoted.
+
+        The heavy fixture carries two such activities a week; the ceiling is for an
+        athlete who records a walk on every day of the review horizon, and a number in a
+        comment is not what holds it.
+        """
+        walks = [
+            {
+                "date": (AS_OF_DATE - dt.timedelta(days=offset)).isoformat(),
+                "provider_type": "Walk",
+                "name": "Walking",
+                "duration_minutes": 45,
+                "average_hr": 98.0,
+            }
+            for offset in range(41, -1, -1)
+        ]
+        domain = dataclasses.replace(_domain(), other_activities=walks)
+        report = assemble_context(_request(), _plan(), _window(), domain, **_evidence_groups())
+        self.assertEqual("passed", report["status"], report)
+        rows = report["context"]["other_activities"]
+        horizon = report["context"]["review_frame"]["detail_horizon_start"]
+        # Every day from the horizon to as_of, so the measurement is of the whole shape.
+        self.assertEqual(
+            (AS_OF_DATE - dt.date.fromisoformat(horizon)).days + 1, len(rows)
+        )
+        self.assertLessEqual(_size(rows), FIELD_BUDGETS["other_activities"])
 
     def test_a_fully_attached_cycle_still_fits_its_ceiling(self):
         """The shape the `cycle_sessions` ceiling is set from, built rather than claimed.

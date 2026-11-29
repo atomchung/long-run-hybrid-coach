@@ -1124,9 +1124,9 @@ def _build_other_activities(
     ``_build_recent_actuals`` keeps a type this product does not plan out of
     ``recent_actuals`` and names it once in ``unknowns``. That keeps a generic
     ``Workout`` from being matched to a planned session or counted as a sport's volume,
-    which stays right (PR #550 kept ``Workout`` out of the sport vocabulary for the same
-    reason). What it lost was the session itself: a type name with no date, no length and
-    no heart rate read as nothing trained, and a coach reassessing a goal said a week
+    which stays right: the record does not say which sport a generic workout was. What it
+    lost was the session itself: a type name with no date, no length and no heart rate
+    read as nothing trained, and a coach reassessing a goal said a week
     holding a 105-minute workout had no activity at all (issue #558).
 
     So each such activity is carried as five facts the record states -- the date, the
