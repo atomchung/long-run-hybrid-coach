@@ -1251,7 +1251,7 @@
       }
     },
     "cycle_session_activity": {
-      "description": "The activity attached to this session -- its whole reading, not a pointer: for a provider or ownership attachment the matching recent_actuals row is reduced to its reconciliation identity, so a measurement absent here is absent from the context. distance_km, average_pace_sec_per_km, elevation_gain_m and session_label appear by applicability -- distance, pace and elevation are not things a strength session has, and a session label is the provider's name for a strength session -- unless a value was measured anyway. activity_id appears on current- and previous-week rows only. match_confidence carries how firm the attachment is; 'probable' is a same-day, same-sport candidate, not a completion; 'athlete_confirmed' preserves an explicit athlete pairing separately from provider identity.",
+      "description": "The activity attached to this session -- its whole reading, not a pointer: for a provider or ownership attachment the matching recent_actuals row is reduced to its reconciliation identity, so a measurement absent here is absent from the context. distance_km, average_pace_sec_per_km, elevation_gain_m and session_label appear by applicability -- distance, pace and elevation are not things a strength session has, and a session label is the provider's name for a strength or mobility session -- unless a value was measured anyway. activity_id appears on current- and previous-week rows only. match_confidence carries how firm the attachment is; 'probable' is a same-day, same-sport candidate, not a completion; 'athlete_confirmed' preserves an explicit athlete pairing separately from provider identity.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -1323,7 +1323,7 @@
             "string",
             "null"
           ],
-          "description": "The athlete's own name for a strength session, straight from the provider."
+          "description": "The athlete's own name for a strength or mobility session, straight from the provider."
         },
         "recorded_indoors": {
           "description": "What the recording device said about where this run happened, carried from the activity's own row. Once the match is settled this record is the reading -- the recent_actuals row beside it is reduced to its reconciliation identity -- so this is the only place left saying whether average_pace_sec_per_km came from a treadmill's distance or from a measured one. true is indoors, false is a run the provider reported as not indoors, null is one it said nothing about, and the key is absent on a sport the flag is not read for. No correction is applied.",
