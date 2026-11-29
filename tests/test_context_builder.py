@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import dataclasses
 import datetime as dt
 import json
 import os
@@ -1024,6 +1025,61 @@ class ContextCoreAssemblyTests(unittest.TestCase):
         self.assertEqual("passed", report["status"], report)
         self.assertEqual(context_core.ATHLETE_BASELINE_UNKNOWN, report["context"]["athlete_baseline"])
         self.assertIn("athlete_baseline_unavailable", report["context"]["unknowns"])
+
+    def test_other_activities_says_none_only_for_a_source_that_looked(self):
+        # Issue #558. A source that cannot report activities of an unplanned type leaves
+        # the field out; null is reserved for "read, and there were none" (AGENTS.md 3).
+        row = {
+            "date": "2026-01-07",
+            "provider_type": "Walk",
+            "name": "Walking",
+            "duration_minutes": 24,
+            "average_hr": 90,
+        }
+        cases = (
+            (None, "absent"),
+            ([], None),
+            ([row], [row]),
+            # Before the review horizon is history, which leaves a source that looked
+            # with nothing to report rather than with nothing it could see.
+            ([dict(row, date="2025-11-01")], None),
+        )
+        for value, expected in cases:
+            with self.subTest(value=value):
+                domain = dataclasses.replace(self._empty_domain(), other_activities=value)
+                report = context_core.assemble_context(
+                    self._request(), _make_plan(), self._window(), domain
+                )
+                self.assertEqual("passed", report["status"], report)
+                if expected == "absent":
+                    self.assertNotIn("other_activities", report["context"])
+                else:
+                    self.assertEqual(expected, report["context"]["other_activities"])
+
+    def test_a_health_db_context_does_not_claim_there_were_no_other_activities(self):
+        # The local database skips a type it cannot place without a note, so it cannot
+        # say whether there were any; the field stays out rather than reading as none.
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            state_dir = tmp_path / "state"
+            init_store(state_dir, _make_plan())
+            db_path = tmp_path / "health.db"
+            _create_health_db(
+                db_path,
+                workouts=[
+                    {
+                        "id": "fx-walk-01",
+                        "start_time": "2026-01-07T08:00:00",
+                        "activity_type": "Walking",
+                        "duration_sec": 1500,
+                        "avg_speed_mps": 1.1,
+                        "ingested_at": (NOW - dt.timedelta(hours=1)).isoformat(),
+                    }
+                ],
+            )
+            report = _build(db_path=db_path, state_dir=state_dir)
+        self.assertEqual("passed", report["status"], report)
+        self.assertNotIn("other_activities", report["context"])
 
     def _request(self) -> context_core.ContextRequest:
         return context_core.ContextRequest(
