@@ -160,6 +160,7 @@ POST /mcp -> 200 access=authenticated owner=31657b3e62cdad2b tool=applyOwnerDele
 | `access=` | `authenticated` or `anonymous` — whether an owner was resolved |
 | `owner=` | which account, on an authenticated request only: the first 16 characters of the same keyed handle the athlete's own export returns as `owner_reference`. Never the owner id, the bearer, or a provider athlete id |
 | `error=` | on a 4xx or 5xx, the machine-readable code already in the response body |
+| `refused=` | on a `/mcp` `400`, which part of the JSON-RPC message the protocol layer refused: `empty_body`, `not_json`, `batch`, `not_an_object`, `jsonrpc_member`, `response_shape`, `method_member`, `params_member`, or `unclassified` when the body passes all of those. Read from the request's shape and never from its content; the protocol layer's own answer quotes the input and is not printed |
 | `tool=` | the MCP tool the call named, whenever one was named |
 | `outcome=` | how that tool call ended: its result `status` (`passed`, `partial`, `no_plan_state`), or `blocked:` and the refusal code |
 | `intervals_calls=`, `intervals_remaining=`, `intervals_limit=` | what the request spent against the shared Intervals pool, and only when it spent something |

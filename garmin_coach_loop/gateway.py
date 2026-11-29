@@ -1314,6 +1314,54 @@ def _bearer_token(raw: str | None) -> str | None:
     return token or None
 
 
+# Why `/mcp` answered `400`, named on the access line (issue #565). The protocol layer's
+# own answer quotes the offending input, so neither it nor the request body is ever
+# printed; this says which part of the JSON-RPC message was malformed, from a set this
+# module closes. A client whose every request is refused otherwise leaves a line that
+# says only `400`, and the shape it sends cannot be read back once the request is gone.
+MCP_REFUSAL_SHAPES = (
+    "empty_body",
+    "not_json",
+    "batch",
+    "not_an_object",
+    "jsonrpc_member",
+    "response_shape",
+    "method_member",
+    "params_member",
+    "unclassified",
+)
+
+
+def mcp_refusal_shape(body: bytes) -> str:
+    """Which part of a ``/mcp`` request the protocol layer refused, from a closed set.
+
+    Called only once that layer has answered ``400``. It reads the request the way a
+    single-message JSON-RPC 2.0 validator does and names the first member that fails. A
+    body that passes every check here was refused for something this function does not
+    look at -- an era's routing header, say -- and reads ``unclassified`` rather than a
+    guess. Nothing the body holds is returned, only which rule it broke.
+    """
+    if not body.strip():
+        return "empty_body"
+    try:
+        message = json.loads(body.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError, RecursionError):
+        return "not_json"
+    if isinstance(message, list):
+        return "batch"
+    if not isinstance(message, dict):
+        return "not_an_object"
+    if message.get("jsonrpc") != "2.0":
+        return "jsonrpc_member"
+    if "method" not in message:
+        return "response_shape"
+    if not isinstance(message["method"], str):
+        return "method_member"
+    if message.get("params") is not None and not isinstance(message["params"], dict):
+        return "params_member"
+    return "unclassified"
+
+
 def normalize_scope_names(raw: Any) -> tuple[str, ...]:
     """Keep only canonical OAuth scope names, never arbitrary provider response text."""
     if not isinstance(raw, str):
@@ -8125,6 +8173,7 @@ class CoachGatewayHandler(BaseHTTPRequestHandler):
         # not always this gateway's own JSON object shape.
         mcp_headers: list[tuple[str, str]] | None = None
         mcp_body: bytes | None = None
+        mcp_refusal: str | None = None
         refusal_headers: dict[str, str] = {}
         path = urllib.parse.urlsplit(self.path).path
         try:
@@ -8251,16 +8300,19 @@ class CoachGatewayHandler(BaseHTTPRequestHandler):
                 # already-authenticated caller, bound to one owner, and the raw request
                 # -- header lines rather than a folded mapping, because a routing header
                 # sent twice is a refusal the modern era owns and folding hides it.
+                mcp_request = self._read_body("application/json")
                 status, mcp_headers, mcp_body = self.server.mcp_runtime.dispatch(
                     method=method,
                     path=path,
                     headers=[(name, value) for name, value in self.headers.items()],
-                    body=self._read_body("application/json"),
+                    body=mcp_request,
                     call_tool=self._mcp_tool_call(
                         gateway, owner_id, provider_token, client_origin
                     ),
                     quota=current_provider_quota(),
                 )
+                if int(status) == HTTPStatus.BAD_REQUEST:
+                    mcp_refusal = mcp_refusal_shape(mcp_request)
             else:
                 # `ROUTES` and this chain are one table written in two halves, and
                 # nothing outside this module writes either. A kind with no branch is
@@ -8372,7 +8424,7 @@ class CoachGatewayHandler(BaseHTTPRequestHandler):
         # and a counter was dropped because it *wrote* -- this line does not). A keyed
         # handle, never the owner id: see `owner_log_handle`.
         LOGGER.info(
-            "%s %s -> %s access=%s%s%s%s%s",
+            "%s %s -> %s access=%s%s%s%s%s%s",
             method,
             path,
             int(status),
@@ -8383,6 +8435,7 @@ class CoachGatewayHandler(BaseHTTPRequestHandler):
             f" owner={owner_handle}" if owner_handle else "",
             protocol,
             f" error={error_code}" if error_code else "",
+            f" refused={mcp_refusal}" if mcp_refusal else "",
             request_spend,
         )
 
