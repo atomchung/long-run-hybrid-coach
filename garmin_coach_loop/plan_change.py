@@ -716,8 +716,8 @@ def _label(op: dict[str, Any], sport: str, field: str) -> str | None:
     """The label a request sends, checked against the session's sport; None when absent.
 
     Optional: a session without one is titled with its sport's own word. A sent one has to
-    be a key of that sport, and a sport that delivers nothing carries none. Null is the
-    same as leaving it out.
+    be a key of that sport, and a sport with no labels carries none. Null is the same as
+    leaving it out.
     """
     labels = SESSION_LABELS.get(sport)
     value = op.get("label")
@@ -1097,35 +1097,40 @@ def _apply_sessions(
             _bookkeeping(
                 session,
                 before_by_id.get(session_id),
-                # Every operation that can hand a session new executable content has to
-                # re-derive whether it publishes -- including reduce, which the check
-                # above requires to bring a matching plan. Only move is exempt: a
-                # different day executes the same thing. A keep that reworded purpose
-                # needs no recompute either: purpose decides nothing about whether a
-                # session publishes.
-                recompute_publish=operation in {"add", "replace", "reduce"},
+                # The flag is derived from the session, so every operation that hands a
+                # session new content re-derives it -- including reduce, which the check
+                # above requires to bring a matching plan, and move, which executes the
+                # same thing on another day but is also how a plan stored under an older
+                # rule has its flag brought back in line with the session. A keep that
+                # reworded purpose needs no recompute: purpose decides nothing about
+                # whether a session publishes.
+                recompute_publish=operation in {"add", "replace", "reduce", "move"},
                 language=language,
             )
         records.append({"operation": operation, "session_id": session_id})
     return records
 
 
-def _publish_supported(session: dict[str, Any]) -> bool:
+def publish_supported(session: dict[str, Any]) -> bool:
     """Whether delivery has something it could actually send for this session.
 
     Sport decides *how* a session is delivered, and both ways are implemented: a running
-    session is written as the workout its time_axis plan describes, and a strength session
+    session is written as the workout its time_axis plan describes, and every other sport
     as a calendar entry whose title is composed from its label or its sport, so every one
-    has something to send. Reading this flag as "a run along a time axis" described only
-    the first way, so every strength session a writer touched came out unpublishable and
-    the delivery boundary then refused a sport the product had already been putting on
-    the athlete's calendar.
+    has something to send. Rest is the exception, and the reason is the same rule: it has
+    no title (``session_title``), because an empty day is the rest day. Reading this flag
+    as "a run along a time axis" described only the first way, so every strength session a
+    writer touched came out unpublishable and the delivery boundary then refused a sport
+    the product had already been putting on the athlete's calendar.
     """
-    sport = session.get("sport")
-    if sport == "running":
+    if session.get("sport") == "running":
         plan = session.get("plan")
         return isinstance(plan, dict) and plan.get("kind") == "time_axis"
-    return sport == "strength"
+    return session_title(session) is not None
+
+
+# plan_init imports the underscored name.
+_publish_supported = publish_supported
 
 
 def _bookkeeping(
@@ -1144,7 +1149,7 @@ def _bookkeeping(
     if recompute_publish:
         # Whether the product can publish a session is a fact about what delivery could
         # send for it, not a flag anybody gets to assert.
-        session["execution"]["publish_supported"] = _publish_supported(session)
+        session["execution"]["publish_supported"] = publish_supported(session)
     _reset_stale_delivery(before, session)
 
 
@@ -1298,7 +1303,7 @@ def _session_view(session: dict[str, Any] | None) -> dict[str, Any] | None:
         **{field: session.get(field) for field in _PREVIEW_SESSION_FIELDS},
         "plan_kind": plan.get("kind"),
         # The title the calendar entry would carry, composed the way delivery composes
-        # it and in the language of the prescription beside it; null for a sport that
+        # it and in the language of the prescription beside it; null for rest, which
         # does not deliver.
         "workout_name": session_title(
             session, language_of(session.get("plan"), session.get("prescription"))

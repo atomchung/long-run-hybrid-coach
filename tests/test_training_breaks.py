@@ -233,6 +233,68 @@ class TrainingBreakTests(unittest.TestCase):
         )
         self.assertIsNone(_build_training_breaks(rows, None)[0])
 
+    def _aged_out_rows(self):
+        """An imported run, then provider runs every second day from the window's first
+        day: the provider's rows for the span between have aged out of the read."""
+        provider = [
+            _actual((dt.date(2026, 9, 26) + dt.timedelta(days=offset)).isoformat())
+            for offset in range(0, 42, 2)
+        ]
+        return _activity_observations(
+            provider, [_reported("2026-08-11", source="athlete_imported")], None
+        )
+
+    def test_a_blank_that_reaches_the_read_windows_start_is_not_a_break(self):
+        """Issue #532. The provider's rows for the weeks after the import aged out of
+        the 42-day read, so the span up to the window's first row is unknown, not a
+        stop the athlete took."""
+        rows = self._aged_out_rows()
+        # Unfixed behaviour, still reachable without the window: one 45-day break.
+        unbounded, _ = _build_training_breaks(rows, None)
+        self.assertEqual(
+            [("2026-08-12", "2026-09-25", 45)],
+            [(row["start"], row["end"], row["days"]) for row in unbounded],
+        )
+        self.assertEqual(
+            (None, False),
+            _build_training_breaks(rows, None, read_window_start=dt.date(2026, 9, 26)),
+        )
+
+    def test_a_real_gap_inside_the_read_window_is_still_reported(self):
+        """The false-positive control: inside the window an absent provider row is a
+        day the provider was asked about, so a long blank there is a stop."""
+        rows = _activity_observations(
+            [_actual("2026-09-26"), _actual("2026-09-28"), _actual("2026-11-06")],
+            [_reported("2026-08-11")],
+            None,
+        )
+        breaks, _ = _build_training_breaks(
+            rows, None, read_window_start=dt.date(2026, 9, 26)
+        )
+        self.assertEqual(
+            [("2026-09-29", "2026-11-05", 38)],
+            [(row["start"], row["end"], row["days"]) for row in breaks],
+        )
+
+    def test_a_blank_wholly_before_the_read_window_is_still_reported(self):
+        """Stored rows on both sides of a blank, both before the window: the store is
+        unwindowed, so it did observe that span."""
+        rows = self._rows("2026-03-08", "2026-04-27", "2026-10-01")
+        breaks, _ = _build_training_breaks(
+            rows, None, read_window_start=dt.date(2026, 9, 26)
+        )
+        self.assertEqual(
+            [("2026-03-09", "2026-04-26", 49)],
+            [(row["start"], row["end"], row["days"]) for row in breaks],
+        )
+
+    def test_without_a_read_window_behaviour_is_unchanged(self):
+        rows = self._aged_out_rows()
+        self.assertEqual(
+            _build_training_breaks(rows, None),
+            _build_training_breaks(rows, None, read_window_start=None),
+        )
+
     def test_nothing_long_enough_produces_no_group_at_all(self):
         self.assertEqual(
             (None, False), _build_training_breaks(self._rows("2026-03-08"), None)

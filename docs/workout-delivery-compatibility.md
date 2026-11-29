@@ -114,7 +114,7 @@ The existing delivery boundary derives an Intervals event roughly as:
 }
 ```
 
-Running open/pace workouts use the documented workout-text route. Strength currently publishes as a titled `WeightTraining` calendar entry rather than inventing structured strength execution the product cannot verify.
+Running open/pace workouts use the documented workout-text route. Every other sport except rest publishes as a titled calendar entry whose description is the prescription, rather than inventing structured execution the product cannot verify; strength is one of them, as `WeightTraining`. `delivery._PROVIDER_TYPES` owns which sports deliver and the Intervals event type each is written as, so this document does not restate that table. Rest is never sent, because an empty day is the rest day.
 
 A heart-rate ceiling ships through the same workout-text route, rendered as `{low}-{high}% LTHR`. The plan owns the ceiling in bpm; the percentage is the Intervals rendering of it, resolved against the account's Run `lthr`. There is no longer any second outbound representation -- see the 2026-08-14 device finding and the 2026-08-16 replacement below.
 

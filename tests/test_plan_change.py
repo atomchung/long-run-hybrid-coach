@@ -262,7 +262,64 @@ class DerivedMaterialTests(PlanChangeTestCase):
         )
         self.assertEqual("passed", report["status"], report["errors"])
 
-        # A move executes the same content on another day, so it settles nothing anew.
+    def test_a_move_re_derives_the_flag_a_plan_stored_under_an_older_rule_left_false(self):
+        """The flag is derived from the session, so a move brings a stale one back in line.
+
+        A plan stored before a sport could be delivered records that sport's sessions as
+        unsupported. A move is how such a session passes through a confirmed change, and it
+        must not carry the stale value forward as if it were a decision.
+        """
+        before = copy.deepcopy(self.before)
+        ride = self.sessions(before)["strength-upper-01"]
+        ride["sport"] = "cycling"
+        ride.pop("label", None)
+        ride["plan"] = {"kind": "unstructured"}
+        ride["prescription"] = render_prescription(ride["plan"], "zh-TW")
+        ride["execution"]["publish_supported"] = False
+        self.assertEqual("passed", validate_plan_state(before)["status"])
+
+        projection = self.project(
+            coaching_request(
+                sessions=[
+                    {
+                        "operation": "move",
+                        "session_id": "strength-upper-01",
+                        "scheduled_date": "2026-08-16",
+                    }
+                ]
+            ),
+            before=before,
+        )
+
+        moved = self.sessions(projection["after_plan"])["strength-upper-01"]
+        self.assertEqual("2026-08-16", moved["scheduled_date"])
+        self.assertTrue(moved["execution"]["publish_supported"])
+        self.assertEqual("passed", validate_plan_state(projection["after_plan"])["status"])
+
+    def test_a_move_still_leaves_rest_unpublishable_and_a_run_that_cannot_build_a_workout(self):
+        """False-positive control: re-deriving on a move never makes anything deliverable
+        that the rule does not."""
+        before = copy.deepcopy(self.before)
+        unstructured_run = self.sessions(before)["run-long-01"]
+        unstructured_run["plan"] = {"kind": "unstructured"}
+        unstructured_run["prescription"] = render_prescription(unstructured_run["plan"], "zh-TW")
+        self.assertEqual("passed", validate_plan_state(before)["status"])
+
+        after = self.project(
+            coaching_request(
+                sessions=[
+                    {"operation": "move", "session_id": "rest-01", "scheduled_date": "2026-08-14"},
+                    {"operation": "move", "session_id": "run-long-01", "scheduled_date": "2026-08-15"},
+                ]
+            ),
+            before=before,
+        )["after_plan"]
+
+        sessions = self.sessions(after)
+        self.assertFalse(sessions["rest-01"]["execution"]["publish_supported"])
+        self.assertFalse(sessions["run-long-01"]["execution"]["publish_supported"])
+
+    def test_a_move_of_a_run_along_a_time_axis_re_derives_it_as_publishable(self):
         moved = self.sessions(
             self.project(
                 coaching_request(
@@ -276,7 +333,7 @@ class DerivedMaterialTests(PlanChangeTestCase):
                 )
             )["after_plan"]
         )["run-long-01"]
-        self.assertFalse(moved["execution"]["publish_supported"])
+        self.assertTrue(moved["execution"]["publish_supported"])
 
     def test_a_version_is_spent_only_when_the_plan_actually_moved(self):
         frozen = self.project(
@@ -1269,15 +1326,15 @@ class MovementRecordThroughAChangeTests(PlanChangeTestCase):
         self.assertEqual("引體向上 3x8 輔助15公斤", added["prescription"])
         self.assertEqual([], self.blocking_errors(projection))
 
-    def test_a_cross_training_session_plans_with_structure_and_does_not_publish(self):
+    def test_a_cross_training_session_plans_with_structure_and_publishes_as_an_entry(self):
         """A cycling session is a plannable answer, not a lie the schema forces.
 
         The coach substituting a ride for a run used to have two dishonest encodings:
         call it recovery (losing the quantified target) or call it running (polluting
         reconciliation and delivery). With the sport in the vocabulary it adopts under
         its own name, carries the same time-axis structure a run would, renders through
-        the same kind-based renderer -- and stays undeliverable, because no delivery
-        representation for it has been verified yet.
+        the same kind-based renderer -- and publishes the way strength does, as a titled
+        calendar entry (issue #541), so the ride is on the athlete's calendar that day.
         """
         ride = {
             "kind": "time_axis",
@@ -1311,7 +1368,7 @@ class MovementRecordThroughAChangeTests(PlanChangeTestCase):
 
         added = self.sessions(projection["after_plan"])["cycling-2026-08-15"]
         self.assertEqual(ride, added["plan"])
-        self.assertFalse(added["execution"]["publish_supported"])
+        self.assertTrue(added["execution"]["publish_supported"])
         self.assertTrue(added["prescription"].strip())
         self.assertEqual([], self.blocking_errors(projection))
 

@@ -72,6 +72,7 @@ from . import (
     product_identity,
     product_profiles,
     product_scope,
+    request_events,
     security_log,
     token_envelope,
 )
@@ -168,11 +169,13 @@ from .source_intervals import (
     ProviderBudgetExhaustedError,
     ProviderPermissionError,
     authorization_header,
+    classify_provider_http_error,
     count_provider_call,
     current_provider_quota,
     note_provider_quota,
     note_provider_quota_values,
     note_tool_outcome,
+    note_tool_refusal_field,
     provider_quota_scope,
 )
 from .store import (
@@ -533,6 +536,15 @@ class GatewayConfig:
     def watch_pairing(self) -> bool:
         """Whether watches pair here: the full product with health data on, nothing else."""
         return product_scope.watch_pairing(self.product, bool(self.health_data))
+
+    @property
+    def request_event_days(self) -> int:
+        """Days of tool-call records kept here (issue #556): 90 on the full product, else 0."""
+        return request_events.retention_days(self.product)
+
+    @property
+    def request_events_path(self) -> Path:
+        return self.product_state_root / request_events.FILE_NAME
 
     @property
     def identity_db_path(self) -> Path:
@@ -979,9 +991,11 @@ def _unreadable_availability_warnings(request: Any) -> list[str]:
     conversation opened by asking again. Issue #28 exists to stop exactly that.
 
     So the same parse runs here, where the answer costs nothing: the model re-sends the
-    request with `["mon","wed","sat"]` and keeps the athlete's own words in
-    ``availability.note``. It stays a warning rather than a refusal -- a first plan is
-    still a correct plan without its availability note, and blocking one over a
+    request with `["mon","wed","sat"]` and puts a time of day in the session's
+    ``time_window``. The warning names only fields a first plan accepts
+    (``plan_init._AVAILABILITY_FIELDS`` is ``days`` and ``equipment``): a model that does
+    what it says must not be refused for it. It stays a warning rather than a refusal --
+    a first plan is still a correct plan without readable days, and blocking one over a
     transcription would be the shadow coach AGENTS.md 5 forbids. Nothing is guessed at:
     an unrecognised day is named back, never mapped.
     """
@@ -1001,7 +1015,8 @@ def _unreadable_availability_warnings(request: Any) -> list[str]:
         f"availability.days will not be stored: {named} "
         + ("is not a weekday" if len(unreadable) == 1 else "are not weekdays")
         + " this reads. Send mon, tue, wed, thu, fri, sat, sun (or the full English "
-        "names) and put what the athlete actually said in availability.note."
+        "names) in availability.days, and put a time of day such as evening in the "
+        "session's time_window."
     ]
 
 
@@ -1302,6 +1317,54 @@ def _bearer_token(raw: str | None) -> str | None:
         return None
     token = value.strip()
     return token or None
+
+
+# Why `/mcp` answered `400`, named on the access line (issue #565). The protocol layer's
+# own answer quotes the offending input, so neither it nor the request body is ever
+# printed; this says which part of the JSON-RPC message was malformed, from a set this
+# module closes. A client whose every request is refused otherwise leaves a line that
+# says only `400`, and the shape it sends cannot be read back once the request is gone.
+MCP_REFUSAL_SHAPES = (
+    "empty_body",
+    "not_json",
+    "batch",
+    "not_an_object",
+    "jsonrpc_member",
+    "response_shape",
+    "method_member",
+    "params_member",
+    "unclassified",
+)
+
+
+def mcp_refusal_shape(body: bytes) -> str:
+    """Which part of a ``/mcp`` request the protocol layer refused, from a closed set.
+
+    Called only once that layer has answered ``400``. It reads the request the way a
+    single-message JSON-RPC 2.0 validator does and names the first member that fails. A
+    body that passes every check here was refused for something this function does not
+    look at -- an era's routing header, say -- and reads ``unclassified`` rather than a
+    guess. Nothing the body holds is returned, only which rule it broke.
+    """
+    if not body.strip():
+        return "empty_body"
+    try:
+        message = json.loads(body.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError, RecursionError):
+        return "not_json"
+    if isinstance(message, list):
+        return "batch"
+    if not isinstance(message, dict):
+        return "not_an_object"
+    if message.get("jsonrpc") != "2.0":
+        return "jsonrpc_member"
+    if "method" not in message:
+        return "response_shape"
+    if not isinstance(message["method"], str):
+        return "method_member"
+    if message.get("params") is not None and not isinstance(message["params"], dict):
+        return "params_member"
+    return "unclassified"
 
 
 def normalize_scope_names(raw: Any) -> tuple[str, ...]:
@@ -1985,6 +2048,19 @@ STATE_READ_UNKNOWNS: tuple[str, ...] = (
     "startCoachSession to report it",
 )
 
+# The same read on an account with no plan. There is no stored evidence whose freshness
+# could be in doubt, so the first entry above says nothing; what this read does not hold
+# is the training Intervals already has, which is what a first plan is built from. Without
+# saying so, a status check on a new account answered "no plan" and the coach went on to
+# ask the athlete how far they run each week -- a figure their watch had already sent
+# (issue #553).
+NO_PLAN_STATE_READ_UNKNOWNS: tuple[str, ...] = (
+    "the athlete's training history -- this call made no Intervals request, so it holds "
+    "none of what their device has already recorded there; startCoachSession reads it, "
+    "and a first plan starts from that read",
+    STATE_READ_UNKNOWNS[1],
+)
+
 
 # The two confirmations whose proposal is refused outright when the build moves under
 # it. Both write something no later call can undo -- an erasure, and the first plan of an
@@ -2410,6 +2486,15 @@ class CoachGateway:
         self._transport_factory = workout_transport_factory
         self._now = now or (lambda: dt.datetime.now(dt.timezone.utc))
         self.live_runs = LiveRunStore()
+        # The operator's tool-call record (issue #556): opened only by a product that
+        # keeps one, and written only by the transport after a response has gone out.
+        self.request_events = (
+            request_events.RequestEvents(
+                config.request_events_path, retention_days=config.request_event_days
+            )
+            if config.request_event_days > 0
+            else None
+        )
         self._watch_address_limits = {
             kind: RateLimiter(limit, window) for kind, (limit, window) in _WATCH_ADDRESS_LIMITS.items()
         }
@@ -4653,11 +4738,13 @@ class CoachGateway:
 
     @staticmethod
     def _probe_classification(exc: urllib.error.HTTPError) -> str:
+        """401 and 403 are the answers this diagnostic exists to give; anything else is
+        the shared provider taxonomy, so a 429 keeps its Retry-After and its detail."""
         if exc.code == HTTPStatus.UNAUTHORIZED:
             return "invalid_or_expired"
         if exc.code == HTTPStatus.FORBIDDEN:
             return "denied"
-        raise GatewayError(HTTPStatus.BAD_GATEWAY, "provider_error") from exc
+        raise classify_provider_http_error(exc, action="Intervals GET") from exc
 
     def _post_form(self, url: str, form: dict[str, str]) -> dict[str, Any]:
         data = urllib.parse.urlencode(form).encode("utf-8")
@@ -5457,7 +5544,9 @@ class CoachGateway:
                 "pending_delivery_attempt_id": None,
                 "unknowns": [
                     "no PlanState exists for this account",
-                    *product_scope.state_read_unknowns(self.config.health_data, STATE_READ_UNKNOWNS),
+                    *product_scope.state_read_unknowns(
+                        self.config.health_data, NO_PLAN_STATE_READ_UNKNOWNS
+                    ),
                 ],
             }
         current = read_current_plan(state_dir)
@@ -6037,7 +6126,9 @@ class CoachGateway:
                 state_dir,
                 sport=body.get("sport"),
                 date=body.get("date"),
-                started_at=body.get("started_at"),
+                # Absent and null are different statements: absent selects nothing and
+                # lists the candidates, null names the session that has no start time.
+                started_at=body.get("started_at", athlete_evidence.NOT_GIVEN),
                 timezone_name=timezone_name,
                 now=now,
             )
@@ -8106,8 +8197,10 @@ class CoachGatewayHandler(BaseHTTPRequestHandler):
             self._serve(method)
 
     def _serve(self, method: str) -> None:
+        started = time.monotonic()
         owner_id: str | None = None
         owner_handle: str | None = None
+        client_origin: str | None = None
         browser: BrowserResponse | None = None
         text_body: str | None = None
         payload: dict[str, Any] | None = None
@@ -8116,6 +8209,7 @@ class CoachGatewayHandler(BaseHTTPRequestHandler):
         # not always this gateway's own JSON object shape.
         mcp_headers: list[tuple[str, str]] | None = None
         mcp_body: bytes | None = None
+        mcp_refusal: str | None = None
         refusal_headers: dict[str, str] = {}
         path = urllib.parse.urlsplit(self.path).path
         try:
@@ -8242,16 +8336,19 @@ class CoachGatewayHandler(BaseHTTPRequestHandler):
                 # already-authenticated caller, bound to one owner, and the raw request
                 # -- header lines rather than a folded mapping, because a routing header
                 # sent twice is a refusal the modern era owns and folding hides it.
+                mcp_request = self._read_body("application/json")
                 status, mcp_headers, mcp_body = self.server.mcp_runtime.dispatch(
                     method=method,
                     path=path,
                     headers=[(name, value) for name, value in self.headers.items()],
-                    body=self._read_body("application/json"),
+                    body=mcp_request,
                     call_tool=self._mcp_tool_call(
                         gateway, owner_id, provider_token, client_origin
                     ),
                     quota=current_provider_quota(),
                 )
+                if int(status) == HTTPStatus.BAD_REQUEST:
+                    mcp_refusal = mcp_refusal_shape(mcp_request)
             else:
                 # `ROUTES` and this chain are one table written in two halves, and
                 # nothing outside this module writes either. A kind with no branch is
@@ -8340,12 +8437,30 @@ class CoachGatewayHandler(BaseHTTPRequestHandler):
                     request_spend += f" intervals_remaining={quota.rate_remaining}"
                 if quota.rate_limit is not None:
                     request_spend += f" intervals_limit={quota.rate_limit}"
+        # The same facts, kept past the platform's log retention on a product that keeps
+        # them (issue #556). After the response and before the access line, so a reader
+        # that has seen the line can rely on the row; a failed write is logged and the
+        # request is unaffected. Issue #408's boundary holds: no tool writes this, the
+        # registry and the owner store are untouched, and the Plugin product keeps none.
+        events = getattr(getattr(self.server, "gateway", None), "request_events", None)
+        if events is not None and owner_handle and quota is not None and quota.tool:
+            events.record(
+                at=dt.datetime.now(dt.timezone.utc),
+                account=owner_handle,
+                tool=quota.tool,
+                outcome=quota.outcome,
+                field=quota.field,
+                client=request_events.client_class(client_origin),
+                protocol=protocol.strip().removeprefix("protocol=") or None,
+                intervals_calls=quota.calls or None,
+                duration_ms=int((time.monotonic() - started) * 1000),
+            )
         # Which account, so a refusal can be read as one athlete's run of them rather
         # than a daily total (issue #408 removed the counters that used to answer this,
         # and a counter was dropped because it *wrote* -- this line does not). A keyed
         # handle, never the owner id: see `owner_log_handle`.
         LOGGER.info(
-            "%s %s -> %s access=%s%s%s%s%s",
+            "%s %s -> %s access=%s%s%s%s%s%s",
             method,
             path,
             int(status),
@@ -8356,6 +8471,7 @@ class CoachGatewayHandler(BaseHTTPRequestHandler):
             f" owner={owner_handle}" if owner_handle else "",
             protocol,
             f" error={error_code}" if error_code else "",
+            f" refused={mcp_refusal}" if mcp_refusal else "",
             request_spend,
         )
 
@@ -8531,6 +8647,17 @@ class CoachGatewayHandler(BaseHTTPRequestHandler):
                 # refused tool call is an HTTP 200 carrying `isError`, so without this
                 # the line for a refusal and the line for a success are the same line.
                 note_tool_outcome(f"blocked:{exc.code}")
+                # Which field, for the operator's 90-day record only (issue #556): a path
+                # of identifiers and indices lifted out of a request or plan validation
+                # refusal, never its sentence, and nothing for any other code.
+                validation = exc.extra.get("validation")
+                note_tool_refusal_field(
+                    request_events.refused_field(
+                        exc.code,
+                        exc.detail,
+                        validation.get("errors") if isinstance(validation, dict) else None,
+                    )
+                )
                 if exc.upstream_unauthorized:
                     # The provider refused this athlete's credential, so there is nothing
                     # the model can do with a tool result: the client has to authorize
