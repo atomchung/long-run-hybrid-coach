@@ -1743,6 +1743,54 @@ class GatewayPermissionDiagnosticTests(GatewayTestCase):
         self.assertEqual("invalid_or_expired", payload["calendar_read"])
         self._assert_redacted_diagnostic_log()
 
+    def test_a_429_on_either_probe_keeps_retry_after_and_says_why(self):
+        """The same provider failure answers the same way through every route.
+
+        The session route turns a 429 into `provider_error` with the provider's
+        `Retry-After` and a sentence saying the shared budget is dry; the probes used to
+        raise a bare `provider_error`, so the model could not tell the athlete to wait.
+        """
+        self._exchange_connected_token()
+        original = self.fake
+        for label, marker in (
+            ("settings probe", "/sport-settings"),
+            ("calendar probe", "/events"),
+        ):
+            with self.subTest(label):
+
+                def fetch(request: urllib.request.Request, marker=marker) -> ProviderResponse:
+                    if marker in request.full_url:
+                        raise urllib.error.HTTPError(
+                            request.full_url, 429, "too many", {"Retry-After": "9"}, None
+                        )
+                    return FakeIntervals.__call__(original, request)
+
+                self.gateway.fetch = fetch
+                status, payload = self.route("permissions", token=TOKEN_A)
+
+                self.assertEqual(502, status, payload)
+                self.assertEqual("provider_error", payload["error"])
+                self.assertEqual("9", payload.get("retry_after"))
+                self.assertIn("429", payload.get("detail", ""))
+        self.gateway.fetch = original
+
+    def test_a_401_on_the_probes_is_still_invalid_or_expired_beside_a_429_fix(self):
+        """Control for the 429 repair: 401 and 403 keep their own classification."""
+        self._exchange_connected_token()
+        original = self.fake
+
+        def fetch(request: urllib.request.Request) -> ProviderResponse:
+            raise urllib.error.HTTPError(request.full_url, 401, "no", {"Retry-After": "9"}, None)
+
+        self.gateway.fetch = fetch
+        status, payload = self.route("permissions", token=TOKEN_A)
+        self.gateway.fetch = original
+
+        self.assertEqual(200, status, payload)
+        self.assertEqual("invalid_or_expired", payload["settings_read"])
+        self.assertEqual("invalid_or_expired", payload["calendar_read"])
+        self.assertNotIn("retry_after", payload)
+
     def test_a_calendar_denied_to_a_token_recorded_with_calendar_write_is_reported(self):
         """The 2026-08-18 connection, which this diagnostic called healthy (issue #162).
 

@@ -168,6 +168,7 @@ from .source_intervals import (
     ProviderBudgetExhaustedError,
     ProviderPermissionError,
     authorization_header,
+    classify_provider_http_error,
     count_provider_call,
     current_provider_quota,
     note_provider_quota,
@@ -4653,11 +4654,13 @@ class CoachGateway:
 
     @staticmethod
     def _probe_classification(exc: urllib.error.HTTPError) -> str:
+        """401 and 403 are the answers this diagnostic exists to give; anything else is
+        the shared provider taxonomy, so a 429 keeps its Retry-After and its detail."""
         if exc.code == HTTPStatus.UNAUTHORIZED:
             return "invalid_or_expired"
         if exc.code == HTTPStatus.FORBIDDEN:
             return "denied"
-        raise GatewayError(HTTPStatus.BAD_GATEWAY, "provider_error") from exc
+        raise classify_provider_http_error(exc, action="Intervals GET") from exc
 
     def _post_form(self, url: str, form: dict[str, str]) -> dict[str, Any]:
         data = urllib.parse.urlencode(form).encode("utf-8")
