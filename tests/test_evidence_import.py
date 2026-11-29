@@ -1088,6 +1088,60 @@ class SpokenAndImportedTests(unittest.TestCase):
             "the upload's own session must survive a different session being reported",
         )
 
+    def test_a_spoken_session_kept_beside_an_imported_one_says_so(self):
+        """Issue #466: the day reads as two sessions, and the response now says why.
+
+        Nothing is overwritten, which is right; what was missing was any sign that the
+        second row joined an uploaded one it disagreed with.
+        """
+        result = record_activity_summary(
+            self.state_dir, sport="swimming", duration_minutes=20, date="2026-08-11",
+            now=NOW,
+        )
+
+        self.assertIsNone(result["replaced"])
+        self.assertIsInstance(result["replaced_note"], str)
+        self.assertIn("swimming", result["replaced_note"])
+        self.assertIn("2026-08-11", result["replaced_note"])
+        self.assertIn("uploaded", result["replaced_note"])
+        self.assertIn("separate session", result["replaced_note"])
+
+    def test_a_spoken_session_beside_two_agreeing_uploads_does_not_claim_disagreement(self):
+        """Two uploaded runs a spoken one agrees with leave the match ambiguous: kept apart, but not for disagreeing."""
+        reading = read_payload(
+            format_name="csv",
+            content=(
+                "Activity ID,Activity Date,Activity Name,Activity Type,Elapsed Time,Distance\n"
+                "9101,2026-08-12 06:00:00,A,Run,2400,8.0\n"
+                "9102,2026-08-12 18:00:00,B,Run,2760,8.1\n"
+            ),
+        )
+        import_reported_evidence(
+            self.state_dir, activities=reading["activities"], measurements=[],
+            unreadable=[], format_name="csv", recognised_as="strava",
+            digest=reading["digest"], source_name="Strava export", now=NOW,
+        )
+
+        result = record_activity_summary(
+            self.state_dir, sport="running", duration_minutes=43, date="2026-08-12",
+            now=NOW,
+        )
+
+        self.assertIsNone(result["replaced"])
+        self.assertIsInstance(result["replaced_note"], str)
+        self.assertNotIn("does not agree", result["replaced_note"])
+
+    def test_a_spoken_session_on_a_day_with_no_upload_of_that_sport_has_no_note(self):
+        """Control: the note is only for a spoken row that joined an uploaded one."""
+        for sport, day in (("running", "2026-08-12"), ("mobility", "2026-08-10")):
+            with self.subTest(sport=sport, day=day):
+                result = record_activity_summary(
+                    self.state_dir, sport=sport, duration_minutes=20, date=day, now=NOW
+                )
+
+                self.assertIsNone(result["replaced"])
+                self.assertIsNone(result["replaced_note"])
+
     def test_a_session_the_upload_does_not_hold_is_a_new_record(self):
         result = record_activity_summary(
             self.state_dir, sport="mobility", duration_minutes=20, date="2026-08-10", now=NOW
@@ -1126,6 +1180,70 @@ class SpokenAndImportedTests(unittest.TestCase):
 
         self.assertTrue(result["retracted"])
         self.assertEqual(40, result["removed"]["duration_minutes"])
+
+    def _a_spoken_swim_beside_the_imported_one(self):
+        record_activity_summary(
+            self.state_dir, sport="swimming", duration_minutes=20, date="2026-08-11",
+            now=NOW,
+        )
+
+    def test_an_omitted_start_time_still_lists_both_swims_and_removes_neither(self):
+        self._a_spoken_swim_beside_the_imported_one()
+
+        result = retract_activity_summary(
+            self.state_dir, sport="swimming", date="2026-08-11", now=NOW
+        )
+
+        self.assertFalse(result["retracted"])
+        self.assertIsNone(result["removed"])
+        self.assertEqual(
+            [None, "2026-08-11 07:00:00"],
+            sorted((row["started_at"] for row in result["candidates"]), key=lambda v: v or ""),
+        )
+        self.assertEqual(4, len(load_evidence(self.state_dir)["reported_activities"]))
+
+    def test_an_explicit_null_start_time_removes_only_the_spoken_swim(self):
+        """A spoken session is stored with no start time, so null is the only way to name it."""
+        self._a_spoken_swim_beside_the_imported_one()
+
+        result = retract_activity_summary(
+            self.state_dir, sport="swimming", date="2026-08-11", started_at=None, now=NOW
+        )
+
+        self.assertTrue(result["retracted"])
+        self.assertEqual(20, result["removed"]["duration_minutes"])
+        self.assertIsNone(result["removed"]["started_at"])
+        stored = [
+            row for row in load_evidence(self.state_dir)["reported_activities"]
+            if row["date"] == "2026-08-11" and row["sport"] == "swimming"
+        ]
+        self.assertEqual([40], [row["duration_minutes"] for row in stored])
+
+    def test_an_explicit_null_start_time_finding_no_spoken_session_removes_nothing(self):
+        """Control: null selects records with no start time, never the imported one."""
+        result = retract_activity_summary(
+            self.state_dir, sport="swimming", date="2026-08-11", started_at=None, now=NOW
+        )
+
+        self.assertTrue(result["retracted"])
+        self.assertIsNone(result["removed"])
+        self.assertEqual(3, len(load_evidence(self.state_dir)["reported_activities"]))
+
+    def test_a_string_start_time_still_selects_the_imported_swim_beside_a_spoken_one(self):
+        self._a_spoken_swim_beside_the_imported_one()
+
+        result = retract_activity_summary(
+            self.state_dir, sport="swimming", date="2026-08-11",
+            started_at="2026-08-11 07:00:00", now=NOW,
+        )
+
+        self.assertTrue(result["retracted"])
+        self.assertEqual(40, result["removed"]["duration_minutes"])
+        stored = [
+            row for row in load_evidence(self.state_dir)["reported_activities"]
+            if row["date"] == "2026-08-11" and row["sport"] == "swimming"
+        ]
+        self.assertEqual([20], [row["duration_minutes"] for row in stored])
 
     def test_imported_sessions_reach_the_coach_labelled_and_beside_nothing_else(self):
         summaries = reported_activity_summaries(load_evidence(self.state_dir), _window())

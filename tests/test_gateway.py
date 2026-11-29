@@ -11,6 +11,7 @@ import http.client
 import importlib.metadata
 import json
 import logging
+import re
 import os
 import signal
 import socket
@@ -63,7 +64,7 @@ from garmin_coach_loop.gateway import (
     run_gateway,
     run_preflight,
 )
-from garmin_coach_loop import athlete_evidence, context_core, context_view, orchestration, owner_data, security_log, token_envelope
+from garmin_coach_loop import athlete_evidence, context_core, context_view, orchestration, owner_data, plan_init, security_log, token_envelope
 from garmin_coach_loop import delivery as delivery_module
 from garmin_coach_loop import proposals
 from garmin_coach_loop import gateway as gateway_module
@@ -1743,6 +1744,54 @@ class GatewayPermissionDiagnosticTests(GatewayTestCase):
         self.assertEqual("invalid_or_expired", payload["calendar_read"])
         self._assert_redacted_diagnostic_log()
 
+    def test_a_429_on_either_probe_keeps_retry_after_and_says_why(self):
+        """The same provider failure answers the same way through every route.
+
+        The session route turns a 429 into `provider_error` with the provider's
+        `Retry-After` and a sentence saying the shared budget is dry; the probes used to
+        raise a bare `provider_error`, so the model could not tell the athlete to wait.
+        """
+        self._exchange_connected_token()
+        original = self.fake
+        for label, marker in (
+            ("settings probe", "/sport-settings"),
+            ("calendar probe", "/events"),
+        ):
+            with self.subTest(label):
+
+                def fetch(request: urllib.request.Request, marker=marker) -> ProviderResponse:
+                    if marker in request.full_url:
+                        raise urllib.error.HTTPError(
+                            request.full_url, 429, "too many", {"Retry-After": "9"}, None
+                        )
+                    return FakeIntervals.__call__(original, request)
+
+                self.gateway.fetch = fetch
+                status, payload = self.route("permissions", token=TOKEN_A)
+
+                self.assertEqual(502, status, payload)
+                self.assertEqual("provider_error", payload["error"])
+                self.assertEqual("9", payload.get("retry_after"))
+                self.assertIn("429", payload.get("detail", ""))
+        self.gateway.fetch = original
+
+    def test_a_401_on_the_probes_is_still_invalid_or_expired_beside_a_429_fix(self):
+        """Control for the 429 repair: 401 and 403 keep their own classification."""
+        self._exchange_connected_token()
+        original = self.fake
+
+        def fetch(request: urllib.request.Request) -> ProviderResponse:
+            raise urllib.error.HTTPError(request.full_url, 401, "no", {"Retry-After": "9"}, None)
+
+        self.gateway.fetch = fetch
+        status, payload = self.route("permissions", token=TOKEN_A)
+        self.gateway.fetch = original
+
+        self.assertEqual(200, status, payload)
+        self.assertEqual("invalid_or_expired", payload["settings_read"])
+        self.assertEqual("invalid_or_expired", payload["calendar_read"])
+        self.assertNotIn("retry_after", payload)
+
     def test_a_calendar_denied_to_a_token_recorded_with_calendar_write_is_reported(self):
         """The 2026-08-18 connection, which this diagnostic called healthy (issue #162).
 
@@ -2789,9 +2838,10 @@ class GatewayInitializationTests(GatewayTestCase):
         ordinary transcription in this product's primary language, and so is
         "Monday evening" in English. Neither parses, and nothing the model reads says so.
 
-        At preview it costs nothing: the model re-sends with mon/wed/sat and keeps the
-        athlete's own words in the note. Still a warning and not a refusal -- a first plan
-        without its availability note is still a correct first plan.
+        At preview it costs nothing: the model re-sends with mon/wed/sat and puts the time
+        of day in the session's time_window. Still a warning and not a refusal. The warning
+        may only name fields a first plan accepts: a model that obeys it must not be
+        refused for doing so.
         """
         _, prepared = self.prepare()
 
@@ -2803,7 +2853,11 @@ class GatewayInitializationTests(GatewayTestCase):
         self.assertEqual(1, len(warned), prepared["warnings"])
         self.assertIn("週一晚上", warned[0])
         self.assertIn("mon, tue, wed, thu, fri, sat, sun", warned[0])
-        self.assertIn("availability.note", warned[0])
+        self.assertIn("time_window", warned[0])
+        self.assertNotIn("availability.note", warned[0])
+        named = set(re.findall(r"availability\.([a-z_]+)", warned[0]))
+        self.assertTrue(named, warned[0])
+        self.assertLessEqual(named, set(plan_init._AVAILABILITY_FIELDS), warned[0])
 
     def test_days_already_in_the_form_that_stores_are_not_warned_about(self):
         """The false-positive control: a request that will store cleanly says nothing."""
