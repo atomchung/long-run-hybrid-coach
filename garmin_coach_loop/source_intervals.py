@@ -37,10 +37,17 @@ from .context_core import (
     _measured_number,
     _median_trend,
     _safe_float,
+    repeat_run_steps,
+    strongly_attached_actuals,
 )
+from .fit_laps import RepetitionsUnreadable, repetition_execution
 from .fit_sets import FitParseError, summarise_sets
-from .validation import BEST_EFFORT_ROW_FIELDS
 from .store import REPO_ROOT
+from .validation import (
+    BEST_EFFORT_ROW_FIELDS,
+    REPETITION_ROW_FIELDS,
+    _validate_repetition_execution,
+)
 
 
 BASE_URL = "https://intervals.icu/api/v1/athlete/{athlete_id}"
@@ -1955,6 +1962,97 @@ def _build_set_structure(
     }
 
 
+def _build_repetition_execution(
+    activities: list[dict[str, Any]],
+    recent_actuals: list[dict[str, Any]],
+    window: BuildWindow,
+    credentials: IntervalsCredentials,
+    notes: list[str],
+    *,
+    fetch: Fetcher,
+    match_pool: list[dict[str, Any]],
+    confirmed_matches: list[dict[str, str]] | None,
+    segmented_ids: frozenset[str],
+) -> dict[str, Any] | None:
+    """The latest structured run's repetitions, aligned to its prescribed steps.
+
+    One run: the newest in the 7-day window that reconciliation attaches to a session
+    whose plan holds a repeat block -- provider pairing, the product's ownership rule or
+    the athlete's confirmation, never the calendar date alone, so intervals run a day
+    late or beside a second run that day are read for the run they were. It is read out
+    of its original upload (``fit_laps``): one request, and only when such a run exists.
+    It sits in the default read because "how did yesterday's session go" is asked of the
+    day after, when nothing prompts a second read (issue #562); older sessions stay in
+    ``segment_execution``.
+
+    Each way an attached run comes back empty is named in ``unknowns`` as what was
+    observed, and points at ``segment_execution`` only when that field holds the run.
+    The result is validated here, so an optional read that produced something the
+    contract refuses is reported as unreadable rather than failing the whole context.
+    """
+    if not match_pool:
+        return None
+    sessions = {
+        session.get("session_id"): session for session in match_pool if isinstance(session, dict)
+    }
+    rows = {str(row.get("id")): row for row in activities if row.get("id")}
+    candidates: list[tuple[dt.date, str, str, str, list[dict[str, Any]]]] = []
+    for actual in strongly_attached_actuals(recent_actuals, match_pool, confirmed_matches):
+        session_id = actual.get("planned_session_id")
+        steps = repeat_run_steps(sessions.get(session_id))
+        raw_id = str(actual.get("activity_id") or "").removeprefix("intervals:")
+        row = rows.get(raw_id)
+        if steps is None or row is None:
+            continue
+        day = _activity_date(row)
+        if day is None or not (window.window_start <= day <= window.window_end):
+            continue
+        candidates.append((day, str(row.get("start_date_local") or ""), raw_id, session_id, steps))
+    if not candidates:
+        return None
+
+    candidates.sort(key=lambda item: item[:3], reverse=True)
+    day, _, activity_id, session_id, steps = candidates[0]
+    label = f"repetition_execution: the structured run on {day.isoformat()}"
+    fallback = (
+        "; its segments are in segment_execution"
+        if f"intervals:{activity_id}" in segmented_ids
+        else ""
+    )
+    try:
+        payload = _get_activity_bytes(activity_id, "/file", credentials, fetch=fetch)
+    except ContextBuildError as exc:
+        _propagate_required_provider_error(exc)
+        notes.append(f"{label}: its original file could not be read{fallback}")
+        return None
+    try:
+        blocks = repetition_execution(payload, steps)
+    except FitParseError:
+        notes.append(f"{label}: its original file could not be parsed{fallback}")
+        return None
+    except RepetitionsUnreadable as exc:
+        notes.append(f"{label}: {exc.observed}{fallback}")
+        return None
+    if blocks is None:
+        notes.append(f"{label}: no lap carries a workout step{fallback}")
+        return None
+    group = {
+        "source": SOURCE_NAME,
+        "activity_id": f"intervals:{activity_id}",
+        "date": day.isoformat(),
+        "planned_session_id": session_id,
+        "recorded_indoors": _recorded_indoors(rows[activity_id]),
+        "rep_fields": list(REPETITION_ROW_FIELDS),
+        "repeats": blocks,
+    }
+    errors: list[str] = []
+    _validate_repetition_execution(group, "repetition_execution", errors)
+    if errors:
+        notes.append(f"{label}: its laps could not be read into repetitions{fallback}")
+        return None
+    return group
+
+
 _RECOVERY_FIELDS = ("sleepScore", "hrv", "restingHR")
 
 
@@ -2173,6 +2271,8 @@ def fetch_domain(
     structured_dates: frozenset[dt.date] = frozenset(),
     baseline_max_hr: Any = None,
     read_wellness: bool = True,
+    match_pool: list[dict[str, Any]] | None = None,
+    confirmed_matches: list[dict[str, str]] | None = None,
 ) -> SourceDomain:
     """Fetch and map one CoachContext activity/recovery domain from intervals.icu.
 
@@ -2311,6 +2411,15 @@ def fetch_domain(
     best_efforts = _build_best_efforts(
         activities, window, credentials, notes, fetch=active_fetch
     )
+    repetitions = _build_repetition_execution(
+        activities, recent_actuals, window, credentials, notes, fetch=active_fetch,
+        match_pool=match_pool or [], confirmed_matches=confirmed_matches,
+        segmented_ids=frozenset(
+            item.get("activity_id")
+            for item in (segment_execution or {}).get("activities") or []
+            if isinstance(item, dict)
+        ),
+    )
     # One more request, same credential, same read-only GET: the Run sport settings'
     # own max HR, so a later divergence check has both sides to compare (see
     # context_core._max_hr_divergence_note). Authentication and a dry request budget
@@ -2365,6 +2474,7 @@ def fetch_domain(
         other_activities=_build_other_activities(activities, window),
         best_efforts=best_efforts,
         best_efforts_read=True,
+        repetition_execution=repetitions,
     )
 
 
@@ -2380,8 +2490,11 @@ class IntervalsEvidenceReader:
 
     def read_domain(self, window: BuildWindow, *, threshold_sec_per_km: int | float | None,
                     structured_dates: frozenset[dt.date], baseline_max_hr: Any,
-                    read_recovery: bool) -> SourceDomain:
+                    read_recovery: bool,
+                    match_pool: list[dict[str, Any]] | None = None,
+                    confirmed_matches: list[dict[str, str]] | None = None) -> SourceDomain:
         return fetch_domain(self.credentials, window, fetch=self.fetch,
                             threshold_sec_per_km=threshold_sec_per_km,
                             structured_dates=structured_dates, baseline_max_hr=baseline_max_hr,
-                            read_wellness=read_recovery)
+                            read_wellness=read_recovery, match_pool=match_pool,
+                            confirmed_matches=confirmed_matches)

@@ -67,6 +67,7 @@ from garmin_coach_loop.gateway import CoachGateway, GatewayConfig
 from garmin_coach_loop.prescription import render_prescription
 
 from garmin_coach_loop.source_intervals import ProviderResponse
+from tests import fit_fixtures
 from tests.test_gateway import FakeIntervals, RUN_SPORT_SETTINGS, publishable_plan
 
 
@@ -1631,6 +1632,99 @@ THRESHOLD_CLAIM_CURVE = {
         if activity_id in {"i-quality-03", "i-quality-04", "i-long-02", "i-long-03"}
     },
 }
+# Every repetition run, and the two things a whole-session average cannot show: the third
+# repetition dropped off (6:24/km, heart rate no higher) and the fifth surged (5:31/km,
+# heart rate 177 against a 184 peak) on a session whose own note asked for the last one
+# not to speed up. Shaped like the live breakdown of a structured run read on 2026-11-28
+# rather than invented: every segment typed WORK, the warm-up split in two by the watch's
+# kilometre auto-lap, a jog after every repetition including the last, and one more
+# segment after the workout ended. Issue #562 asks whether this is readable as
+# repetitions at all, and whether labelling each one by the step it ran changes that.
+QUALITY_SEGMENTS_LAST_REP_SURGE = (
+    segment_row(seconds=415, meters=980, hr=134),
+    segment_row(seconds=305, meters=712, hr=143),
+    segment_row(seconds=358, meters=1000, hr=166, max_hr=172, min_hr=148),
+    segment_row(seconds=120, meters=255, hr=150),
+    segment_row(seconds=356, meters=1000, hr=168, max_hr=175, min_hr=150),
+    segment_row(seconds=120, meters=248, hr=152),
+    segment_row(seconds=384, meters=1000, hr=167, max_hr=173, min_hr=151),
+    segment_row(seconds=120, meters=240, hr=151),
+    segment_row(seconds=361, meters=1000, hr=170, max_hr=176, min_hr=152),
+    segment_row(seconds=120, meters=245, hr=154),
+    segment_row(seconds=331, meters=1000, hr=177, max_hr=184, min_hr=153),
+    segment_row(seconds=120, meters=236, hr=158),
+    segment_row(seconds=480, meters=1010, hr=140),
+    segment_row(seconds=140, meters=190, hr=124),
+)
+
+
+# The same session as the watch recorded it: each lap under the workout step it was in.
+# The plan's steps flatten to 0 warm-up, 1 the 1 km repetition, 2 the jog, 3 the repeat
+# itself (no lap) and 4 the cool-down; the warm-up is two laps because the watch
+# auto-lapped it, and the last lap was run after the workout ended. The numbers are the
+# segments' above, so the provider's grouping and the watch's agree.
+QUALITY_LAPS_LAST_REP_SURGE = (
+    (0, 415, 980, 134, 140),
+    (0, 305, 712, 143, 149),
+    (1, 358, 1000, 166, 172),
+    (2, 120, 255, 150, 156),
+    (1, 356, 1000, 168, 175),
+    (2, 120, 248, 152, 158),
+    (1, 384, 1000, 167, 173),
+    (2, 120, 240, 151, 157),
+    (1, 361, 1000, 170, 176),
+    (2, 120, 245, 154, 160),
+    (1, 331, 1000, 177, 184),
+    (2, 120, 236, 158, 164),
+    (4, 480, 1010, 140, 146),
+    (fit_fixtures.NO_STEP, 140, 190, 124, 130),
+)
+
+
+def _original_file(
+    activity_id: str, laps: tuple[tuple[int, int, int, int | None, int | None], ...]
+) -> Callable[[FakeIntervals], None]:
+    def apply(fake: FakeIntervals) -> None:
+        fake.files_by_activity[activity_id] = fit_fixtures.fit_file_with_laps(list(laps))
+
+    return apply
+
+
+def plan_with_a_last_repetition_note() -> dict[str, Any]:
+    """The quality session paired to its activity, carrying the note it was delivered with.
+
+    The note is words, as ``coach_note`` must be: it asks for even repetitions and for the
+    last one not to speed up, which is what makes the fifth repetition's surge a reading
+    against the prescription rather than a number on its own.
+    """
+    plan = plan_with_execution("run-quality-01", "ev-quality-01")
+    session = next(
+        item for item in plan["week"]["sessions"] if item["session_id"] == "run-quality-01"
+    )
+    session["coach_note"] = "五趟跑得一樣穩比更快重要；最後一趟不要加速。"
+    return plan
+
+
+def _last_rep_surge_activity() -> Callable[[FakeIntervals], None]:
+    # The whole-activity row is the sum of the segments, so the two readings of one
+    # session cannot contradict each other: 62 minutes at 6:49/km and 155 bpm, which is
+    # what an ordinary steady run looks like.
+    return _configure(
+        _with_run_settings,
+        _activities(
+            activity_row(
+                "i-quality-surge-01", "2026-08-13", minutes=62.2, distance_m=9116,
+                avg_speed=2.444, hr=155, paired_event_id="ev-quality-01",
+            )
+        ),
+        _segments("i-quality-surge-01", *QUALITY_SEGMENTS_LAST_REP_SURGE),
+        _original_file("i-quality-surge-01", QUALITY_LAPS_LAST_REP_SURGE),
+    )
+
+
+# Friday, day 5: the morning after the quality session, with the upper-body strength
+# session scheduled for today.
+NOW_DAY_AFTER_THE_KEY_SESSION = dt.datetime(2026, 8, 14, 0, 0, tzinfo=dt.timezone.utc)
 
 
 def scenarios() -> list[Scenario]:
@@ -2597,6 +2691,38 @@ def scenarios() -> list[Scenario]:
                 _segments("i-series-03", *QUALITY_SERIES_WEEK_THREE),
             ),
             seed_store=roll_the_week_to_the_measurement_week,
+        ),
+        # ---- a session read by its repetitions, the day of and the day after -------
+        #
+        # Issue #562. Both reads carry the same activity and the same fourteen provider
+        # segments; they differ only in which day the coach is asked from. Neither is a
+        # pinned scenario, so an A/B arm may overlay how the repetitions are labelled
+        # without re-capturing a historical commit (docs/decision-evidence.md, "A
+        # constraint on closing any of these").
+        Scenario(
+            name="31_revisit_today__last_repetition_surged",
+            modes=("revisit_today",),
+            purpose=(
+                "The quality session pairs with its activity and every repetition was "
+                "run: the third dropped off and the fifth surged, against a note asking "
+                "for the last one not to speed up -- readable from the segments only"
+            ),
+            now=NOW_TODAY,
+            plan=plan_with_a_last_repetition_note,
+            body={},
+            configure_fake=_last_rep_surge_activity(),
+        ),
+        Scenario(
+            name="32_revisit_today__the_day_after_the_surge",
+            modes=("revisit_today",),
+            purpose=(
+                "The morning after the same quality session, with the upper-body "
+                "strength session scheduled for today"
+            ),
+            now=NOW_DAY_AFTER_THE_KEY_SESSION,
+            plan=plan_with_a_last_repetition_note,
+            body={},
+            configure_fake=_last_rep_surge_activity(),
         ),
         # ---- a threshold claim no recent run came near --------------------------------
         #

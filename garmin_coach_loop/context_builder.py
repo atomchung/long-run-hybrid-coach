@@ -41,6 +41,7 @@ from .context_core import (
     parse_available_days,
     parse_optional_bool,
     parse_red_flag_overrides,
+    plan_match_pool,
     prescribed_reps_dates,
     review_horizon_start,
 )
@@ -488,6 +489,13 @@ def build_context_with_domain(
     structured_dates = prescribed_reps_dates(
         list(plan.get("week", {}).get("sessions") or []) + list(cycle_sessions)
     )
+    # Which run a structured session was is reconciliation's answer, not the calendar's:
+    # a run's repetitions are read for the activity the assembler will attach to that
+    # session (issue #562), so the reader gets the same pool and confirmations it does.
+    match_pool = plan_match_pool(
+        list(plan.get("week", {}).get("sessions") or []), list(cycle_sessions)
+    )
+    confirmed_matches = confirmed_activity_matches(state_dir, plan["plan_id"])
     # The earliest day a review still reads session by session. Stated once here and
     # handed to every group that carries per-session rows, so two groups cannot end up
     # windowed differently for no reason a reader of either could see.
@@ -515,6 +523,8 @@ def build_context_with_domain(
                 window,
                 threshold_sec_per_km=threshold_sec_per_km,
                 structured_dates=structured_dates,
+                match_pool=match_pool,
+                confirmed_matches=confirmed_matches,
                 # The plan's own max HR decides whether the provider's Run sport settings
                 # are worth a request at all, because disagreeing with this figure is the
                 # only thing that value ever does. Handed over rather than tested here, so
@@ -615,7 +625,7 @@ def build_context_with_domain(
         recovery_signals_unknown=recovery_signals_unknown,
         cycle_sessions=cycle_sessions,
         denied_activity_matches=denied_activity_match_event_ids(state_dir),
-        confirmed_activity_matches=confirmed_activity_matches(state_dir, plan["plan_id"]),
+        confirmed_activity_matches=confirmed_matches,
         # Read from the same evidence file as everything below, and scoped to this plan:
         # a session id names a session only inside the plan that wrote it.
         session_not_trained=athlete_evidence.confirmed_session_outcomes(

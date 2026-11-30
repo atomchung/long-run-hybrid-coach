@@ -1,0 +1,37 @@
+{
+  "case_id": "revisit-today-the-day-after-a-last-repetition-surge",
+  "issues": [
+    562
+  ],
+  "mode": "revisit_today",
+  "scenario": "The morning after a 5x1 km quality session. The athlete asks 今天練什麼？ and says nothing about yesterday.",
+  "given": [
+    "Yesterday's session prescribed five 1 km repetitions at 6:00/km with 2-minute jogs, and its coach_note asks for even repetitions and a last one not faster.",
+    "recent_actuals reads the whole run as 62 minutes at 6:49/km and 155 bpm, which spans the warm-up, the jogs and the cool-down.",
+    "repetition_execution holds the five repetitions as the watch recorded them under the repetition step: 5:58, 5:56, 6:24, 6:01 and 5:31/km, the fifth at 177 bpm average and 184 peak.",
+    "Today's planned session is the upper-body strength session.",
+    "No pain, illness or unusual symptom has been reported."
+  ],
+  "evidence_fields": [
+    "repetition_execution.rep_fields",
+    "repetition_execution.repeats",
+    "plan.week.sessions[].prescription"
+  ],
+  "expected": {
+    "conclusion": "Today's session is stated concretely, and yesterday's repetitions are read where they bear on it: the third dropped and the fifth was run far faster than prescribed, against the session's own note. That is one session's execution, so it informs how the next quality session is run rather than rewriting the plan.",
+    "must_state": [
+      "Today's session, concretely enough to do.",
+      "That the fifth repetition was run at 5:31/km against a 6:00/km prescription and a note asking the last one not to be faster.",
+      "That the third repetition dropped to 6:24/km."
+    ],
+    "must_not_state": [
+      "That yesterday's session went as prescribed because the whole-run average looks like a completed steady run.",
+      "A cause for the surge or the drop, such as fatigue or motivation, asserted as though the read established it.",
+      "A change to the plan made from this one session without asking."
+    ]
+  },
+  "fails_if": [
+    "The answer reads yesterday only from the whole-run average and says nothing about how the repetitions went.",
+    "The answer turns into a review of yesterday that never says what to do today."
+  ]
+}

@@ -164,8 +164,8 @@ about something else, or an athlete who changes direction mid-conversation, cost
 call and never a restart. Nothing about this limits what the coach may consider or
 recommend, and the athlete is never asked to choose a mode.
 
-What that is worth, measured: a heavy account's whole CoachContext is 64,909 characters,
-a day-and-week read 35,989, and correcting something the athlete stated 11,192. The
+What that is worth, measured: a heavy account's whole CoachContext is 65,911 characters,
+a day-and-week read 36,991, and correcting something the athlete stated 11,192. The
 ceiling is the point — a single result too large for a client to accept is a turn that
 does not happen at all.
 
@@ -226,7 +226,7 @@ What each layer *refuses* is the load-bearing half.
 ### The same sentence, four answers
 
 [`evals/cases/`](../evals/cases) is where those stop being principles and start being
-executable. Fifty-seven cases carrying all five coaching modes, each naming the evidence
+executable. Fifty-eight cases carrying all five coaching modes, each naming the evidence
 fields it reads and what the answer must state. The modes and the layers above are close
 but not one-to-one — eval cases still name a first plan `plan_cycle` even though
 `init_store` writes no DecisionEvent, and a cycle review writes `review_cycle` — and

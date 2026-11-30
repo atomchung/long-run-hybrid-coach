@@ -39,6 +39,8 @@
     "28_revisit_today__recovery_fallback_not_triggered": "The same thirty-minute day and unchanged recovery, but the session's fallback is conditional on recovery declining; lost time alone does not trigger that replacement",
     "29_revisit_today__late_cycle_no_measurement": "Today's session on day 23 of a cycle whose measurement was never declared: the gap is in unknowns and the question is still what to run",
     "30_review_cycle__a_quality_series_improving_and_no_measurement": "Day 26 of a cycle that never declared a measurement, whose quality session was attempted three times with its repetitions back each time: five then six then six completed, the fastest repetition 6:02 then 5:52 then 5:41, the ceiling rising -- a direction with no protocol to measure the outcome against",
+    "31_revisit_today__last_repetition_surged": "The quality session pairs with its activity and every repetition was run: the third dropped off and the fifth surged, against a note asking for the last one not to speed up -- readable from the segments only",
+    "32_revisit_today__the_day_after_the_surge": "The morning after the same quality session, with the upper-body strength session scheduled for today",
     "33_plan_cycle__threshold_claim_faster_than_every_best_effort": "Day 26 of a cycle whose plan claims a 6:10/km threshold while every best effort the provider recorded over the window -- 1 km to 10 km -- is 26 s/km or more slower, and every whole-run average slower still"
   },
   "scope": "Anonymous and synthetic; built only from examples/garmin-coach-loop-28-day and the fixtures in tests/coach_session_scenarios.py"

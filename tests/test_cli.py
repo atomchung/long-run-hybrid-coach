@@ -1274,13 +1274,18 @@ class RefreshContextProviderReadTests(unittest.TestCase):
         # capped at six, so a fortnight of daily running costs six of these and never a
         # seventh; a strength session in the window would add its uploaded file on the
         # same terms. Both are named here rather than counted loosely, because a read
-        # that quietly doubles is invisible in every response it feeds.
-        self.assertEqual(6, len(self.requested), self.requested)
+        # that quietly doubles is invisible in every response it feeds. The structured
+        # run's original file is read once more, for its repetitions (issue #562): one
+        # run, the latest structured one, never one per run.
+        self.assertEqual(7, len(self.requested), self.requested)
         self.assertEqual(
             1, len([url for url in self.requested if "/pace-curves?" in url])
         )
         self.assertEqual(
             1, len([url for url in self.requested if "/streams?" in url])
+        )
+        self.assertEqual(
+            1, len([url for url in self.requested if url.endswith("/file")])
         )
         self.assertEqual(
             1, len([url for url in self.requested if "/activities?" in url])

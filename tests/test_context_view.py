@@ -66,12 +66,18 @@ def _size(value: object) -> int:
 # comparison. What it buys is a reassessment that can see the claim is faster than
 # anything the athlete has run lately, which a whole-run average cannot show.
 READ_CEILINGS: dict[tuple[str, ...], int] = {
-    DEFAULT_READ: 36_400,
-    ("today",): 24_500,
+    # `today` and the default read raised by 700 for `repetition_execution` (issue #562),
+    # measured at 1,002 on this fixture's twenty-segment session: the latest structured
+    # run's repetitions, read on the day after it -- when the question is "what today" and
+    # nothing prompts a session_detail read -- and paid on every turn of that day. The
+    # owner accepted that cost before the field was built.
+    DEFAULT_READ: 37_100,
+    ("today",): 25_200,
     ("week",): 17_900,
     ("cycle",): 22_400,
     ("strength",): 15_000,
-    ("session_detail",): 11_500,
+    # The same field, beside the segments it summarises.
+    ("session_detail",): 12_200,
     ("recovery",): 11_000,
     # Raised from 20,000 by issue #372's undeclared-measurement line: it lands in
     # `unknowns`, which is core, so it is paid by every read -- and the two widest reads

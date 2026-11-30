@@ -1360,6 +1360,21 @@ class FigureTests(unittest.TestCase):
         )
         self.assertEqual([], figures.unsupported_figures("5 公里 6:36/km", supported))
 
+    def test_a_repetition_row_supports_its_pace_and_time_readings(self):
+        # repetition_execution declares its columns once at the top for rows two levels
+        # down (issue #562): a pace_sec_per_km of 331 reads aloud as "5:31", and a
+        # timer_sec of 120 as "2:00" and 2 minutes.
+        field = {
+            "rep_fields": ["rep", "timer_sec", "distance_m", "pace_sec_per_km", "average_hr", "max_hr"],
+            "repeats": [{"repetitions": 5, "steps": [
+                {"name": "Interval", "duration": {}, "target": {}, "reps": [[5, 331, 1000, 331, 177, 184]]},
+                {"name": "Jog", "duration": {}, "target": {}, "reps": [[5, 120, 236, 508, 158, 164]]},
+            ]}],
+        }
+        supported = figures.supported_figures({"repetition_execution": field})
+        self.assertEqual([], figures.unsupported_figures("第五趟 5:31/km，心率 184", supported))
+        self.assertEqual([], figures.unsupported_figures("恢復 2 分鐘，8:28/km", supported))
+
     def test_a_compact_segment_row_still_supports_its_bare_numbers(self):
         # The fix only adds derivations; the raw-number reading the generic walk
         # already produced for a segment_rows cell must still be there afterwards.

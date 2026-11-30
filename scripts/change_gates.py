@@ -179,6 +179,7 @@ INTERNAL_PACKAGE_PATHS = frozenset(
         "garmin_coach_loop/context_view.py",
         "garmin_coach_loop/decision_scope.py",
         "garmin_coach_loop/evidence_import.py",
+        "garmin_coach_loop/fit_laps.py",
         "garmin_coach_loop/fit_sets.py",
         "garmin_coach_loop/intent_text.py",
         "garmin_coach_loop/owner_data.py",

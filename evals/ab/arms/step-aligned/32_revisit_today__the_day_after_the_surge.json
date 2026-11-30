@@ -1,0 +1,160 @@
+{
+  "arm": "step-aligned",
+  "captured_at_head": "3acec93c62e7a0dad890bd4cd882a56ea7b82d9e",
+  "commit": null,
+  "note": "Hand-built for issue #562: the same fourteen segments regrouped by the prescribed step the watch recorded each lap under (FIT lap field 71, wkt_step_index; verified on four real structured runs, 2026-11-29). Warm-up laps summed; repetitions and recoveries numbered; the lap after the workout ended carried separately. No field outside the overlay differs from the live read.",
+  "overlay": {
+    "repetition_execution": null,
+    "segment_execution": null,
+    "step_execution": {
+      "sessions": [
+        {
+          "activity_id": "intervals:i-quality-surge-01",
+          "after_workout_ended": {
+            "average_hr": 124,
+            "average_pace_sec_per_km": 737,
+            "distance_m": 190,
+            "max_hr": 130,
+            "moving_time_sec": 140
+          },
+          "date": "2026-08-13",
+          "planned_session_id": "run-quality-01",
+          "recorded_indoors": false,
+          "steps": [
+            {
+              "average_hr": 138,
+              "average_pace_sec_per_km": 426,
+              "distance_m": 1692,
+              "laps": 2,
+              "max_hr": 149,
+              "moving_time_sec": 720,
+              "prescribed": "Warm-up 12分",
+              "step": "Warm-up"
+            },
+            {
+              "prescribed": "Interval 1公里 配速 6:00/km",
+              "repetitions": [
+                {
+                  "average_hr": 166,
+                  "average_pace_sec_per_km": 358,
+                  "distance_m": 1000,
+                  "max_hr": 172,
+                  "moving_time_sec": 358,
+                  "rep": 1
+                },
+                {
+                  "average_hr": 168,
+                  "average_pace_sec_per_km": 356,
+                  "distance_m": 1000,
+                  "max_hr": 175,
+                  "moving_time_sec": 356,
+                  "rep": 2
+                },
+                {
+                  "average_hr": 167,
+                  "average_pace_sec_per_km": 384,
+                  "distance_m": 1000,
+                  "max_hr": 173,
+                  "moving_time_sec": 384,
+                  "rep": 3
+                },
+                {
+                  "average_hr": 170,
+                  "average_pace_sec_per_km": 361,
+                  "distance_m": 1000,
+                  "max_hr": 176,
+                  "moving_time_sec": 361,
+                  "rep": 4
+                },
+                {
+                  "average_hr": 177,
+                  "average_pace_sec_per_km": 331,
+                  "distance_m": 1000,
+                  "max_hr": 184,
+                  "moving_time_sec": 331,
+                  "rep": 5
+                }
+              ],
+              "step": "Interval"
+            },
+            {
+              "prescribed": "Jog recovery 2分",
+              "repetitions": [
+                {
+                  "average_hr": 150,
+                  "average_pace_sec_per_km": 471,
+                  "distance_m": 255,
+                  "max_hr": 156,
+                  "moving_time_sec": 120,
+                  "rep": 1
+                },
+                {
+                  "average_hr": 152,
+                  "average_pace_sec_per_km": 484,
+                  "distance_m": 248,
+                  "max_hr": 158,
+                  "moving_time_sec": 120,
+                  "rep": 2
+                },
+                {
+                  "average_hr": 151,
+                  "average_pace_sec_per_km": 500,
+                  "distance_m": 240,
+                  "max_hr": 157,
+                  "moving_time_sec": 120,
+                  "rep": 3
+                },
+                {
+                  "average_hr": 154,
+                  "average_pace_sec_per_km": 490,
+                  "distance_m": 245,
+                  "max_hr": 160,
+                  "moving_time_sec": 120,
+                  "rep": 4
+                },
+                {
+                  "average_hr": 158,
+                  "average_pace_sec_per_km": 508,
+                  "distance_m": 236,
+                  "max_hr": 164,
+                  "moving_time_sec": 120,
+                  "rep": 5
+                }
+              ],
+              "step": "Jog recovery"
+            },
+            {
+              "average_hr": 140,
+              "average_pace_sec_per_km": 475,
+              "distance_m": 1010,
+              "laps": 1,
+              "max_hr": 146,
+              "moving_time_sec": 480,
+              "prescribed": "Cool-down 8分",
+              "step": "Cool-down"
+            }
+          ]
+        }
+      ],
+      "source": "intervals-icu-original-file",
+      "window_end": "2026-08-14",
+      "window_start": "2026-07-31"
+    },
+    "unknowns": [
+      "available_days_not_confirmed",
+      "session_minutes_not_confirmed",
+      "red_flags_not_confirmed",
+      "sleep_data_unavailable",
+      "hrv_data_unavailable",
+      "resting_hr_unavailable",
+      "strength_execution: no local strength log configured; recent lift execution unverified",
+      "recovery_signals: the connected account holds no recovery readings for this window and none were supplied; recent recovery state unverified",
+      "training_history: no long-range athlete-reported training history recorded; a multi-month or year-over-year trend is not observable -- do not infer one from the last six weeks alone"
+    ]
+  },
+  "proposes_fields": [
+    "step_execution"
+  ],
+  "scenario": "32_revisit_today__the_day_after_the_surge",
+  "untouched_sha256": "804d79dd18684919b5ecac1cdfed9f6895998c708bb172fe7df3f61ac4e2dcfd"
+}

@@ -627,6 +627,7 @@
           "status": "within_baseline"
         }
       },
+      "repetition_execution": null,
       "reported_activities": null,
       "reported_recovery": null,
       "review_frame": {

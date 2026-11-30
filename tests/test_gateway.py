@@ -372,6 +372,9 @@ class FakeIntervals:
         # that is not there. A scenario about best efforts assigns the curve itself.
         self.pace_curves: dict[str, Any] | None = None
         self.pace_curves_status: int | None = None
+        # An activity's original upload, for one this fake was taught a file for; every
+        # other answers with a file holding no records, which is neither a set nor a lap.
+        self.files_by_activity: dict[str, bytes] = {}
         if plan is not None:
             self.register_plan_steps(plan)
 
@@ -490,7 +493,10 @@ class FakeIntervals:
         if method == "GET" and "/activity/" in url and url.endswith("/file"):
             # A strength session whose file carries no set messages -- what a session
             # started but never stepped through looks like. Not an error, and distinct
-            # from a file that could not be parsed.
+            # from a file that could not be parsed. A run taught a file answers with it.
+            activity_id = urllib.parse.urlsplit(url).path.split("/")[-2]
+            if activity_id in self.files_by_activity:
+                return self.files_by_activity[activity_id]
             return fit_fixtures.fit_file_without_sets()
         if method == "GET" and "/events/" in url:
             event_id = urllib.parse.urlsplit(url).path.rsplit("/", 1)[-1]
@@ -13163,7 +13169,8 @@ class GatewayProviderRequestBudgetTests(GatewayTestCase):
         )
         self.assertEqual(2, payload["plan_state"]["plan_version"])
         # The plan moved and the context was rebuilt against it, and none of that is
-        # visible from the provider's side: one of each endpoint, not two.
+        # visible from the provider's side: one of each endpoint, not two. The file is
+        # the structured run's original upload, read for its repetitions (issue #562).
         self.assertEqual(
             [
                 "/activities",
@@ -13171,6 +13178,7 @@ class GatewayProviderRequestBudgetTests(GatewayTestCase):
                 "/activity/i9100/intervals",
                 "/activity/i9100/streams",
                 "/pace-curves",
+                "/activity/i9100/file",
                 "/sport-settings",
             ],
             self.provider_gets(),
