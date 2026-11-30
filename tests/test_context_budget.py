@@ -154,9 +154,9 @@ FIELD_BUDGETS: dict[str, int] = {
     # At most three sessions, the most recent structured runs, so it does not grow with
     # how much the athlete trains -- only with how many steps those sessions held. Set
     # from three twenty-segment sessions, each a warm-up, nine passes of a repetition and
-    # its recovery, and a cool-down: twenty rows a session, measured at 3,673 (issues
-    # #562, #575).
-    "step_execution": 3_800,
+    # its recovery, and a cool-down: twenty rows a session, and one for the laps run
+    # after the workout ended, measured at 3,812 (issues #562, #575).
+    "step_execution": 3_900,
     # The weekly running rows are the half of this field that grows, and issue #101's
     # merge widened them twice over: every week now names the sources it rests on (413
     # characters across the eight this fixture holds), and the weeks reach back as far as
@@ -588,6 +588,9 @@ def _domain() -> context_core.SourceDomain:
                             "rows": [[1, 480, 1050, 457, 140, 146]],
                         },
                     ],
+                    # A run carried on after the workout ended: the watch recorded it under
+                    # no step (65535).
+                    "after_workout": [1, 600, 1400, 429, 142, 150],
                 }
                 # The three most recent of the quality sessions segment_execution holds:
                 # read by step, they are not repeated there (issue #575).

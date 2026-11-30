@@ -530,9 +530,9 @@ DELIBERATE_EXCEPTIONS: dict[str, str] = {
         "for this sweep to compare (issue #563)."
     ),
     "STEP_ROW_FIELDS": (
-        "The declared column order for one step_rows.reps row "
-        "(_validate_step_execution checks it positionally), documented in "
-        "step_execution's row_fields prose. Positional, so there is no "
+        "The declared column order for one step_rows.rows row and for a session's "
+        "after_workout row (_validate_step_execution checks both positionally), "
+        "documented in step_execution's row_fields prose. Positional, so there is no "
         "properties/required pair to compare -- the same standing as SEGMENT_ROW_FIELDS."
     ),
 }

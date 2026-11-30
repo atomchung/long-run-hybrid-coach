@@ -21,7 +21,7 @@ from garmin_coach_loop.context_core import (
     plan_match_pool,
     structured_run_steps,
 )
-from garmin_coach_loop.fit_laps import StepsUnreadable, steps_from_laps
+from garmin_coach_loop.fit_laps import StepsUnreadable, laps_after_workout, steps_from_laps
 from garmin_coach_loop.fit_sets import FitParseError
 from garmin_coach_loop.source_intervals import (
     IntervalsCredentials,
@@ -175,6 +175,25 @@ class EveryStepTests(unittest.TestCase):
         self.assertEqual(1, len(cool["rows"]))
 
 
+class AfterWorkoutTests(unittest.TestCase):
+    def test_laps_after_the_workout_ended_are_summed_into_one_row(self):
+        laps = _laps_for([360, 356, 384, 331]) + [(NO_STEP, 900, 2500, 150, 160), (NO_STEP, 300, 800, 148, 155)]
+
+        self.assertEqual([1, 1200, 3300, 364, 150, 160], laps_after_workout(fit_fixtures.fit_file_with_laps(laps)))
+
+    def test_no_laps_after_the_workout_is_none(self):
+        self.assertIsNone(laps_after_workout(fit_fixtures.fit_file_with_laps(_laps_for([360]))))
+
+    def test_a_session_carries_its_after_workout_row(self):
+        laps = _laps_for([360, 356, 384, 331]) + [(NO_STEP, 900, 2500, 150, 160)]
+        provider = _Provider([_run("i-quality", "2026-01-07", paired="ev-quality")],
+                             {"i-quality": fit_fixtures.fit_file_with_laps(laps)})
+
+        session = _read(provider, QUALITY).step_execution["sessions"][0]
+
+        self.assertEqual(900, session["after_workout"][1])
+
+
 class SequenceTests(unittest.TestCase):
     """Laps the plan's own sequence cannot place are refused, not guessed at."""
 
@@ -269,8 +288,16 @@ class PlanHelperTests(unittest.TestCase):
         self.assertEqual(tempo, structured_run_steps(session(tempo)))
         # One step, whatever its target: its execution is the whole-run average.
         self.assertIsNone(structured_run_steps(session([_work("輕鬆跑", seconds=2400, target=PACE)])))
-        # Several steps, none with a pace: nothing structured to read a pace against.
+        # Several steps, all open, no repeat: nothing prescribed to read against.
         self.assertIsNone(structured_run_steps(session([_work("暖身", seconds=600), _work("輕鬆", seconds=1200)])))
+        # A repeat qualifies whatever its targets: hill repeats by effort, distance reps.
+        hills = [_work("暖身", seconds=600), {"kind": "repeat", "repetitions": 6, "steps": [
+            _work("上坡", seconds=60), _work("下坡走", seconds=90)]}]
+        self.assertEqual(hills, structured_run_steps(session(hills)))
+        # So does a step held to a heart-rate ceiling.
+        hr = [_work("暖身", seconds=600), _work("穩定", seconds=1800,
+              target={"kind": "hr_ceiling", "unit": "bpm", "ceiling_bpm": 150})]
+        self.assertEqual(hr, structured_run_steps(session(hr)))
         self.assertIsNone(structured_run_steps(session(STEPS, sport="cycling")))
 
     def test_the_week_is_authoritative_over_the_same_session_in_the_chain(self):
@@ -319,13 +346,24 @@ class _Provider:
         self.files = files or {}
         self.segments = segments or {}
         self.file_requests: list[str] = []
+        self.dry = False
+        self.after_dry: list[str] = []
 
     def __call__(self, request: urllib.request.Request) -> ProviderResponse:
         url = request.full_url
+        if self.dry:
+            self.after_dry.append(url)
+            raise urllib.error.HTTPError(url, 429, "status", {}, None)
         if url.endswith("/file"):
             activity_id = url.split("/")[-2]
             self.file_requests.append(activity_id)
             answer = self.files.get(activity_id, fit_fixtures.fit_file_without_sets())
+            if answer == "timeout":
+                raise urllib.error.URLError(TimeoutError("timed out"))
+            if answer == "dry":
+                # The shared pool runs out here: this and every later request is a 429.
+                self.dry = True
+                raise urllib.error.HTTPError(url, 429, "status", {}, None)
             if isinstance(answer, int):
                 raise urllib.error.HTTPError(url, answer, "status", {}, None)
             return ProviderResponse(answer)
@@ -355,6 +393,7 @@ def _read(provider: _Provider, sessions: list[dict[str, Any]], confirmed=None, *
 
 
 QUALITY = [_session("run-quality", "2026-01-07", STEPS, "ev-quality")]
+OWNER = "/data/owners/owner-1"
 GOOD_FILE = fit_fixtures.fit_file_with_laps(_laps_for([360, 356, 384, 331]))
 
 
@@ -494,6 +533,37 @@ class SourceReadTests(unittest.TestCase):
         )
         self.assertTrue(all("budget" in item["reason"] for item in domain.step_execution["unreadable"]))
 
+    def test_a_pool_that_runs_dry_at_the_step_read_does_not_fail_the_build(self):
+        """The step read is the last provider read, so a dry pool there has nothing
+        after it to fail: the build completes with the runs named."""
+        provider = _Provider([_run("i-quality", "2026-01-07", paired="ev-quality")], {"i-quality": "dry"})
+
+        domain = _read(provider, QUALITY)
+
+        self.assertEqual([], provider.after_dry)
+        self.assertEqual([], domain.step_execution["sessions"])
+        self.assertIn("budget", domain.step_execution["unreadable"][0]["reason"])
+
+    def test_a_download_that_times_out_costs_that_run_only(self):
+        provider = _Provider([_run("i-quality", "2026-01-07", paired="ev-quality")], {"i-quality": "timeout"})
+
+        domain = _read(provider, QUALITY)
+
+        self.assertEqual(["i-quality", "i-quality"], provider.file_requests)  # one retry
+        self.assertEqual("its original file could not be read", domain.step_execution["unreadable"][0]["reason"])
+
+    def test_segments_emptied_by_de_duplication_stay_an_object(self):
+        segment = {"type": "WORK", "distance": 1000.0, "moving_time": 360, "average_speed": 2.78,
+                   "average_heartrate": 165, "max_heartrate": 172, "min_heartrate": 150}
+        provider = _Provider(
+            [_run("i-quality", "2026-01-07", paired="ev-quality")], {"i-quality": GOOD_FILE},
+            {"i-quality": [segment, dict(segment)]},
+        )
+
+        domain = _read(provider, QUALITY)
+
+        self.assertEqual([], domain.segment_execution["activities"])
+
     def test_a_read_by_step_is_not_repeated_in_the_segments_and_one_that_failed_keeps_them(self):
         segment = {"type": "WORK", "distance": 1000.0, "moving_time": 360, "average_speed": 2.78,
                    "average_heartrate": 165, "max_heartrate": 172, "min_heartrate": 150}
@@ -540,8 +610,8 @@ class CacheTests(unittest.TestCase):
         cache = StepRowsCache()
         first, second = self._provider(), self._provider()
 
-        a = _read(first, QUALITY, cache=cache).step_execution
-        b = _read(second, QUALITY, cache=cache).step_execution
+        a = _read(first, QUALITY, cache=cache, namespace=OWNER).step_execution
+        b = _read(second, QUALITY, cache=cache, namespace=OWNER).step_execution
 
         self.assertEqual(["i-quality"], first.file_requests)
         self.assertEqual([], second.file_requests)
@@ -549,10 +619,11 @@ class CacheTests(unittest.TestCase):
 
     def test_another_athlete_never_reads_these_rows(self):
         cache = StepRowsCache()
-        _read(self._provider(), QUALITY, cache=cache)
+        _read(self._provider(), QUALITY, cache=cache, namespace=OWNER)
         other = self._provider()
 
-        _read(other, QUALITY, cache=cache, credentials=IntervalsCredentials("synthetic-key-2", "i9"))
+        _read(other, QUALITY, cache=cache, credentials=IntervalsCredentials("synthetic-key-2", "i9"),
+              namespace="/data/owners/someone-else")
 
         self.assertEqual(["i-quality"], other.file_requests)
 
@@ -570,22 +641,22 @@ class CacheTests(unittest.TestCase):
 
     def test_a_session_whose_steps_changed_is_aligned_again(self):
         cache = StepRowsCache()
-        _read(self._provider(), QUALITY, cache=cache)
+        _read(self._provider(), QUALITY, cache=cache, namespace=OWNER)
         rewritten = [_session("run-quality", "2026-01-07", [*STEPS[:2], _work("緩和", seconds=900)], "ev-quality")]
         again = self._provider()
 
-        _read(again, rewritten, cache=cache)
+        _read(again, rewritten, cache=cache, namespace=OWNER)
 
         self.assertEqual(["i-quality"], again.file_requests)
 
     def test_rows_expire_after_their_time(self):
         now = [0.0]
         cache = StepRowsCache(ttl_seconds=60, clock=lambda: now[0])
-        _read(self._provider(), QUALITY, cache=cache)
+        _read(self._provider(), QUALITY, cache=cache, namespace=OWNER)
         now[0] = 61.0
         later = self._provider()
 
-        _read(later, QUALITY, cache=cache)
+        _read(later, QUALITY, cache=cache, namespace=OWNER)
 
         self.assertEqual(["i-quality"], later.file_requests)
 
@@ -597,22 +668,54 @@ class CacheTests(unittest.TestCase):
         self.assertEqual(2, len(cache))
         self.assertIsNone(cache.get(("i0", "i-0", "d")))
 
-    def test_an_observed_reason_is_kept_and_still_named(self):
+    def test_a_reason_a_file_could_not_be_read_is_not_kept(self):
+        """A truncated download reads like a file with no steps; the next build asks again."""
         cache = StepRowsCache()
-        _read(self._provider(fit_fixtures.fit_file_without_sets()), QUALITY, cache=cache)
+        _read(self._provider(fit_fixtures.fit_file_without_sets()), QUALITY, cache=cache, namespace=OWNER)
         again = self._provider(fit_fixtures.fit_file_without_sets())
 
-        domain = _read(again, QUALITY, cache=cache)
+        domain = _read(again, QUALITY, cache=cache, namespace=OWNER)
 
-        self.assertEqual([], again.file_requests)
+        self.assertEqual(["i-quality"], again.file_requests)
         self.assertIn("no lap carries a workout step", _notes(domain)[0])
+
+    def test_without_an_owner_nothing_is_kept(self):
+        """Every hosted token reads as athlete "0": no namespace, no cache."""
+        cache = StepRowsCache()
+        _read(self._provider(), QUALITY, cache=cache)
+        again = self._provider()
+
+        _read(again, QUALITY, cache=cache)
+
+        self.assertEqual(["i-quality"], again.file_requests)
+        self.assertEqual(0, len(cache))
+
+    def test_expired_rows_leave_on_a_write_too(self):
+        now = [0.0]
+        cache = StepRowsCache(ttl_seconds=60, clock=lambda: now[0])
+        cache.put(("/data/owners/gone", "i-1", "d"), "rows", [])
+        now[0] = 61.0
+
+        cache.put(("/data/owners/other", "i-2", "d"), "rows", [])
+
+        self.assertEqual(1, len(cache))
+
+    def test_expired_rows_of_another_owner_leave_on_a_read(self):
+        now = [0.0]
+        cache = StepRowsCache(ttl_seconds=60, clock=lambda: now[0])
+        cache.put(("/data/owners/gone", "i-1", "d"), "rows", [])
+        now[0] = 61.0
+
+        self.assertIsNone(cache.get(("/data/owners/other", "i-2", "d")))
+
+        self.assertEqual(0, len(cache))
 
     def test_a_provider_failure_is_not_kept(self):
         cache = StepRowsCache()
-        _read(self._provider(500), QUALITY, cache=cache)
+        _read(self._provider(500), QUALITY, cache=cache, namespace=OWNER)
         retry = self._provider()
 
-        domain = _read(retry, QUALITY, cache=cache)
+        domain = _read(retry, QUALITY, cache=cache, namespace=OWNER)
 
         self.assertEqual(["i-quality"], retry.file_requests)
         self.assertEqual(1, len(domain.step_execution["sessions"]))

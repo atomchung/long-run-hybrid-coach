@@ -5,7 +5,7 @@ proposal binds its bytes, and the retained copy a confirmation names is the same
 it always was. What changed is that the *response* no longer has to be that object.
 
 **What this buys, measured rather than assumed.** A heavy account's whole
-CoachContext is 64,398 characters. A day-and-week read is 40,344, a day read 25,660 and
+CoachContext is 64,521 characters. A day-and-week read is 40,467, a day read 25,701 and
 a stored-record correction 11,192. That peak is the thing that has actually broken:
 issue #233 recorded a 77,166-character result past a client's own per-result limit, and
 #355 a 38.2 KB context the model could not echo back to author against. Neither failure

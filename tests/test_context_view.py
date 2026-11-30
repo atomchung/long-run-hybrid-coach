@@ -73,10 +73,10 @@ READ_CEILINGS: dict[tuple[str, ...], int] = {
     # owner accepted that cost before the field was built.
     #
     # Raised again for issue #575, measured on this fixture: `week` and `cycle` carry every
-    # step of the three most recent structured runs (3,673), `today` the newest of them,
+    # step of the three most recent structured runs (3,812), `today` the newest of them,
     # and every cycle_sessions row names its cycle. The default read pays the three once.
-    DEFAULT_READ: 40_500,
-    ("today",): 25_700,
+    DEFAULT_READ: 40_600,
+    ("today",): 25_800,
     ("week",): 22_200,
     ("cycle",): 26_600,
     ("strength",): 15_000,

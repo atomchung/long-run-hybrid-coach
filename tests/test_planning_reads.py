@@ -181,6 +181,17 @@ class EarlierCycleAttachmentTests(unittest.TestCase):
 
         self.assertNotIn(("2026-08-10", "run-easy-03"), found)
 
+    def test_a_recorded_session_still_counts_among_the_days_prescriptions(self):
+        """Two prescriptions that day, one recorded and its run gone: the remaining run is
+        not one reading of the day, so it is owned by neither."""
+        actuals = [_actual("intervals:i-2", "2026-08-27")]
+        entries = [_entry("run-quality-03", "2026-08-27", "intervals:i-gone"), _entry("run-easy-03", "2026-08-27")]
+
+        found = earlier_cycle_attachments(actuals, entries)
+
+        self.assertEqual((None, "recorded"), found[("2026-08-10", "run-quality-03")])
+        self.assertNotIn(("2026-08-10", "run-easy-03"), found)
+
     def test_the_actuals_it_is_handed_are_never_attached(self):
         """Display only: the rows reconciliation reads keep saying unattached."""
         actuals = [_actual("intervals:i-ran", "2026-08-27")]
@@ -305,6 +316,77 @@ class EarlierCycleStatementsTests(WritesStayInTheCurrentCycleTests):
         self.assertEqual("athlete_confirmed_not_trained", earlier["activity_evidence"])
         self.assertEqual("missed", earlier["match_status"])
         self.assertFalse([u for u in self.stated["unknowns"] if u.startswith("current_calendar.run-easy-03")])
+
+
+class ConfirmedPairCycleTests(unittest.TestCase):
+    """An athlete-confirmed pair names the cycle it was made in, and a commit that
+    cannot say its cycle keeps the pair rather than failing the build."""
+
+    def _confirmation(self, root: Path, commit: str, plan: dict | None) -> None:
+        from garmin_coach_loop.validation import activity_match_event_id
+
+        folder = root / "commits" / commit
+        folder.mkdir(parents=True)
+        event = {
+            "plan_id": "plan-1",
+            "session_id": "run-quality-01",
+            "event_id": activity_match_event_id("plan-1", "run-quality-01", "intervals:i-1", confirmed=True),
+            "evidence": [{"field": "athlete_confirmation.run-quality-01.intervals:i-1", "observation": "x"}],
+        }
+        (folder / "event.json").write_text(json.dumps(event), encoding="utf-8")
+        if plan is not None:
+            (folder / "plan.json").write_text(json.dumps(plan), encoding="utf-8")
+
+    def _pairs(self, plan: dict | None) -> list[dict]:
+        from garmin_coach_loop.reconcile import ATHLETE_CONFIRMED_ACTIVITY_MATCH, confirmed_activity_matches
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._confirmation(root, "00000001-a", plan)
+            history = {"revisions": [{"commit": "00000001-a", "reason_codes": [ATHLETE_CONFIRMED_ACTIVITY_MATCH]}]}
+            with mock.patch("garmin_coach_loop.reconcile.history_store", return_value=history):
+                return confirmed_activity_matches(root, "plan-1")
+
+    def test_the_pair_names_the_cycle_its_commit_was_in(self):
+        [pair] = self._pairs(_plan("2026-08-10", "2026-08-24", []))
+
+        self.assertEqual("2026-08-10", pair["cycle_start"])
+
+    def test_a_commit_without_its_plan_keeps_the_pair_with_no_cycle(self):
+        [pair] = self._pairs(None)
+
+        self.assertEqual(("intervals:i-1", None), (pair["activity_id"], pair["cycle_start"]))
+
+
+class RecordedButAbsentTests(unittest.TestCase):
+    def test_a_recorded_run_not_in_the_read_is_named_as_unreadable(self):
+        from tests.test_step_execution import WINDOW, CREDENTIALS, STEPS, _Provider
+        from garmin_coach_loop.source_intervals import fetch_domain
+
+        entry = _entry("run-quality-03", "2026-01-05", "intervals:i-gone")
+        entry["session"]["plan"] = {"kind": "time_axis", "steps": STEPS}
+        domain = fetch_domain(CREDENTIALS, WINDOW, fetch=_Provider([]), match_pool=[],
+                              earlier_sessions=[entry], cycle_start="2026-01-12")
+
+        self.assertEqual([], domain.step_execution["sessions"])
+        [named] = domain.step_execution["unreadable"]
+        self.assertEqual(("intervals:i-gone", "2026-01-05", "its recorded activity is not in this read"),
+                         (named["activity_id"], named["date"], named["reason"]))
+
+
+class SessionDetailFocusTests(unittest.TestCase):
+    def test_a_focus_on_a_stepped_day_returns_its_steps_and_no_second_copy(self):
+        from tests.test_context_budget import _heavy_context, AS_OF_DATE
+
+        context = _heavy_context()
+        day = AS_OF_DATE.isoformat()
+        fields, _ = context_view.group_slice(context, ("session_detail",))
+        narrowed, _ = context_view.focus_slice(context, dict(fields), context_view.parse_focus({"dates": [day]}))
+
+        self.assertIn(day, [s["date"] for s in narrowed["step_execution"]["sessions"]])
+        # Read by step, the day has no segments: a field with nothing kept is left out.
+        segments = narrowed.get("segment_execution", {}).get("activities", [])
+        self.assertNotIn(day, [a["date"] for a in segments])
 
 
 class TodayReadTests(unittest.TestCase):

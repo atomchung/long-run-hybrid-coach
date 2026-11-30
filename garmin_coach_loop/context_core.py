@@ -1000,13 +1000,15 @@ STRONG_ATTACHMENTS = frozenset({"matched", "owned", "athlete_confirmed"})
 def structured_run_steps(session: Any) -> list[dict[str, Any]] | None:
     """A running session's steps when its plan is structured, otherwise ``None``.
 
-    Structured is a property of the plan, never a kind of session: more than one work
-    step, and at least one of them holding a pace target. Intervals, hills and a tempo
-    block between a warm-up and a cool-down all qualify; an easy run of one step does
-    not, whatever its target, because a one-step run's execution is its whole-run
-    average and ``recent_actuals`` already carries that. What ``step_execution`` aligns a
-    run's laps to (issues #562, #575): the watch writes each lap under the index of the
-    workout step it was in, and that index means something only against this list.
+    Structured is a property of the plan, never a kind of session: more than one step,
+    and either a repeat block or at least one step whose target is not open (a pace or
+    a heart-rate ceiling). Intervals and hill repeats prescribed by pace, effort or
+    heart rate, and a tempo block between a warm-up and a cool-down, all qualify. Left
+    out: a one-step run, whatever its target, because its execution is the whole-run
+    average ``recent_actuals`` already holds; and a run of several steps that are all
+    open with no repeat among them. What ``step_execution`` aligns a run's laps to
+    (issues #562, #575): the watch writes each lap under the index of the workout step
+    it was in, and that index means something only against this list.
     """
     if not isinstance(session, dict) or session.get("sport") != "running":
         return None
@@ -1021,7 +1023,9 @@ def structured_run_steps(session: Any) -> list[dict[str, Any]] | None:
         for child in (step.get("steps") or [] if step.get("kind") == "repeat" else [step])
         if isinstance(child, dict)
     ]
-    if len(work) < 2 or not any((child.get("target") or {}).get("kind") == "pace" for child in work):
+    has_repeat = any(isinstance(step, dict) and step.get("kind") == "repeat" for step in steps)
+    targeted = any((child.get("target") or {}).get("kind") not in (None, "open") for child in work)
+    if len(work) < 2 or not (has_repeat or targeted):
         return None
     return steps
 
@@ -1118,10 +1122,11 @@ def earlier_cycle_attachments(
     # One cycle at a time: a session id names one session only inside its cycle. Every
     # run is offered, recorded ones included, so the one-run test of a day counts the day
     # as it was; a match that lands on a run another session recorded is dropped.
+    # Recorded sessions stay in the pool, so the one-session test of a day counts every
+    # prescription it held; what the matcher says about a recorded one is not used.
     cycles: dict[str, list[dict[str, Any]]] = {}
     for entry in entries:
-        if not isinstance(entry.get("recorded_activity_id"), str):
-            cycles.setdefault(entry["cycle_start"], []).append(entry["session"])
+        cycles.setdefault(entry["cycle_start"], []).append(entry["session"])
     for cycle_start, sessions in cycles.items():
         for actual in strongly_attached_actuals(recent_actuals, sessions, None):
             key = (cycle_start, actual.get("planned_session_id"))

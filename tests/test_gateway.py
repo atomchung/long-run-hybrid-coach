@@ -13146,6 +13146,13 @@ class GatewayProviderRequestBudgetTests(GatewayTestCase):
             "moving_time": 3000, "distance": 10000.0, "average_speed": 3.33,
             "average_heartrate": 160, "paired_event_id": "ev-quality-01",
         }]
+        # Laps under the plan's own steps: warm-up 0, the repeat's two children 1 and 2
+        # five times over, cool-down 4. Only an alignment that read is kept.
+        self.fake.files_by_activity["i9100"] = fit_fixtures.fit_file_with_laps(
+            [(0, 720, 1700, 135, 142)]
+            + [lap for _ in range(5) for lap in ((1, 360, 1000, 165, 172), (2, 120, 250, 150, 158))]
+            + [(4, 480, 1050, 140, 146)]
+        )
 
         self.route("session", body={"read": "all"}, token=TOKEN_A)
         first = self.provider_gets().count("/activity/i9100/file")
@@ -13193,7 +13200,8 @@ class GatewayProviderRequestBudgetTests(GatewayTestCase):
         self.assertEqual(2, payload["plan_state"]["plan_version"])
         # The plan moved and the context was rebuilt against it, and none of that is
         # visible from the provider's side: one of each endpoint, not two. The file is
-        # the structured run's original upload, read for its repetitions (issue #562).
+        # the structured run's original upload, read for its steps (issues #562, #575),
+        # and read last, so a pool that runs dry there has no read after it to fail.
         self.assertEqual(
             [
                 "/activities",
@@ -13201,8 +13209,8 @@ class GatewayProviderRequestBudgetTests(GatewayTestCase):
                 "/activity/i9100/intervals",
                 "/activity/i9100/streams",
                 "/pace-curves",
-                "/activity/i9100/file",
                 "/sport-settings",
+                "/activity/i9100/file",
             ],
             self.provider_gets(),
         )

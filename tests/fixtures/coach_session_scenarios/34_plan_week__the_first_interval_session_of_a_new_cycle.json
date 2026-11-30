@@ -8,10 +8,10 @@
     "GET /activities?oldest=2026-08-01&newest=2026-09-11",
     "GET /wellness?oldest=2026-08-01&newest=2026-09-11",
     "GET /pace-curves?type=Run&curves=r.2026-08-01.2026-09-11",
+    "GET /sport-settings",
     "GET /activity/i-interval-03/file",
     "GET /activity/i-interval-02/file",
-    "GET /activity/i-interval-01/file",
-    "GET /sport-settings"
+    "GET /activity/i-interval-01/file"
   ],
   "raised": null,
   "response": {
@@ -680,6 +680,7 @@
           {
             "activity_id": "intervals:i-interval-03",
             "activity_source": "matched_now",
+            "after_workout": null,
             "cycle_start": "2026-08-10",
             "date": "2026-08-27",
             "label": null,
@@ -843,6 +844,7 @@
           {
             "activity_id": "intervals:i-interval-02",
             "activity_source": "matched_now",
+            "after_workout": null,
             "cycle_start": "2026-08-10",
             "date": "2026-08-20",
             "label": null,
@@ -990,6 +992,7 @@
           {
             "activity_id": "intervals:i-interval-01",
             "activity_source": "matched_now",
+            "after_workout": null,
             "cycle_start": "2026-08-10",
             "date": "2026-08-13",
             "label": null,

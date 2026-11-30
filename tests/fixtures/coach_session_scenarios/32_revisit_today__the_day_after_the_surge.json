@@ -9,8 +9,8 @@
     "GET /activity/i-quality-surge-01/intervals",
     "GET /activity/i-quality-surge-01/streams?types=heartrate,velocity_smooth,cadence,stance_time",
     "GET /pace-curves?type=Run&curves=r.2026-07-04.2026-08-14",
-    "GET /activity/i-quality-surge-01/file",
-    "GET /sport-settings"
+    "GET /sport-settings",
+    "GET /activity/i-quality-surge-01/file"
   ],
   "raised": null,
   "response": {
@@ -454,7 +454,13 @@
       },
       "run_drift": null,
       "schema_version": "1.2",
-      "segment_execution": null,
+      "segment_execution": {
+        "activities": [],
+        "full_detail_start": "2026-08-01",
+        "source": "intervals-icu-api",
+        "window_end": "2026-08-14",
+        "window_start": "2026-07-18"
+      },
       "set_structure": null,
       "sources": [
         {
@@ -487,6 +493,14 @@
           {
             "activity_id": "intervals:i-quality-surge-01",
             "activity_source": "reconciled",
+            "after_workout": [
+              1,
+              140,
+              190,
+              737,
+              124,
+              130
+            ],
             "cycle_start": "2026-08-10",
             "date": "2026-08-13",
             "label": null,

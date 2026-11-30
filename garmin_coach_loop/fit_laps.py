@@ -1,4 +1,4 @@
-"""Read a structured run's repetitions out of the watch's original FIT file.
+"""Read every step of a structured run out of the watch's original FIT file.
 
 A watch running a delivered workout writes every lap under the workout step it was
 in: lap field 71, ``wkt_step_index``. The provider's own lap grouping
@@ -52,16 +52,16 @@ WORKOUT_ENDED_STEP_INDEX = 0xFFFF
 
 _INVALID = {1: 0xFF, 2: 0xFFFF, 4: 0xFFFFFFFF}
 
-# One row per occurrence of a step inside a repeat block, in the order the contract
-# declares (``validation.STEP_ROW_FIELDS``); ``rep`` is which pass through the
-# block it was.
+# One row per occurrence of a step, in the order the contract declares
+# (``validation.STEP_ROW_FIELDS``); ``pass`` is which pass through its repeat block it
+# was, and 1 for a step outside one.
 
 
 class StepsUnreadable(ValueError):
-    """The laps carry step indices, but they cannot be read as this plan's repetitions.
+    """The laps carry step indices, but they cannot be read as this plan's steps.
 
     ``observed`` says what was seen, as the unknowns line states it: a lap under an index
-    the plan has no work step for, laps out of the plan's order (an extra pass, a return
+    the plan has no step for, laps out of the plan's order (an extra pass, a return
     to a repeat after the cool-down), or a repeat of a single step, whose repetitions
     share one index and cannot be told from one repetition the watch split in two.
     Reporting these laps under the plan's step names would be inventing which step and
@@ -245,10 +245,31 @@ def steps_from_laps(payload: bytes, steps: list[dict[str, Any]]) -> list[dict[st
     return shaped
 
 
+def laps_after_workout(payload: bytes) -> list[int | None] | None:
+    """One row for every lap recorded after the workout ended, summed, or ``None``.
+
+    The watch writes them under no step (65535) once the workout's steps are done, so
+    they are no step of the plan; they are what was run after it -- sometimes many
+    minutes, faster or slower than the prescription -- and nothing else holds them
+    once the run is read by step.
+    """
+    laps = iter_messages(payload, LAP_MESSAGE)
+    after = _Occurrence(1)
+    indexed = False
+    for lap in laps:
+        if _valid(lap.get(_FIELD_STEP_INDEX), 2) is not None:
+            indexed = True
+            after = _Occurrence(1)  # only what follows the last indexed lap
+        elif indexed:
+            after.laps.append(lap)
+    return after.row() if after.laps else None
+
+
 __all__ = [
     "FitParseError",
     "STEP_ROW_FIELDS",
     "StepsUnreadable",
     "WORKOUT_ENDED_STEP_INDEX",
+    "laps_after_workout",
     "steps_from_laps",
 ]

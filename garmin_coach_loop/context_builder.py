@@ -506,7 +506,7 @@ def build_context_with_domain(
     confirmed_matches = [
         pair
         for pair in confirmed_activity_matches(state_dir, plan["plan_id"])
-        if pair.get("cycle_start") == current_cycle_start
+        if pair.get("cycle_start") in (current_cycle_start, None)
     ]
     # The weeks before this cycle began (issue #575). The chain is read back across the
     # cycle boundary -- six weeks for the repetitions the provider read covers, four for

@@ -3758,7 +3758,7 @@
     "step_execution": {
       "type": "object",
       "additionalProperties": false,
-      "description": "The most recent structured runs, at most three and newest first, each with every step its plan prescribed and what the watch recorded under it: the warm-up, each pass of each step inside a repeat, a steady block, the cool-down. Structured is a property of the plan -- more than one step, at least one with a pace target -- not a kind of session. A run is the one reconciliation attaches to the session -- the provider's pairing, the product's own evidence, or the athlete's confirmation -- never the calendar date alone; for a session of an earlier cycle it is the activity that cycle recorded, or one matched now when it recorded none, and activity_source says which. Read from each watch's original file, where every lap carries the workout step it was recorded under, aligned to the step list the product delivered for that session; laps recorded back to back under one step are summed into one pass. A repeat with fewer rows than its repetitions is one where the watch recorded fewer passes than the plan prescribed; a step with no rows had no lap recorded under it. Laps run after the workout ended are not here. A read of today alone carries the newest session and names in omitted the older ones the week, cycle and session_detail reads carry. A run that was attached and could not be read by step is in unreadable with what was observed; with both lists empty, no structured run was attached in the window. A run read here is not repeated in segment_execution, which keeps the runs that could not be read by step.",
+      "description": "The most recent structured runs, at most three and newest first, each with every step its plan prescribed and what the watch recorded under it: the warm-up, each pass of each step inside a repeat, a steady block, the cool-down. Structured is a property of the plan, not a kind of session: more than one step, and a repeat block or a step whose target is not open. Not read here: a one-step run, whose whole-run average is in recent_actuals, and a run of open steps with no repeat. A run is the one reconciliation attaches to the session -- the provider's pairing, the product's own evidence, or the athlete's confirmation -- never the calendar date alone; for a session of an earlier cycle it is the activity that cycle recorded, or one matched now when it recorded none, and activity_source says which. Read from each watch's original file, where every lap carries the workout step it was recorded under, aligned to the step list the product delivered for that session; laps recorded back to back under one step are summed into one pass. A repeat with fewer rows than its repetitions is one where the watch recorded fewer passes than the plan prescribed; a step with no rows had no lap recorded under it. Laps run after the workout ended are summed into after_workout. A read of today alone carries the newest session and names in omitted the older ones the week, cycle and session_detail reads carry. A run that was attached and could not be read by step is in unreadable with what was observed; with both lists empty, no structured run was attached in the window. A run read here is not repeated in segment_execution, which keeps the runs that could not be read by step.",
       "required": [
         "source",
         "window_start",
@@ -3887,7 +3887,8 @@
         "cycle_start",
         "activity_source",
         "recorded_indoors",
-        "steps"
+        "steps",
+        "after_workout"
       ],
       "properties": {
         "activity_id": {
@@ -3946,6 +3947,17 @@
               }
             ]
           }
+        },
+        "after_workout": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "array"
+            }
+          ],
+          "description": "Every lap recorded after the workout's steps were done, summed into one row in row_fields order, or null when there were none. No step of the plan; what was run after it."
         }
       }
     },

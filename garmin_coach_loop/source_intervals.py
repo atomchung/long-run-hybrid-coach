@@ -45,7 +45,7 @@ from .context_core import (
     strongly_attached_actuals,
     structured_run_steps,
 )
-from .fit_laps import StepsUnreadable, steps_from_laps
+from .fit_laps import StepsUnreadable, laps_after_workout, steps_from_laps
 from .fit_sets import FitParseError, summarise_sets
 from .store import REPO_ROOT
 from .validation import (
@@ -1935,8 +1935,9 @@ def _build_set_structure(
         # A finished strength session's file does not change either, so the gateway keeps
         # what it was read into beside the structured runs' rows (issue #575): a summary,
         # or that it held none or could not be parsed -- never the file.
-        key = (cache_namespace or str(credentials.athlete_id), activity_id, "set_structure")
-        held = cache.get(key) if cache is not None else None
+        usable = cache if cache_namespace else None
+        key = (cache_namespace or "", activity_id, "set_structure")
+        held = usable.get(key) if usable is not None else None
         if held is None:
             try:
                 payload = _get_activity_bytes(activity_id, "/file", credentials, fetch=fetch)
@@ -1948,8 +1949,10 @@ def _build_set_structure(
                 held = ("summary", summarise_sets(payload))
             except FitParseError:
                 held = ("unparsed", None)
-            if cache is not None:
-                cache.put(key, *held)
+            # Only a summary is kept: a file that held no sets or could not be parsed
+            # may have been a truncated download, so the next build asks again.
+            if usable is not None and held[1] is not None:
+                usable.put(key, *held)
         kind, summary = held
         if kind == "unparsed":
             failed += 1
@@ -1991,9 +1994,12 @@ class StepRowsCache:
     change and the rows depend only on it and on the session's steps, so the key is the
     owner (the owner's store, as the gateway names it), the activity and a digest of the
     steps: a plan revision that rewrites a session's steps is aligned again, and one
-    process serving many athletes never hands one owner's rows to another. What is kept is the aligned rows, or the observed
-    reason there are none -- never the file, which is parsed and dropped (AGENTS.md 2).
-    Nothing is written to disk or to the owner store, and a provider failure is not kept.
+    process serving many athletes never hands one owner's rows to another. Only what a
+    file was read into is kept -- never the file, which is parsed and dropped (AGENTS.md
+    2), and never a reason it could not be read, since a truncated download or an error
+    page reads the same way, so the next build downloads again. Nothing is written to
+    disk or to the owner store, and nothing is kept without the owner's namespace --
+    every hosted token reads as athlete "0".
     """
 
     # Twenty-four hours, and not longer, although nothing it holds goes stale: the key
@@ -2002,7 +2008,8 @@ class StepRowsCache:
     # deleted account's rows may stay in this process. Deletion runs in another process
     # (`delete-owner`), so it cannot reach this memory; from the deletion on the rows are
     # unreachable, because the key's owner store is gone and a returning athlete gets a
-    # new one, and within a day they are gone. The cost is one cold build per athlete per
+    # new one, and once a day has passed they are removed by the next read or write of
+    # this cache, whichever owner it is for. The cost is one cold build per athlete per
     # day; 512 entries bound the memory either way.
     def __init__(
         self,
@@ -2019,21 +2026,27 @@ class StepRowsCache:
         )
         self._lock = threading.Lock()
 
+    def _sweep(self, now: float) -> None:
+        # Every expired entry, on every read and write, not only the one asked for: rows
+        # of an owner nobody asks for again leave at the next use of this cache.
+        for stale in [k for k, (stored_at, _, _) in self._entries.items() if now - stored_at > self._ttl]:
+            del self._entries[stale]
+
     def get(self, key: tuple[str, str, str]) -> tuple[str, Any] | None:
         with self._lock:
+            self._sweep(self._clock())
             held = self._entries.get(key)
             if held is None:
                 return None
-            stored_at, kind, value = held
-            if self._clock() - stored_at > self._ttl:
-                del self._entries[key]
-                return None
+            _, kind, value = held
             self._entries.move_to_end(key)
             return kind, copy.deepcopy(value)
 
     def put(self, key: tuple[str, str, str], kind: str, value: Any) -> None:
         with self._lock:
-            self._entries[key] = (self._clock(), kind, copy.deepcopy(value))
+            now = self._clock()
+            self._sweep(now)
+            self._entries[key] = (now, kind, copy.deepcopy(value))
             self._entries.move_to_end(key)
             while len(self._entries) > self._max:
                 self._entries.popitem(last=False)
@@ -2055,26 +2068,34 @@ def _aligned_steps(
     """``("rows", steps)``, or why there are none: ``("no_index", None)``,
     ``("unparsed", None)`` or ``("unreadable", observed)``. A provider failure raises
     ``ContextBuildError`` and is not remembered."""
-    key = (namespace or str(credentials.athlete_id), activity_id, _steps_digest(steps))
-    held = cache.get(key) if cache is not None else None
+    usable = cache if namespace else None
+    key = (namespace or "", activity_id, _steps_digest(steps))
+    held = usable.get(key) if usable is not None else None
     if held is not None:
         return held
     payload = _get_activity_bytes(activity_id, "/file", credentials, fetch=fetch)
     try:
         aligned = steps_from_laps(payload, steps)
-        outcome: tuple[str, Any] = ("no_index", None) if aligned is None else ("rows", aligned)
+        outcome: tuple[str, Any] = (
+            ("no_index", None)
+            if aligned is None
+            else ("rows", {"steps": aligned, "after_workout": laps_after_workout(payload)})
+        )
     except FitParseError:
         outcome = ("unparsed", None)
     except StepsUnreadable as exc:
         outcome = ("unreadable", exc.observed)
-    if cache is not None:
-        cache.put(key, *outcome)
+    if usable is not None and outcome[0] == "rows":
+        usable.put(key, *outcome)
     return outcome
 
 
-# How many structured runs `step_execution` reads. Each costs one original-file
-# download on every build, whatever the turn reads, and three is what the planning reads
-# were agreed to carry: the last three sessions a next one is prescribed from (#575).
+# How many structured runs `step_execution` reads. Each is one original-file download
+# the first time a build reads it; the gateway keeps what an alignment read
+# (`StepRowsCache`), so later builds of the same owner download it again only once that
+# expires, while the CLI, which keeps nothing between builds, downloads it every build.
+# Three is what the planning reads were agreed to carry: the last three sessions a next
+# one is prescribed from (#575).
 _MAX_STEP_SESSIONS = 3
 
 
@@ -2094,20 +2115,25 @@ def _build_step_execution(
     step_cache: StepRowsCache | None = None,
     cache_namespace: str | None = None,
 ) -> dict[str, Any]:
-    """The most recent structured runs' repetitions, aligned to their prescribed steps.
+    """Every step of the most recent structured runs, aligned to their prescription.
 
     Up to three runs, newest first, inside the provider's activity window: each one
-    attached to a session whose plan holds a repeat block. A session of the current
+    attached to a session ``structured_run_steps`` accepts -- more than one work step,
+    and a repeat block or a step with a target that is not open. A session of the current
     cycle is attached by this build's reconciliation -- provider pairing, the
     ownership rule or the athlete's confirmation, never the calendar date alone. A
     session of an earlier cycle reads the activity the chain recorded for it while its
     cycle was current, and is matched now only when the chain records nothing
     (``earlier_cycle_attachments``); each session says which. Each is read out of its
-    original upload (``fit_laps``): one request per run, on every build.
+    original upload (``fit_laps``), one download unless ``step_cache`` already holds the
+    alignment for this owner.
 
-    An empty ``sessions`` list means the window held no attached structured run. Each
-    attached run that comes back empty is named in ``unknowns`` as what was observed,
-    and points at ``segment_execution`` only when that field holds the run. The result
+    ``sessions`` and ``unreadable`` both empty means the window held no attached
+    structured run. Every other one is in one of them: an attached run whose file reads
+    as no steps, a run the chain recorded that is no longer in this read, and the runs
+    left when the provider's request budget runs out are named in ``unreadable`` and in
+    ``unknowns``, which points at ``segment_execution`` only when that field holds the
+    run. The result
     is validated here, so an optional read that produced something the contract refuses
     is reported as unreadable rather than failing the whole context.
     """
@@ -2142,9 +2168,23 @@ def _build_step_execution(
     entries = {
         (entry["cycle_start"], entry["session"].get("session_id")): entry for entry in earlier_sessions
     }
+    gone: list[dict[str, Any]] = []
     for key, (actual, source) in earlier_cycle_attachments(recent_actuals, earlier_sessions).items():
-        if actual is not None:  # recorded, and not in this read: nothing to download
+        if actual is not None:
             offer(actual, entries[key]["session"], key[0], source)
+            continue
+        # Recorded, and not in this read: nothing to download, and not nothing attached.
+        session = entries[key]["session"]
+        day = session.get("scheduled_date")
+        if structured_run_steps(session) is not None and isinstance(day, str) and (
+            window.window42_start.isoformat() <= day <= window.window42_end.isoformat()
+        ):
+            gone.append({
+                "activity_id": entries[key]["recorded_activity_id"],
+                "date": day,
+                "planned_session_id": session.get("session_id"),
+                "reason": "its recorded activity is not in this read",
+            })
 
     newest = sorted(candidates.items(), key=lambda item: (item[1][0], item[1][1], item[0]), reverse=True)
     for activity_id, (day, _, session, cycle, source) in newest[:_MAX_STEP_SESSIONS]:
@@ -2209,7 +2249,8 @@ def _build_step_execution(
             "cycle_start": cycle,
             "activity_source": source,
             "recorded_indoors": _recorded_indoors(rows[activity_id]),
-            "steps": blocks,
+            "steps": blocks["steps"],
+            "after_workout": blocks["after_workout"],
         }
         errors: list[str] = []
         _validate_step_execution({**group, "sessions": [entry]}, "step_execution", errors)
@@ -2217,6 +2258,13 @@ def _build_step_execution(
             unreadable("its laps could not be read by step")
             continue
         group["sessions"].append(entry)
+    for item in sorted(gone, key=lambda row: row["date"], reverse=True):
+        notes.append(
+            f"step_execution: the structured run {item['activity_id']} on {item['date']}: "
+            f"{item['reason']}"
+        )
+        group["unreadable"].append(item)
+    group["unreadable"].sort(key=lambda row: row["date"], reverse=True)
     return group
 
 
@@ -2583,24 +2631,6 @@ def fetch_domain(
     best_efforts = _build_best_efforts(
         activities, window, credentials, notes, fetch=active_fetch
     )
-    repetitions = _build_step_execution(
-        activities, recent_actuals, window, credentials, notes, fetch=active_fetch,
-        match_pool=match_pool or [], confirmed_matches=confirmed_matches,
-        earlier_sessions=earlier_sessions or [], cycle_start=cycle_start,
-        step_cache=step_cache, cache_namespace=cache_namespace,
-        segmented_ids=frozenset(
-            item.get("activity_id")
-            for item in (segment_execution or {}).get("activities") or []
-            if isinstance(item, dict)
-        ),
-    )
-    # A run read by its steps is in step_execution and not here (issue #575): the same
-    # laps, grouped by the provider, would be its second copy. A run whose laps could
-    # not be read by step keeps its segments, so no session is left with neither.
-    stepped = {entry["activity_id"] for entry in repetitions["sessions"]}
-    if segment_execution is not None and stepped:
-        kept = [item for item in segment_execution["activities"] if item.get("activity_id") not in stepped]
-        segment_execution = {**segment_execution, "activities": kept} if kept else None
     # One more request, same credential, same read-only GET: the Run sport settings'
     # own max HR, so a later divergence check has both sides to compare (see
     # context_core._max_hr_divergence_note). Authentication and a dry request budget
@@ -2626,6 +2656,29 @@ def fetch_domain(
             _propagate_required_provider_error(exc)
             notes.append(_optional_read_unknown(exc, label="run_sport_settings"))
 
+    # Last of the provider reads, on purpose (issue #575): each structured run's original
+    # file is an optional read, and when the shared request budget runs dry here it gives
+    # way and the build still completes -- nothing after it is left for a dry pool to fail.
+    repetitions = _build_step_execution(
+        activities, recent_actuals, window, credentials, notes, fetch=active_fetch,
+        match_pool=match_pool or [], confirmed_matches=confirmed_matches,
+        earlier_sessions=earlier_sessions or [], cycle_start=cycle_start,
+        step_cache=step_cache, cache_namespace=cache_namespace,
+        segmented_ids=frozenset(
+            item.get("activity_id")
+            for item in (segment_execution or {}).get("activities") or []
+            if isinstance(item, dict)
+        ),
+    )
+    # A run read by its steps is in step_execution and not here (issue #575): the same
+    # laps, grouped by the provider, would be its second copy. A run whose laps could
+    # not be read by step keeps its segments, so no session is left with neither.
+    stepped = {entry["activity_id"] for entry in repetitions["sessions"]}
+    if segment_execution is not None and stepped:
+        kept = [item for item in segment_execution["activities"] if item.get("activity_id") not in stepped]
+        # Kept as an object with what is left, possibly nothing: null would say no
+        # source could produce segments, and this one did.
+        segment_execution = {**segment_execution, "activities": kept}
     return SourceDomain(
         sources=[source_entry],
         freshness_activities="fresh",

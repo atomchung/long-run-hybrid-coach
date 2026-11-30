@@ -9,8 +9,8 @@
     "GET /activity/i-quality-indoor-01/intervals",
     "GET /activity/i-quality-indoor-01/streams?types=heartrate,velocity_smooth,cadence,stance_time",
     "GET /pace-curves?type=Run&curves=r.2026-07-03.2026-08-13",
-    "GET /activity/i-quality-indoor-01/file",
-    "GET /sport-settings"
+    "GET /sport-settings",
+    "GET /activity/i-quality-indoor-01/file"
   ],
   "raised": null,
   "response": {

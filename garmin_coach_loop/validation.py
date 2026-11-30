@@ -315,17 +315,19 @@ SEGMENT_EXECUTION_ACTIVITY_OPTIONAL_FIELDS = (
 )
 # The order every `segment_rows` row is read in, and the only order one may declare.
 SEGMENT_ROW_FIELDS = ("provider_type", "distance_m", "moving_time_sec")
-# step_execution (issue #562): the latest structured run's repeat blocks, one row
-# per repetition of each step, aligned by the workout step the watch recorded each lap
-# under. Exact keys, and no verdict: the validator checks the arithmetic is numbers and
-# that rows are declared in one order. Which child of a repeat is the work, and whether
-# a fast last repetition went against the session's intent, are readings (AGENTS.md 4).
+# step_execution (issues #562, #575): every step of up to three of the most recent
+# structured runs, in the plan's own shape, one row per pass the watch recorded under
+# each step, aligned by the workout step it recorded each lap under; plus one row for
+# the laps run after the workout ended. Exact keys, and no verdict: the validator
+# checks the arithmetic is numbers and that rows are declared in one order. Which step
+# is the work, and whether a fast last repetition went against the session's intent,
+# are readings (AGENTS.md 4).
 STEP_EXECUTION_FIELDS = ("source", "window_start", "window_end", "row_fields", "sessions", "unreadable")
 # One attached run whose laps could not be read by step, and what was observed.
 STEP_UNREADABLE_FIELDS = ("activity_id", "date", "planned_session_id", "reason")
 STEP_SESSION_FIELDS = (
     "activity_id", "date", "planned_session_id", "label", "cycle_start",
-    "activity_source", "recorded_indoors", "steps",
+    "activity_source", "recorded_indoors", "steps", "after_workout",
 )
 # Where a session's attachment came from: this build's reconciliation (the current
 # cycle), the decision the chain recorded while an earlier cycle was current, or a match
@@ -1444,6 +1446,10 @@ def _validate_step_execution(value: Any, field: str, errors: list[str]) -> None:
             _date(session.get("cycle_start"), f"{where_session}.cycle_start", errors)
         _enum(session.get("activity_source"), f"{where_session}.activity_source", set(ACTIVITY_SOURCES), errors)
         _bool_or_null(session.get("recorded_indoors"), f"{where_session}.recorded_indoors", errors)
+        after = session.get("after_workout")
+        if after is not None:
+            if not isinstance(after, list) or len(after) != len(STEP_ROW_FIELDS):
+                errors.append(f"{where_session}.after_workout must be one row of {len(STEP_ROW_FIELDS)} values or null")
         for step_index, raw_step in enumerate(_list(session.get("steps"), f"{where_session}.steps", errors)):
             where = f"{where_session}.steps[{step_index}]"
             step = _mapping(raw_step, where, errors)
