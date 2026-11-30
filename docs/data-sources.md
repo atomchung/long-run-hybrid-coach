@@ -52,8 +52,8 @@ Carries, and is the only source that carries:
 - **Every step of the most recent structured runs**, carried as `step_execution`
   (issues #562, #575): at most three, newest first, inside the provider's six-week
   activity window and across the cycle boundary. Structured is a property of the plan,
-  never a kind of session: more than one step, and a repeat block or a step with a
-  target that is not open, so intervals, hill repeats prescribed by effort, a tempo
+  never a kind of session: any repeat block, or more than one step with one whose
+  target is not open, so intervals, hill repeats prescribed by effort, a tempo
   block held to a pace or heart rate between a warm-up and a cool-down are read alike.
   A one-step run, and a run of open steps with no repeat, are not: their execution is
   the whole-run average `recent_actuals` holds. A run is the one reconciliation attaches to the session — the provider's
@@ -71,10 +71,11 @@ Carries, and is the only source that carries:
   as unreadable rather than guessed at. Every step gets one row per pass the watch
   recorded under it — timer seconds, metres, the pace the watch's average speed gives,
   average and max heart rate — with laps recorded back to back under one step summed;
-  a cell is null when one of those laps did not record it. Laps the watch recorded
-  after the workout ended (under no step) are summed into the session's one
-  `after_workout` row, so running on after the cool-down is not lost when the run
-  leaves `segment_execution`. Only the original upload
+  a cell is null when one of those laps did not record it. Laps recorded after the
+  last lap that carries a workout step are summed into the session's one
+  `after_workout` row, whether the watch marked them as after the workout or gave them
+  no step, so running on after the cool-down is not lost when the run leaves
+  `segment_execution`. Only the original upload
   carries the index: the FIT file intervals.icu generates on download leaves it empty.
   The file holds GPS; only lap messages are parsed, and the bytes are dropped. The
   hosted gateway keeps the aligned rows (never the file) in its own memory for a day,

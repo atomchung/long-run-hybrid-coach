@@ -92,7 +92,7 @@ def confirmed_activity_matches(state_dir: Path | str, plan_id: str) -> list[dict
         # inside its cycle, so a reader of the current cycle keeps only its own.
         # Every decision commit writes one (store._BUNDLE_COMMIT_FILES, which doctor-store
         # holds), but a commit that cannot say its cycle leaves it None rather than
-        # failing the build: the reader then keeps the pair, as it always did.
+        # failing the build, and a reader of the current cycle does not use the pair.
         plan_path = Path(state_dir) / "commits" / revision["commit"] / "plan.json"
         try:
             cycle_start = (json.loads(plan_path.read_text(encoding="utf-8")).get("cycle") or {}).get("start")

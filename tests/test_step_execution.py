@@ -298,6 +298,10 @@ class PlanHelperTests(unittest.TestCase):
         hr = [_work("暖身", seconds=600), _work("穩定", seconds=1800,
               target={"kind": "hr_ceiling", "unit": "bpm", "ceiling_bpm": 150})]
         self.assertEqual(hr, structured_run_steps(session(hr)))
+        # A repeat of one step and nothing else is still a repeat: it goes to alignment,
+        # which says why its passes cannot be told apart, rather than vanishing.
+        strides = [{"kind": "repeat", "repetitions": 6, "steps": [_work("400公尺", meters=400, target=PACE)]}]
+        self.assertEqual(strides, structured_run_steps(session(strides)))
         self.assertIsNone(structured_run_steps(session(STEPS, sport="cycling")))
 
     def test_the_week_is_authoritative_over_the_same_session_in_the_chain(self):
@@ -532,6 +536,21 @@ class SourceReadTests(unittest.TestCase):
             [item["activity_id"] for item in domain.step_execution["unreadable"]],
         )
         self.assertTrue(all("budget" in item["reason"] for item in domain.step_execution["unreadable"]))
+
+    def test_a_lone_repeat_of_one_step_is_named_as_unreadable_not_dropped(self):
+        strides = [{"kind": "repeat", "repetitions": 3, "steps": [_work("400公尺", meters=400, target=PACE)]}]
+        laps = [(0, 100, 400, 160, 168), (0, 99, 400, 162, 170), (0, 98, 400, 163, 171)]
+        provider = _Provider(
+            [_run("i-strides", "2026-01-07", paired="ev-strides")],
+            {"i-strides": fit_fixtures.fit_file_with_laps(laps)},
+        )
+
+        domain = _read(provider, [_session("run-strides", "2026-01-07", strides, "ev-strides")])
+
+        self.assertEqual([], domain.step_execution["sessions"])
+        [named] = domain.step_execution["unreadable"]
+        self.assertEqual("intervals:i-strides", named["activity_id"])
+        self.assertIn("a repeat of a single step", named["reason"])
 
     def test_a_pool_that_runs_dry_at_the_step_read_does_not_fail_the_build(self):
         """The step read is the last provider read, so a dry pool there has nothing
@@ -787,6 +806,21 @@ class ValidationTests(unittest.TestCase):
         row = self._row(field)
         row[1] = row[2] = row[3] = None
 
+        self.assertEqual([], self._errors(field))
+
+    def test_the_after_workout_row_is_checked_cell_by_cell(self):
+        field = self._field()
+        session = field["sessions"][0]
+        session["after_workout"] = [1, 600, 1400, 429, 142, 150]
+        self.assertEqual([], self._errors(field))
+
+        session["after_workout"] = [1, 600, 1400, 429, 0, 150]  # zero is not a reading
+        self.assertIn("field.sessions[0].after_workout.average_hr", " ".join(self._errors(field)))
+
+        session["after_workout"] = [1, "600", 1400, 429, 142, 150]
+        self.assertTrue(self._errors(field))
+
+        session["after_workout"] = [1, None, None, None, None, None]  # nothing recorded is null
         self.assertEqual([], self._errors(field))
 
 

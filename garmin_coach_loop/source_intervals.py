@@ -2118,8 +2118,8 @@ def _build_step_execution(
     """Every step of the most recent structured runs, aligned to their prescription.
 
     Up to three runs, newest first, inside the provider's activity window: each one
-    attached to a session ``structured_run_steps`` accepts -- more than one work step,
-    and a repeat block or a step with a target that is not open. A session of the current
+    attached to a session ``structured_run_steps`` accepts -- any repeat block, or more
+    than one step with one whose target is not open. A session of the current
     cycle is attached by this build's reconciliation -- provider pairing, the
     ownership rule or the athlete's confirmation, never the calendar date alone. A
     session of an earlier cycle reads the activity the chain recorded for it while its

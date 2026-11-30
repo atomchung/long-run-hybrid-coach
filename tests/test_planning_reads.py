@@ -318,9 +318,37 @@ class EarlierCycleStatementsTests(WritesStayInTheCurrentCycleTests):
         self.assertFalse([u for u in self.stated["unknowns"] if u.startswith("current_calendar.run-easy-03")])
 
 
+class UnknownCycleConfirmationTests(unittest.TestCase):
+    """A confirmation whose commit cannot say its cycle is not used in this one.
+
+    The earlier cycle confirmed run-quality-03's run, and this week reuses the id. With
+    the cycle unknown, applying the pair would route that run onto this week's session.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        base = next(s for s in scenarios.scenarios() if s.name.startswith("34_"))
+        unknown = [{**_EARLIER_CONFIRMATION[0], "cycle_start": None}]
+        with mock.patch(
+            "garmin_coach_loop.context_builder.confirmed_activity_matches", return_value=unknown,
+        ):
+            cls.result = scenarios.run(dataclasses.replace(base, seed_store=_reused_id_seed))
+
+    def test_the_build_completes_and_this_weeks_session_is_untouched(self):
+        context = self.result["response"]["context"]
+        current = next(
+            r for r in context["cycle_sessions"]
+            if r["session_id"] == "run-quality-03" and r["cycle_start"] == "2026-09-07"
+        )
+
+        self.assertIsNone(self.result["raised"])
+        self.assertIsNone(current["activity"])
+        self.assertFalse([u for u in context["unknowns"] if u.startswith("activity_match:run-quality-03")])
+
+
 class ConfirmedPairCycleTests(unittest.TestCase):
     """An athlete-confirmed pair names the cycle it was made in, and a commit that
-    cannot say its cycle keeps the pair rather than failing the build."""
+    cannot say its cycle gives it none rather than failing the build."""
 
     def _confirmation(self, root: Path, commit: str, plan: dict | None) -> None:
         from garmin_coach_loop.validation import activity_match_event_id

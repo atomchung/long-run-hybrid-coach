@@ -1000,13 +1000,15 @@ STRONG_ATTACHMENTS = frozenset({"matched", "owned", "athlete_confirmed"})
 def structured_run_steps(session: Any) -> list[dict[str, Any]] | None:
     """A running session's steps when its plan is structured, otherwise ``None``.
 
-    Structured is a property of the plan, never a kind of session: more than one step,
-    and either a repeat block or at least one step whose target is not open (a pace or
-    a heart-rate ceiling). Intervals and hill repeats prescribed by pace, effort or
-    heart rate, and a tempo block between a warm-up and a cool-down, all qualify. Left
-    out: a one-step run, whatever its target, because its execution is the whole-run
-    average ``recent_actuals`` already holds; and a run of several steps that are all
-    open with no repeat among them. What ``step_execution`` aligns a run's laps to
+    Structured is a property of the plan, never a kind of session: any repeat block, or
+    more than one step with at least one whose target is not open (a pace or a
+    heart-rate ceiling). Intervals and hill repeats prescribed by pace, effort or heart
+    rate, and a tempo block between a warm-up and a cool-down, all qualify. A repeat of
+    a single step with nothing around it qualifies too, and ``fit_laps`` reports that its
+    passes share one step index and cannot be told apart. Left out: a one-step run,
+    whatever its target, because its execution is the whole-run average
+    ``recent_actuals`` already holds; and a run of several steps that are all open with
+    no repeat among them. What ``step_execution`` aligns a run's laps to
     (issues #562, #575): the watch writes each lap under the index of the workout step
     it was in, and that index means something only against this list.
     """
@@ -1025,7 +1027,7 @@ def structured_run_steps(session: Any) -> list[dict[str, Any]] | None:
     ]
     has_repeat = any(isinstance(step, dict) and step.get("kind") == "repeat" for step in steps)
     targeted = any((child.get("target") or {}).get("kind") not in (None, "open") for child in work)
-    if len(work) < 2 or not (has_repeat or targeted):
+    if not (has_repeat or (len(work) >= 2 and targeted)):
         return None
     return steps
 

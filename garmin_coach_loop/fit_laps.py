@@ -246,12 +246,14 @@ def steps_from_laps(payload: bytes, steps: list[dict[str, Any]]) -> list[dict[st
 
 
 def laps_after_workout(payload: bytes) -> list[int | None] | None:
-    """One row for every lap recorded after the workout ended, summed, or ``None``.
+    """Every lap recorded after the last lap that carries a workout step, summed into
+    one row, or ``None`` when there are none.
 
-    The watch writes them under no step (65535) once the workout's steps are done, so
-    they are no step of the plan; they are what was run after it -- sometimes many
-    minutes, faster or slower than the prescription -- and nothing else holds them
-    once the run is read by step.
+    What is observed is only that these laps carry no step index: 65535, which a watch
+    writes once the workout's steps are done, reads the same as an index it never
+    wrote. Either way they are no step of the plan -- sometimes many minutes, faster or
+    slower than the prescription -- and nothing else holds them once the run is read by
+    step.
     """
     laps = iter_messages(payload, LAP_MESSAGE)
     after = _Occurrence(1)

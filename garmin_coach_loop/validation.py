@@ -318,7 +318,7 @@ SEGMENT_ROW_FIELDS = ("provider_type", "distance_m", "moving_time_sec")
 # step_execution (issues #562, #575): every step of up to three of the most recent
 # structured runs, in the plan's own shape, one row per pass the watch recorded under
 # each step, aligned by the workout step it recorded each lap under; plus one row for
-# the laps run after the workout ended. Exact keys, and no verdict: the validator
+# the laps recorded after the last lap that carries a workout step. Exact keys, and no verdict: the validator
 # checks the arithmetic is numbers and that rows are declared in one order. Which step
 # is the work, and whether a fast last repetition went against the session's intent,
 # are readings (AGENTS.md 4).
@@ -1446,10 +1446,8 @@ def _validate_step_execution(value: Any, field: str, errors: list[str]) -> None:
             _date(session.get("cycle_start"), f"{where_session}.cycle_start", errors)
         _enum(session.get("activity_source"), f"{where_session}.activity_source", set(ACTIVITY_SOURCES), errors)
         _bool_or_null(session.get("recorded_indoors"), f"{where_session}.recorded_indoors", errors)
-        after = session.get("after_workout")
-        if after is not None:
-            if not isinstance(after, list) or len(after) != len(STEP_ROW_FIELDS):
-                errors.append(f"{where_session}.after_workout must be one row of {len(STEP_ROW_FIELDS)} values or null")
+        if session.get("after_workout") is not None:
+            _validate_step_row(session["after_workout"], f"{where_session}.after_workout", errors)
         for step_index, raw_step in enumerate(_list(session.get("steps"), f"{where_session}.steps", errors)):
             where = f"{where_session}.steps[{step_index}]"
             step = _mapping(raw_step, where, errors)
@@ -1470,17 +1468,22 @@ def _validate_step_rows(value: Any, field: str, errors: list[str]) -> None:
     _mapping(step.get("duration"), f"{field}.duration", errors)
     _mapping(step.get("target"), f"{field}.target", errors)
     for row_index, row in enumerate(_list(step.get("rows"), f"{field}.rows", errors)):
-        row_field = f"{field}.rows[{row_index}]"
-        if not isinstance(row, list) or len(row) != len(STEP_ROW_FIELDS):
-            errors.append(f"{row_field} must be an array of {len(STEP_ROW_FIELDS)} values")
-            continue
-        _integer(row[0], f"{row_field}.pass", errors, minimum=1)
-        # Every measured cell is null when one of the pass's laps did not record it:
-        # null, never zero, and never a sum over part of the laps (AGENTS.md 3).
-        for name, cell in zip(STEP_ROW_FIELDS[1:3], row[1:3]):
-            _integer_or_null(cell, f"{row_field}.{name}", errors, minimum=0)
-        for name, cell in zip(STEP_ROW_FIELDS[3:], row[3:]):
-            _integer_or_null(cell, f"{row_field}.{name}", errors, minimum=1)
+        _validate_step_row(row, f"{field}.rows[{row_index}]", errors)
+
+
+def _validate_step_row(row: Any, row_field: str, errors: list[str]) -> None:
+    """One row in ``STEP_ROW_FIELDS`` order: a pass under a step, or a session's
+    ``after_workout``."""
+    if not isinstance(row, list) or len(row) != len(STEP_ROW_FIELDS):
+        errors.append(f"{row_field} must be an array of {len(STEP_ROW_FIELDS)} values")
+        return
+    _integer(row[0], f"{row_field}.pass", errors, minimum=1)
+    # Every measured cell is null when one of the pass's laps did not record it: null,
+    # never zero, and never a sum over part of the laps (AGENTS.md 3).
+    for name, cell in zip(STEP_ROW_FIELDS[1:3], row[1:3]):
+        _integer_or_null(cell, f"{row_field}.{name}", errors, minimum=0)
+    for name, cell in zip(STEP_ROW_FIELDS[3:], row[3:]):
+        _integer_or_null(cell, f"{row_field}.{name}", errors, minimum=1)
 
 
 def _validate_strength_execution(value: Any, field: str, errors: list[str]) -> None:

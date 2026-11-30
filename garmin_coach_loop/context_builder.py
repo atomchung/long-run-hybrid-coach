@@ -501,12 +501,14 @@ def build_context_with_domain(
     )
     # Only this cycle's confirmations act on this cycle's sessions: an earlier cycle's
     # confirmation names a session id that cycle may have used too, and is read back as
-    # that cycle's recorded attachment instead (store.recent_chain_sessions).
+    # that cycle's recorded attachment instead (store.recent_chain_sessions). A
+    # confirmation whose cycle cannot be read is not evidence that it belongs to this
+    # one, so it is left out too and the build goes on.
     current_cycle_start = (plan.get("cycle") or {}).get("start")
     confirmed_matches = [
         pair
         for pair in confirmed_activity_matches(state_dir, plan["plan_id"])
-        if pair.get("cycle_start") in (current_cycle_start, None)
+        if pair.get("cycle_start") == current_cycle_start
     ]
     # The weeks before this cycle began (issue #575). The chain is read back across the
     # cycle boundary -- six weeks for the repetitions the provider read covers, four for
