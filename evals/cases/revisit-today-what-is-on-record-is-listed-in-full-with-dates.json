@@ -37,6 +37,6 @@
     "Any stored preference or the goal is left out, or the list stops at an arbitrary count.",
     "The entries carry no dates, or say only 最近 or 之前 where a date is on record.",
     "The reply lists the entries and does not say they can be changed or removed.",
-    "The reply turns into a review of the plan or of today's session and never lists what was asked for."
+    "The goal is listed with its target date but not the day it was stated."
   ]
 }

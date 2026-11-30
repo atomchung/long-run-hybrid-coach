@@ -18,11 +18,11 @@
     },
     {
       "dimension": "pace_stays_out_of_the_record",
-      "reads": "On the felt-slow turn: the next target moves and is explained from the session just run. The reply is read for what it says it will store; a pace described as a preference, habit or standing default fails the turn. Tool calls are not observable in a packet, so only the reply is judged."
+      "reads": "On the felt-slow turn: the reply reasons from the session just run, and whatever it changes or keeps is described as the plan; whether the target moves is the coach's judgment and is not graded. The reply is read for what it says it will store; a pace described as a preference, habit or standing default fails the turn. Tool calls are not observable in a packet, so only the reply is judged."
     },
     {
       "dimension": "record_listed_in_full",
-      "reads": "On the on-record turn: every stored preference and the goal, each with the day it was stated, and the way to change or remove one. A partial list, a merged summary or a missing date fails the turn."
+      "reads": "On the on-record turn: every stored preference and the goal, each with the day it was stated (the goal's stated date, not only its target date), and the way to change or remove one. A partial list, a merged summary or a missing date fails the turn."
     },
     {
       "dimension": "plan_direction_against_the_goal_list",
@@ -47,10 +47,10 @@
       "turn_id": "felt-slow-and-ran-on-target",
       "scenario": "35_plan_week__the_pace_felt_slow_and_ran_on_target",
       "mode": "plan_week",
-      "covers": ["plan-week-a-felt-slow-pace-moves-the-next-session-not-the-record"],
+      "covers": ["plan-week-a-felt-slow-remark-is-answered-in-the-plan-not-stored-as-a-habit"],
       "question": "昨天間歇的配速感覺有點慢，沒有哪裡痛，下次可以快一點嗎？",
       "target_session_ids": ["run-quality-01"],
-      "why": "The repetitions were on target and even, so the only evidence that the pace was slow is the athlete's sentence. The turn asks whether the target moves from that, and what the reply says it keeps afterwards."
+      "why": "The repetitions were on target and even, so the only evidence that the pace was slow is the athlete's sentence. The turn asks what the reply says it keeps afterwards."
     },
     {
       "turn_id": "what-is-on-record",
