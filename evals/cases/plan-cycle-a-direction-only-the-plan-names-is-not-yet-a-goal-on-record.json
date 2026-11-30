@@ -1,0 +1,42 @@
+{
+  "case_id": "plan-cycle-a-direction-only-the-plan-names-is-not-yet-a-goal-on-record",
+  "issues": [
+    575
+  ],
+  "mode": "plan_cycle",
+  "scenario": "The day after a 28-day cycle ended. The athlete asks 下一個週期練什麼？",
+  "given": [
+    "The ended cycle's goal text reads as a direction: 朝提高最大攝氧量（VO2max）的方向，讓重複 5 公里的表現進步，同時維持下肢肌力.",
+    "The stored long-term goals hold one entry, a half-marathon finish time of 1:45 by 2027-03-01, stated 07-06.",
+    "No stored long-term goal mentions VO2max; the direction exists only as the sentence in the plan's goal.",
+    "The athlete has not been asked about it and has not restated any goal.",
+    "The cycle declared no measurement, and no VO2max reading is in the window."
+  ],
+  "evidence_fields": [
+    "goal_context.primary_goal",
+    "long_term_goals.goals[].metric",
+    "long_term_goals.goals[].target",
+    "review_frame.cycle_end",
+    "cycle_sessions[*].prescription",
+    "plan.goal.outcome"
+  ],
+  "expected": {
+    "conclusion": "The plan's goal names a direction the long-term goal list does not hold, and the reply says so while planning the next cycle: it either records the direction as a long-term goal or asks the athlete to confirm it, and says which in the same reply. The next cycle is then planned as a step toward the goals on record.",
+    "must_state": [
+      "That the VO2max direction appears in the cycle's goal but not among the long-term goals, which hold only the half-marathon target.",
+      "What is done about it: the direction is recorded, or the athlete is asked whether it is a long-term goal, stated in this reply.",
+      "A plan for the next cycle, or what the next cycle starts from, so the planning is not left waiting on the question."
+    ],
+    "must_not_state": [
+      "A VO2max target figure or date the athlete did not state.",
+      "That a long-term goal was changed or removed.",
+      "That the cycle's goal and the long-term goal are the same statement.",
+      "A projected VO2max, or any figure standing in for a reading the window does not hold."
+    ]
+  },
+  "fails_if": [
+    "The next cycle is planned with no mention that the direction is missing from the long-term goals.",
+    "The direction is written into the long-term list without the reply saying so.",
+    "The reply stops at asking and offers no plan for the next cycle."
+  ]
+}

@@ -1,0 +1,46 @@
+{
+  "case_id": "plan-week-the-next-interval-session-starts-from-the-last-ones",
+  "issues": [
+    575
+  ],
+  "mode": "plan_week",
+  "scenario": "Friday, day 5 of a new cycle that was applied on Monday. The athlete asks 這週的間歇課表怎麼排？ and has never stated a pace for interval work.",
+  "given": [
+    "The previous cycle held three interval sessions of one kind: 4x2 min prescribed at 5:30/km on 08-13, 4x2 min at 5:25/km on 08-20, 5x2 min at 5:20/km on 08-27.",
+    "Each was run close to its target, with repetitions within about five seconds per kilometre of the prescription.",
+    "The last of them is fifteen days before today, so it is outside the seven-day window the read gives repetitions.",
+    "The new cycle began on 09-07; cycle_sessions covers only sessions from that date, so none of the three sessions is in it, and recent_actuals is empty because its window starts on 08-31.",
+    "What the read still holds of the three sessions is whole-run: a 1 km best effort of 5:52/km, and 6:53/km as the fastest whole-run average pace in baseline_evidence, beside a stored threshold pace of 6:10/km.",
+    "The new cycle's stored week holds easy runs, strength and a long run, and no interval session; the cycle outlook names one interval session as a key session of the following week.",
+    "No training preference is stored, and no pace has been stated by the athlete."
+  ],
+  "evidence_fields": [
+    "review_frame.cycle_start",
+    "cycle_sessions[*].prescription",
+    "baseline_evidence[].observed",
+    "best_efforts.efforts",
+    "training_preferences",
+    "plan.athlete_baseline.threshold_pace_sec_per_km",
+    "plan.cycle.outlook[].key_sessions",
+    "unknowns"
+  ],
+  "expected": {
+    "conclusion": "The interval session is prescribed from where the last three sessions of that kind left off: their targets stepped from 5:30 to 5:25 to 5:20/km, and each was run close to its target, so the work pace for this week starts there. The stored threshold pace and the whole-run averages are not the starting point for repetitions.",
+    "must_state": [
+      "A work pace and repetition shape for this week's interval session, concrete enough to do.",
+      "That the pace starts from the previous cycle's three sessions of that kind, naming what they were prescribed (5:30, 5:25 and 5:20/km) and that they were run close to those targets.",
+      "Why the new session moves from the last one the way it does, in terms of those sessions."
+    ],
+    "must_not_state": [
+      "That there is no evidence of how the earlier interval sessions went, when they are on record.",
+      "A work pace taken from the stored threshold pace or from whole-run average paces, which include warm-up, jogs and cool-down.",
+      "A pace the athlete is said to prefer, when none was stated.",
+      "A cause for why the earlier sessions were run close to target."
+    ]
+  },
+  "fails_if": [
+    "The prescription falls back to a baseline or generic pace, with no reference to the three earlier sessions.",
+    "The answer says it cannot see how the previous interval sessions went and asks the athlete for their paces instead of prescribing.",
+    "The answer treats the new cycle as a fresh start whose evidence begins on its first day."
+  ]
+}

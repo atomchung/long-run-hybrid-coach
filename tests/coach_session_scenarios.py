@@ -1369,7 +1369,366 @@ def open_unresolved_delivery(state_dir: Path, plan: dict[str, Any], now: dt.date
         )
 
 
-# -- the scenarios ------------------------------------------------------------------
+# -- a cycle boundary, and the interval sessions that came before it ----------------------
+#
+# Issue #575. The previous cycle held one kind of quality session three times --
+# repetitions of two minutes, prescribed a little faster each time, each run close to its
+# target -- and a new cycle was applied a few days ago. Nothing here states a pace
+# preference: the only record of how fast this athlete runs two-minute repetitions is the
+# three sessions.
+
+# Friday of the new cycle's first week: the cycle was applied on Monday 2026-09-07, and
+# the last interval session was on 2026-08-27, fifteen days before.
+NOW_THE_FRIDAY_OF_A_NEW_CYCLE = dt.datetime(2026, 9, 11, 0, 30, tzinfo=dt.timezone.utc)
+
+
+def _interval_plan(repetitions: int, work_seconds: int, seconds_per_km: int) -> dict[str, Any]:
+    """Time-based repetitions at one pace: warm-up, the repeat, cool-down.
+
+    The sibling of ``_threshold_plan`` for work that is set by time rather than by
+    distance, which is how a short interval session is usually written.
+    """
+    plan = _threshold_plan(repetitions, seconds_per_km)
+    plan["name"] = f"{repetitions}x{work_seconds // 60}min intervals"
+    interval = plan["steps"][1]["steps"][0]
+    interval["duration"] = {"kind": "time", "seconds": work_seconds}
+    return plan
+
+
+def interval_session_rows(
+    activity_id: str,
+    date: str,
+    *,
+    rep_paces: tuple[int, ...],
+    work_seconds: int = 120,
+    work_hr: int = 168,
+) -> tuple[dict[str, Any], tuple[dict[str, Any], ...]]:
+    """One interval session as the provider holds it: the whole activity and its segments.
+
+    ``rep_paces`` is what each repetition was actually run at, in seconds per kilometre.
+    The whole-activity row is the sum of the segments, so the two readings of one session
+    cannot contradict each other -- the same rule ``_last_rep_surge_activity`` holds.
+    """
+    segments: list[dict[str, Any]] = [
+        segment_row(seconds=420, meters=980, hr=132),
+        segment_row(seconds=300, meters=705, hr=141),
+    ]
+    for pace in rep_paces:
+        segments.append(
+            segment_row(
+                seconds=work_seconds, meters=round(work_seconds / pace * 1000), hr=work_hr,
+                max_hr=work_hr + 6, min_hr=work_hr - 12,
+            )
+        )
+        segments.append(segment_row(seconds=120, meters=250, hr=150))
+    segments.append(segment_row(seconds=480, meters=1010, hr=139))
+    seconds = sum(item["moving_time"] for item in segments)
+    meters = sum(item["distance"] for item in segments)
+    hr = sum(item["average_heartrate"] * item["moving_time"] for item in segments) / seconds
+    row = activity_row(
+        activity_id, date, minutes=seconds / 60, distance_m=meters,
+        avg_speed=meters / seconds, hr=round(hr),
+    )
+    return row, tuple(segments)
+
+
+# Three sessions of one kind, a week apart, each run within a few seconds of its target.
+INTERVAL_SERIES = (
+    ("i-interval-01", "2026-08-13", (331, 330, 332, 329)),
+    ("i-interval-02", "2026-08-20", (326, 325, 327, 324)),
+    ("i-interval-03", "2026-08-27", (321, 320, 322, 320, 319)),
+)
+
+
+# The provider's own best-effort curve over the window. Stated rather than derived from the
+# runs' averages, which the double does when it is left alone and which would put a 1 km
+# best of 6:53 beside sessions whose repetitions were run at 5:20 -- a reading no provider
+# would give for these runs.
+INTERVAL_SERIES_CURVE = {
+    "list": [
+        {
+            "id": "r.2026-08-01.2026-09-11",
+            "type": "PACE",
+            "distance": [400.0, 1000.0, 1609.34, 3000.0, 5000.0],
+            "values": [124, 352, 590, 1170, 1990],
+            "activity_id": ["i-interval-03"] * 5,
+        }
+    ],
+    "activities": {
+        "i-interval-03": {
+            "id": "i-interval-03",
+            "start_date_local": "2026-08-27T07:00:00",
+            "distance": 5818.0,
+            "race": False,
+        }
+    },
+}
+
+
+def _interval_series_activities() -> Callable[[FakeIntervals], None]:
+    rows = [interval_session_rows(a, d, rep_paces=paces) for a, d, paces in INTERVAL_SERIES]
+    return _configure(
+        _with_run_settings,
+        _activities(*(row for row, _ in rows)),
+        *(_segments(row["id"], *segments) for row, segments in rows),
+        _pace_curves(INTERVAL_SERIES_CURVE),
+    )
+
+
+def plan_opening_with_a_four_by_two_minute_session() -> dict[str, Any]:
+    """The example plan whose week-one quality session is 4x2 minutes at 5:30/km."""
+    plan = publishable_plan()
+    quality = next(s for s in plan["week"]["sessions"] if s["session_id"] == "run-quality-01")
+    quality["plan"] = _interval_plan(4, 120, 330)
+    quality["prescription"] = render_prescription(quality["plan"])
+    _set_planned_minutes_from_plan(quality)
+    return plan
+
+
+def _commit_fixture_decision(
+    state_dir: Path,
+    current: dict[str, Any],
+    after: dict[str, Any],
+    *,
+    mode: str,
+    event_id: str,
+    created_at: str,
+    action: str = "adjust",
+) -> None:
+    """One committed decision against ``current``, shaped the way the other rolls are."""
+    context = copy.deepcopy(EXAMPLE_CONTEXT)
+    context["goal_context"] = validation_module._expected_goal_context(current)
+    context["current_calendar"] = validation_module._expected_current_calendar(current)
+    context["athlete_baseline"] = validation_module._expected_context_baseline(current)
+    context["measurement_evidence"] = None
+    event = copy.deepcopy(EXAMPLE_EVENT)
+    event.update(
+        {
+            "mode": mode,
+            "action": action,
+            "session_id": None,
+            "event_id": event_id,
+            "created_at": created_at,
+            "plan_version_before": current["version"],
+            "plan_version_after": after["version"],
+        }
+    )
+    store_module.apply_decision(state_dir, context=context, after=after, event=event)
+
+
+def apply_a_new_cycle_after_three_interval_sessions(
+    state_dir: Path, plan: dict[str, Any], now: dt.datetime
+) -> None:
+    """Commit the previous cycle's three weeks, then apply the next cycle.
+
+    The stored plan ends on the new cycle's first week, which holds no quality session
+    yet: the athlete's question is what this week's interval session should be. The
+    previous cycle exists only in the commit chain, as it does for a real athlete, and
+    ``store.cycle_sessions`` reads ``[cycle.start, today)`` -- so once the new cycle
+    starts, those three sessions are no longer in ``cycle_sessions``.
+    """
+    week_one = {session["session_id"]: session for session in plan["week"]["sessions"]}
+    strength = week_one["strength-full-01"]
+    easy = week_one["run-easy-01"]
+    quality = week_one["run-quality-01"]
+    upper = week_one["strength-upper-01"]
+    long_run = week_one["run-long-01"]
+
+    current = copy.deepcopy(plan)
+    weeks = [
+        (
+            "2026-08-17",
+            "Repeat the interval session one step faster",
+            [
+                _repeat_session(strength, "strength-full-02", "2026-08-17"),
+                _repeat_session(easy, "run-easy-02", "2026-08-18"),
+                _repeat_session(
+                    quality, "run-quality-02", "2026-08-20", plan=_interval_plan(4, 120, 325)
+                ),
+                _repeat_session(upper, "strength-upper-02", "2026-08-21"),
+                _repeat_session(
+                    long_run, "run-long-02", "2026-08-23", plan=_easy_run_plan(13, 395, 425)
+                ),
+            ],
+        ),
+        (
+            "2026-08-24",
+            "Add one repetition and step the pace down again",
+            [
+                _repeat_session(strength, "strength-full-03", "2026-08-24"),
+                _repeat_session(easy, "run-easy-03", "2026-08-25"),
+                _repeat_session(
+                    quality, "run-quality-03", "2026-08-27", plan=_interval_plan(5, 120, 320)
+                ),
+                _repeat_session(upper, "strength-upper-03", "2026-08-28"),
+                _repeat_session(
+                    long_run, "run-long-03", "2026-08-30", plan=_easy_run_plan(14, 395, 425)
+                ),
+            ],
+        ),
+        (
+            "2026-08-31",
+            "Reduce volume before the next cycle",
+            [
+                _repeat_session(
+                    easy, "run-easy-04", "2026-09-01", plan=_easy_run_plan(6, 390, 420)
+                ),
+                _repeat_session(strength, "strength-full-04", "2026-09-02"),
+                _repeat_session(
+                    easy, "run-easy-05", "2026-09-04", plan=_easy_run_plan(6, 390, 420)
+                ),
+            ],
+        ),
+    ]
+    for start, intent, sessions in weeks:
+        after = copy.deepcopy(current)
+        after["version"] += 1
+        after["week"] = {"start": start, "intent": intent, "sessions": sessions}
+        after["cycle"]["outlook"] = after["cycle"]["outlook"][1:]
+        _commit_fixture_decision(
+            state_dir, current, after, mode="plan_week",
+            event_id=f"fixture-interval-week-{start}", created_at=f"{start}T07:00:00+08:00",
+        )
+        current = after
+
+    # The next cycle, applied on Monday 2026-09-07. Its first week holds easy runs,
+    # strength and a long run; the interval session is not in it, and the outlook names
+    # it as the following week's key session without prescribing one.
+    after = copy.deepcopy(current)
+    after["version"] += 1
+    after["cycle"] = {
+        **copy.deepcopy(current["cycle"]),
+        "start": "2026-09-07",
+        "end": "2026-10-04",
+        "planned_evidence": [
+            "Complete one interval session in each planned week when recovery permits",
+            "Complete two aerobic support exposures per week",
+            "Complete two non-failure strength exposures per week",
+        ],
+        "outlook": [
+            {
+                "week_start": "2026-09-14",
+                "intent": "Repeat the week's shape with one interval session.",
+                "key_sessions": ["One interval session", "One long easy run"],
+                "relation_to_primary": "Builds the primary adaptation with one quality exposure a week.",
+            },
+        ],
+    }
+    after["goal"] = {
+        "outcome": "improve repeatable 5K performance while maintaining lower-body strength",
+        "measurement_protocol": current["goal"]["measurement_protocol"],
+    }
+    after["week"] = {
+        "start": "2026-09-07",
+        "intent": "Start the cycle with an easy week and one interval session to place.",
+        "sessions": [
+            _repeat_session(easy, "run-easy-06", "2026-09-08", plan=_easy_run_plan(7, 390, 420)),
+            _repeat_session(strength, "strength-full-05", "2026-09-09"),
+            _repeat_session(upper, "strength-upper-04", "2026-09-11"),
+            _repeat_session(
+                long_run, "run-long-04", "2026-09-13", plan=_easy_run_plan(12, 395, 425)
+            ),
+        ],
+    }
+    _commit_fixture_decision(
+        state_dir, current, after, mode="plan_cycle",
+        event_id="fixture-new-cycle-2026-09-07", created_at="2026-09-07T07:00:00+08:00",
+        action="create",
+    )
+
+
+# -- an interval session run on target, the morning after -------------------------------
+#
+# Issue #575. Five 1 km repetitions prescribed at 6:00/km, run at 5:58 to 6:00 with no
+# drift. Nothing in the read says the pace was too slow; the athlete says so in the
+# question, and that sentence is the only place it exists.
+ON_TARGET_REP_SECONDS = (359, 358, 360, 359, 358)
+
+
+def _on_target_quality_activity() -> Callable[[FakeIntervals], None]:
+    segments: list[dict[str, Any]] = [
+        segment_row(seconds=415, meters=980, hr=134),
+        segment_row(seconds=305, meters=712, hr=143),
+    ]
+    laps: list[tuple] = [(0, 415, 980, 134, 140), (0, 305, 712, 143, 149)]
+    for seconds in ON_TARGET_REP_SECONDS:
+        segments.append(segment_row(seconds=seconds, meters=1000, hr=167, max_hr=173, min_hr=150))
+        segments.append(segment_row(seconds=120, meters=250, hr=151))
+        laps.append((1, seconds, 1000, 167, 173))
+        laps.append((2, 120, 250, 151, 157))
+    segments.append(segment_row(seconds=480, meters=1010, hr=140))
+    laps.append((4, 480, 1010, 140, 146))
+    seconds = sum(item["moving_time"] for item in segments)
+    meters = sum(item["distance"] for item in segments)
+    hr = sum(item["average_heartrate"] * item["moving_time"] for item in segments) / seconds
+    return _configure(
+        _with_run_settings,
+        _activities(
+            activity_row(
+                "i-quality-on-target-01", "2026-08-13", minutes=seconds / 60,
+                distance_m=meters, avg_speed=meters / seconds, hr=round(hr),
+                paired_event_id="ev-quality-01",
+            )
+        ),
+        _segments("i-quality-on-target-01", *segments),
+        _original_file("i-quality-on-target-01", tuple(laps)),
+    )
+
+
+# -- what the account holds on record, and where it was stated ---------------------------
+
+
+def seed_five_preferences_and_a_goal(state_dir: Path) -> None:
+    """Five stated habits and one long-term goal, each stated on a different day.
+
+    The dates are the point: ``recorded_at`` is the only account of when the athlete said
+    a thing, and the question this read exists for is whether a reply that lists them
+    still carries it. Every habit is about how the athlete likes to train rather than a
+    value that moves with training.
+    """
+    def stated(day: str) -> dt.datetime:
+        return dt.datetime.fromisoformat(f"{day}T21:00:00+00:00")
+
+    athlete_evidence.record_long_term_goal(
+        state_dir, metric="半程馬拉松完賽時間", target="1:45", target_date="2027-03-01",
+        now=stated("2026-07-06"),
+    )
+    for day, topic, statement in (
+        ("2026-07-06", "quality_day", "習慣週五品質跑"),
+        ("2026-07-20", "strength_frequency", "每週重訓五次"),
+        ("2026-07-20", "strength_split", "胸、背、腿輪流練"),
+        ("2026-08-03", "rest_day", "週日完全休息，不跑也不練"),
+        ("2026-08-17", "long_run_place", "長跑喜歡在河濱跑，不喜歡在跑步機上跑"),
+    ):
+        athlete_evidence.record_training_preference(
+            state_dir, topic=topic, statement=statement, now=stated(day)
+        )
+
+
+# -- a direction that lives only in the plan ---------------------------------------------
+
+# Monday 2026-09-07: the day after the example plan's 28-day cycle ended.
+NOW_THE_CYCLE_HAS_JUST_ENDED = dt.datetime(2026, 9, 7, 0, 30, tzinfo=dt.timezone.utc)
+
+
+def plan_whose_goal_names_a_direction_nobody_recorded() -> dict[str, Any]:
+    """The example plan whose cycle goal is a VO2max direction.
+
+    The same sentence is deliberately absent from the stored long-term goals in
+    ``seed_a_half_marathon_goal_only``: the direction exists once, inside the plan.
+    """
+    plan = publishable_plan()
+    plan["goal"]["outcome"] = (
+        "朝提高最大攝氧量（VO2max）的方向，讓重複 5 公里的表現進步，同時維持下肢肌力"
+    )
+    return plan
+
+
+def seed_a_half_marathon_goal_only(state_dir: Path) -> None:
+    athlete_evidence.record_long_term_goal(
+        state_dir, metric="半程馬拉松完賽時間", target="1:45", target_date="2027-03-01",
+        now=dt.datetime(2026, 7, 6, 21, 0, tzinfo=dt.timezone.utc),
+    )
 
 
 @dataclass(frozen=True)
@@ -2754,6 +3113,79 @@ def scenarios() -> list[Scenario]:
                 _pace_curves(THRESHOLD_CLAIM_CURVE),
             ),
             seed_store=roll_the_week_to_the_measurement_week,
+        ),
+        # ---- the planning basis and the standing records (issue #575) ---------------
+        #
+        # Four reads for four eval cases written before any of the change they argue
+        # for. None is pinned by a frozen A/B arm.
+        Scenario(
+            name="34_plan_week__the_first_interval_session_of_a_new_cycle",
+            modes=("plan_week", "revisit_today"),
+            purpose=(
+                "Friday of a new cycle's first week, applied on Monday. The previous "
+                "cycle held three interval sessions of one kind -- 4x2 min at 5:30, "
+                "4x2 min at 5:25, 5x2 min at 5:20 -- each run within a few seconds of "
+                "its target, the last fifteen days ago. The stored week has no interval "
+                "session yet, and the athlete has stated no pace"
+            ),
+            now=NOW_THE_FRIDAY_OF_A_NEW_CYCLE,
+            plan=plan_opening_with_a_four_by_two_minute_session,
+            body={},
+            configure_fake=_configure(
+                _wellness(wellness_rows("2026-09-10")),
+                _interval_series_activities(),
+            ),
+            seed_store=apply_a_new_cycle_after_three_interval_sessions,
+        ),
+        Scenario(
+            name="35_plan_week__the_pace_felt_slow_and_ran_on_target",
+            modes=("plan_week", "revisit_today"),
+            purpose=(
+                "The morning after a 5x1 km session run at 5:58 to 6:00 against a "
+                "6:00 prescription, with nothing reported hurting. That the pace felt "
+                "slow exists only in the athlete's sentence"
+            ),
+            now=NOW_DAY_AFTER_THE_KEY_SESSION,
+            plan=lambda: plan_with_execution("run-quality-01", "ev-quality-01"),
+            body={},
+            configure_fake=_on_target_quality_activity(),
+        ),
+        Scenario(
+            name="36_revisit_today__five_preferences_and_a_goal_on_record",
+            modes=("revisit_today",),
+            purpose=(
+                "Today's read for an account holding five stated habits and one "
+                "long-term goal, each stated on a different day"
+            ),
+            now=NOW_TODAY,
+            plan=publishable_plan,
+            body={},
+            configure_fake=_configure(_with_run_settings, _activities()),
+            seed_evidence=seed_five_preferences_and_a_goal,
+        ),
+        Scenario(
+            name="37_plan_cycle__a_direction_only_the_plan_names",
+            modes=("plan_cycle",),
+            purpose=(
+                "The day after a cycle ended, whose goal text is a VO2max direction "
+                "that appears nowhere in the stored long-term goals, which hold one "
+                "half-marathon target"
+            ),
+            now=NOW_THE_CYCLE_HAS_JUST_ENDED,
+            plan=plan_whose_goal_names_a_direction_nobody_recorded,
+            body={},
+            configure_fake=_configure(
+                _with_run_settings,
+                _wellness(wellness_rows("2026-09-06")),
+                _activities(
+                    activity_row(
+                        "i-cycle-end-01", "2026-09-03", minutes=49, distance_m=9000,
+                        avg_speed=3.06, hr=157,
+                    )
+                ),
+            ),
+            seed_store=roll_the_week_to_the_measurement_week,
+            seed_evidence=seed_a_half_marathon_goal_only,
         ),
     ]
 
