@@ -14,7 +14,11 @@ There are no words on the field, so nothing needs translating.
   (`UserProfile.getHeartRateZones`, which is why the manifest asks for the `UserProfile`
   permission). Only the current zone is lit.
 - **Numbers:** heart rate large, then pace, timer time and distance under a shoe, a
-  stopwatch and a map pin. Units follow the watch's settings.
+  stopwatch and a map pin. Units follow the watch's settings. The three share one size, the
+  largest in which each fits its cell (`Face.rowFont`: 114 of the 454 design units for pace
+  and distance, 132 for time, 11 clear of each rule), so a timer past the hour (h:mm:ss)
+  makes all three smaller instead of running into the other two. On a Forerunner 570 that
+  is the medium font under the hour and the tiny one past it.
 - **Bottom strip:** the mascot runs while a mountain trail scrolls past. The near layer moves
   12 design pixels per metre run, so the scene keeps the runner's real speed and stops when
   they stop.
@@ -33,10 +37,11 @@ There are no words on the field, so nothing needs translating.
     the `planned_steps` an upload receipt reported, a gold check with confetti shows instead.
 - **Unreadable heart rate:** "--", a dark arc, and the zone-1 mascot.
 - **Smaller slots:** heart rate with a zone bar, and the mascot where it fits.
-- **Before the run:** pace, time and distance all read zero, so that row shows something
-  else. An unpaired field shows its pairing code there on one line, or a code pasted in
-  its settings and how redeeming it went on two; a paired field shows the masked email of
-  the account it sends to on two lines, the part before the `@` and the domain.
+- **Before the run:** pace, time and distance all read zero, so that row can show something
+  else. A paired field shows the masked email of the account it sends to on two lines, the
+  part before the `@` and the domain. Unpaired, it shows a code pasted in its settings and
+  how redeeming it went on two lines, or, with "Show pairing code on the watch" on, its own
+  pairing code on one; otherwise the zeros.
 - **Upload status:** shown only when it fails. A crossed-out link appears after 30 seconds
   of failed uploads.
 
@@ -48,36 +53,32 @@ each sprite with a drawn pupil has its eye, comes from the same generator.
 
 ## Pairing
 
-Nothing secret is in a build. Unpaired, before a run starts, the field asks the Coach
-server for a code and shows it in large type where pace, time and distance will be, for
-example `K7P4 QX9A`. The athlete
-tells the Coach in their AI chat "connect my watch K7P4QX9A" (連接我的手錶 K7P4QX9A), and the
-`connectWatch` tool binds the code to the account of that conversation. The field, polling
-every five seconds with a secret only it holds, then receives a credential that can only
-upload that account's runs, keeps it in `Application.Storage`, and shows the account's
-masked email in the same row on two lines (a link icon by the trail when the provider gave
-no address). The conversation's reply names the account's full email, read then and not
-stored, so the athlete can confirm the account there.
+Nothing secret is in a build. The field's settings in the Connect IQ app (the watch,
+PacePal Run, Settings) list, read-only, where to sign up for Intervals.icu, the connector
+URL to add in an AI chat and the full setup steps (`resources/settings/`; a property's
+stored value outlives a new build, so a changed address would reach only new installs),
+then "Pairing code" and "Show pairing code on the watch". Both ways of pairing end in the
+same credential, which can only upload that account's runs and is kept in
+`Application.Storage`.
 
-- A code lasts ten minutes and works once. The field shows at most six codes, about an
-  hour, each time the activity opens, then a crossed-out link until the next time. Three dots show while it
-  asks for a code. Without the phone it keeps retrying, with growing waits.
+Unpaired, the field shows nothing about pairing unless asked: no code, no dots and no
+crossed-out link, before or during a run, and it sends no request. Installing it for the
+look alone asks nothing of anyone.
+
 - Paired, before the timer starts, the field shows whose account it sends to. During the
   run it shows nothing about the upload unless uploads have failed for 30 seconds.
 - Pairing another watch to the account retires the old one: its next upload is refused
-  (401), and the field forgets its credential and shows a new code before the next run. A
-  paired field shows no code, so moving this watch to another account means uninstalling
-  the field and installing it again.
+  (401), and the field forgets its credential. A paired field shows no code, so moving this
+  watch to another account means uninstalling the field and installing it again.
 - Removing the field from the data screens, or uninstalling it, stops everything.
 
-### From the phone's settings
+### From the phone's settings (the usual way)
 
-The other direction ends in the same credential. The athlete asks Coach to connect the
-watch without a code; `connectWatch` returns one, which they paste into the field's
-settings in the Connect IQ app (the watch, PacePal Run, Settings, "Pairing code"). The
+The athlete asks Coach to connect the watch without a code; `connectWatch` returns one,
+which they paste into the field's settings in the Connect IQ app ("Pairing code"). The
 field's background service (`source/PhonePairing.mc`) redeems it at
 `/v1/watch/pairings/redeem` and stores the credential and masked email where the code on
-the watch would. Both directions work side by side.
+the watch would. It does so whether "Show pairing code on the watch" is on or not.
 
 - A setting that arrives while Run is closed wakes nothing, so the service looks on a
   timer: every 5 minutes for the first hour after the field is installed or updated or a
@@ -92,8 +93,31 @@ the watch would. Both directions work side by side.
   when the service first saw it, when it last asked and what came back: `no` refused, a
   number the request's status (`-104` no phone, `404` a server without the route, `429`
   the server's ceiling, tried again on the next look). `--:--` until the service has seen
-  it. Once refused, the first line is the field's own code again and `no` sits next to the
-  pasted code: the athlete asks the conversation for a new code and pastes that.
+  it. Once refused, `no` ends the second line, or, with the code on the watch switched on,
+  the first line is the field's own code again and `no` sits next to the pasted code: the
+  athlete asks the conversation for a new code and pastes that.
+
+### With the code on the watch
+
+"Show pairing code on the watch" (`source/CodeSetting.mc`), in the phone's settings or on
+the watch in the field's settings from Run's menu (`AppBase.getSettingsView`), turns this
+way on. Before a run starts, the field asks the Coach server for a code and shows it in
+large type where pace, time and distance will be, for example `K7P4 QX9A`. The athlete
+tells the Coach in their AI chat "connect my watch K7P4QX9A" (連接我的手錶 K7P4QX9A), and the
+`connectWatch` tool binds the code to the account of that conversation. The field, polling
+every five seconds with a secret only it holds, then receives the credential and shows the
+account's masked email in the same row on two lines (a link icon by the trail when the
+provider gave no address). The conversation's reply names the account's full email, read
+then and not stored, so the athlete can confirm the account there.
+
+- A code lasts ten minutes and works once. The field shows at most six codes, about an
+  hour, each time the activity opens, then a crossed-out link until the next time. Three
+  dots show while it asks for a code. Without the phone it keeps retrying, with growing
+  waits. During a run it shows the crossed-out link instead of a code.
+- Paired either way, the field turns the switch off again, so a credential the server
+  refuses later does not bring the code back unasked. Only the foreground can: a
+  background process cannot save a property, so after a pairing redeemed while Run was
+  closed the switch goes off the next time Run opens.
 
 ## Build
 
@@ -174,9 +198,10 @@ a day with two Coach runs, shows stamps only.
 python3 -B build.py --test --output-dir "$HOME/Library/Caches/CoachFieldBuilds"
 connectiq
 monkeydo "$HOME/Library/Caches/CoachFieldBuilds/fr57042mm/CoachTest.prg" fr57042mm -t
-# A scripted 80-second run that loops: the code, the paired account, zones 2 and 5, a km
-# flag, a stamp, the gold check, walking, a pause and no heart rate. It never uses the
-# network, so it is also the way to take store screenshots.
+# A scripted 80-second run that loops: the code (shown whatever the setting says), the
+# paired account, the timer passing the hour, zones 2 and 5, a km flag, a stamp, the gold
+# check, walking, a pause and no heart rate. It never uses the network, so it is also the
+# way to take store screenshots.
 python3 -B build.py --demo --device fr57047mm --output-dir "$HOME/Library/Caches/CoachFieldBuilds"
 monkeydo "$HOME/Library/Caches/CoachFieldBuilds/fr57047mm/CoachDemo.prg" fr57047mm
 ```

@@ -88,8 +88,18 @@ class Painter {
 
     // The largest of the fonts whose rendering of value fits the width (design units).
     function fit(value, fonts as Lang.Array, width) {
+        return fitAll([value], fonts, [width]);
+    }
+
+    // The largest of the fonts in which each of values fits its own width (design units,
+    // in the same order); the last font when none does.
+    function fitAll(values as Lang.Array, fonts as Lang.Array, widths as Lang.Array) {
         for (var i = 0; i < fonts.size(); i += 1) {
-            if (dc.getTextWidthInPixels(value, fonts[i]) <= width * k) {
+            var fits = true;
+            for (var j = 0; j < values.size() && fits; j += 1) {
+                fits = dc.getTextWidthInPixels(values[j], fonts[i]) <= widths[j] * k;
+            }
+            if (fits) {
                 return fonts[i];
             }
         }
@@ -188,18 +198,34 @@ module Face {
         p.disc(x0 + 9, cy - 6, 2.6, Ink.BLACK);
     }
 
+    // The middle row: pace, time and distance centred at ROW_X, split by rules at ROW_RULES,
+    // each at most ROW_WIDTH wide, which leaves 11 units between every number and a rule.
+    // Time has the widest cell, because h:mm:ss is the longest value the row shows: on a
+    // Forerunner 570 even its smallest fonts need over 100 units for 1:02:18.
+    const ROW_RULES = [150, 304];
+    const ROW_X = [82, 227, 372];
+    const ROW_WIDTH = [114, 132, 114];
+    const ROW_FONTS = [Graphics.FONT_NUMBER_MILD, Graphics.FONT_LARGE, Graphics.FONT_MEDIUM, Graphics.FONT_SMALL,
+        Graphics.FONT_TINY, Graphics.FONT_XTINY];
+
+    // One size for pace, time and distance: the largest in which all three fit their cells.
+    // A timer past the hour takes its neighbours down with it instead of running into them.
+    function rowFont(p as Painter, values as Lang.Array) {
+        return p.fitAll(values, ROW_FONTS, ROW_WIDTH);
+    }
+
     // Heart rate large on top, pace | time | distance under icons, the lane below.
     function numbers(p as Painter, hr, pace, time, dist) as Void {
         heartRate(p, hr);
-        p.line(166, 206, 166, 286);
-        p.line(288, 206, 288, 286);
-        shoe(p, 105, 224);
-        stopwatch(p, 227, 224);
-        pin(p, 349, 224);
-        var fonts = [Graphics.FONT_NUMBER_MILD, Graphics.FONT_LARGE, Graphics.FONT_MEDIUM, Graphics.FONT_SMALL];
-        p.text(105, 264, p.fit(pace, fonts, 112), pace, Ink.CREAM);
-        p.text(227, 264, p.fit(time, fonts, 112), time, Ink.CREAM);
-        p.text(349, 264, p.fit(dist, fonts, 112), dist, Ink.CREAM);
+        p.line(ROW_RULES[0], 206, ROW_RULES[0], 286);
+        p.line(ROW_RULES[1], 206, ROW_RULES[1], 286);
+        shoe(p, ROW_X[0], 224);
+        stopwatch(p, ROW_X[1], 224);
+        pin(p, ROW_X[2], 224);
+        var font = rowFont(p, [pace, time, dist]);
+        p.text(ROW_X[0], 264, font, pace, Ink.CREAM);
+        p.text(ROW_X[1], 264, font, time, Ink.CREAM);
+        p.text(ROW_X[2], 264, font, dist, Ink.CREAM);
     }
 
     // Heart rate and the rules around the middle row; the pen is left on the rule colour.

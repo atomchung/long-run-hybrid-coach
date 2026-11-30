@@ -3379,12 +3379,12 @@ TOOLS: tuple[Tool, ...] = (
         ),
         description=(
             "Call when the athlete wants their watch connected so its runs reach this "
-            "coach without waiting for Intervals. With the code the Coach data field shows "
-            "on the watch -- 連接我的手錶 K7P4QX9A -- it ties that watch to this account. "
-            "Without one -- 連接我的手錶 -- call it with no code: it returns a code for them "
-            "to paste into the field's settings in the Connect IQ app. Never invent a "
-            "code. Relay what the result says the field sends, how long a run is kept, and "
-            "how to stop."
+            "coach without waiting for Intervals. Usually with no code -- 連接我的手錶: it "
+            "returns a code for them to paste into the PacePal Run field's settings in the "
+            "Connect IQ app. With a code they read off the watch -- 連接我的手錶 K7P4QX9A -- "
+            "it ties that watch to this account; the field shows one only after they turn "
+            "on its setting Show pairing code on the watch. Never invent a code. Relay what "
+            "the result says the field sends, how long a run is kept, and how to stop."
         ),
         input_schema={
             "type": "object",
@@ -3393,9 +3393,9 @@ TOOLS: tuple[Tool, ...] = (
                     "type": "string",
                     "maxLength": 32,
                     "description": (
-                        "The eight characters on the watch as the athlete read them; "
-                        "case and spaces do not matter. Leave out to get a code for the "
-                        "phone instead."
+                        "Leave out to get a code for the phone, the usual way. Otherwise "
+                        "the eight characters on the watch as the athlete read them; case "
+                        "and spaces do not matter."
                     ),
                 },
             },

@@ -1,7 +1,19 @@
 <resources>
     <settings>
+        <setting propertyKey="@Properties.signUpUrl" title="@Strings.SignUpTitle">
+            <settingConfig type="url" readonly="true"/>
+        </setting>
+        <setting propertyKey="@Properties.connectorUrl" title="@Strings.ConnectorTitle">
+            <settingConfig type="url" readonly="true"/>
+        </setting>
+        <setting propertyKey="@Properties.setupUrl" title="@Strings.SetupTitle">
+            <settingConfig type="url" readonly="true"/>
+        </setting>
         <setting propertyKey="@Properties.pairingCode" title="@Strings.PairingCodeTitle" prompt="@Strings.PairingCodePrompt">
             <settingConfig type="alphaNumeric" maxLength="32"/>
+        </setting>
+        <setting propertyKey="@Properties.showPairingCode" title="@Strings.ShowCodeTitle">
+            <settingConfig type="boolean"/>
         </setting>
     </settings>
 </resources>

@@ -25,6 +25,8 @@ NOT_WATCHES = ("edge", "etrextouch", "gpsmap")
 MIN_API = (5, 0, 0)
 DEFAULT_DEVICES = ("fr57042mm", "fr57047mm")
 DEFAULT_SERVER = '"https://mcp.paceandstaystrong.com"'
+# The connector URL the settings show, read-only, in resources/settings/properties.xml.
+DEFAULT_CONNECTOR = ">https://mcp.paceandstaystrong.com/mcp<"
 STORE_APP_ID = "40c537f34f334f3d96e93f27624a390e"
 # A Connect IQ beta is a separate store entry that only the developer's account sees, so it
 # needs an app id of its own. It is fixed here because every beta update must reuse it.
@@ -61,6 +63,14 @@ def beta_name(text: str) -> str:
     if start < 0 or end < 0:
         raise ValueError("strings.xml has no AppName")
     return text[:end] + " Beta" + text[end:]
+
+
+def with_connector(text: str, server: str) -> str:
+    """The settings' connector URL on a test deployment's origin, so they name the server
+    the build pairs with."""
+    if text.count(DEFAULT_CONNECTOR) != 1:
+        raise ValueError("properties.xml no longer names the default connector URL once")
+    return text.replace(DEFAULT_CONNECTOR, f">{server}/mcp<")
 
 
 def manifest_products(manifest: Path = ROOT / "manifest.xml") -> list[str]:
@@ -202,6 +212,12 @@ def main() -> None:
             if text.count(DEFAULT_SERVER) != 1:
                 raise SystemExit("source/Server.mc no longer names the default server once")
             constant.write_text(text.replace(DEFAULT_SERVER, f'"{server}"'), encoding="utf-8")
+            properties = project / "resources" / "settings" / "properties.xml"
+            try:
+                properties.write_text(with_connector(properties.read_text(encoding="utf-8"), server),
+                                      encoding="utf-8")
+            except ValueError as error:
+                raise SystemExit(str(error)) from None
         base = [str(Path(compiler).resolve()), "-f", "monkey.jungle", "-y", str(signer), "-l", "1", "-w"]
         if args.package or args.beta:
             built = project / ("CoachBeta.iq" if args.beta else "Coach.iq")

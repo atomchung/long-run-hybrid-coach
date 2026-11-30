@@ -435,14 +435,24 @@ WATCH_STOP = (
     "more is sent. Pairing another watch to this account retires this one. To pair this "
     "watch to a different account, uninstall the field and install it again first."
 )
+# The field's setting that shows a code on the watch, as the Connect IQ app names it in
+# English and in Traditional Chinese. Off by default; the field turns it off once paired.
+WATCH_CODE_SETTING = "Show pairing code on the watch (在錶上顯示配對代碼)"
+WATCH_CODE_SETTING_WHERE = (
+    f"turn on {WATCH_CODE_SETTING} in the field's settings, in the Connect IQ app (the "
+    "watch, PacePal Run, Settings) or on the watch from Run's menu"
+)
 WATCH_PASTE = (
     "Install the PacePal Run field from the Connect IQ app if it is not on the watch yet. "
     "Then, in the Connect IQ app: the watch, PacePal Run, Settings; paste the code into "
-    "Pairing code and save. The watch picks it up by itself without Run open; opening Run "
-    "without starting it makes it look within five minutes. The code works once. Asked "
-    "for again before a watch uses it, it is the same code, still ending 24 hours after it "
-    "was first given. If the field shows \"no\" next to the pasted code, it was not "
-    "accepted: ask here for a new code and paste that one instead."
+    "Pairing code (配對代碼) and save. The watch picks it up by itself without Run open; "
+    "opening Run without starting it makes it look within five minutes. The code works "
+    "once. Asked for again before a watch uses it, it is the same code, still ending 24 "
+    "hours after it was first given. If the field shows \"no\" with the pasted code, it "
+    "was not accepted: ask here for a new code and paste that one instead. The watch shows "
+    "no code of its own unless asked. To say one here instead, they "
+    f"{WATCH_CODE_SETTING_WHERE}, open Run without starting it, and say the code that "
+    "appears where pace, time and distance will be."
 )
 WATCH_CODE_NOT_ACCEPTED = (
     "No pairing waits under this code for this account: mistyped, more than 10 minutes "
@@ -450,7 +460,9 @@ WATCH_CODE_NOT_ACCEPTED = (
     "without starting it and read the code the field shows now in place of pace, time and "
     "distance; if it shows a crossed-out link instead, close Run and open it again. If it "
     "shows an address instead of a code, the watch is already paired: when that address is "
-    "not theirs, they uninstall the field, install it again and pair from here."
+    "not theirs, they uninstall the field, install it again and pair from here. If it shows "
+    f"neither, its code is off: they {WATCH_CODE_SETTING_WHERE}; or call this again with no "
+    "code for one to paste into the field's settings instead."
 )
 
 
