@@ -430,7 +430,7 @@ WATCH_RUN_KEPT = (
     "the data export."
 )
 WATCH_STOP = (
-    "Remove the Coach field from the run's data screens, or uninstall it, and nothing "
+    "Remove the PacePal Run field from the run's data screens, or uninstall it, and nothing "
     "more is sent. Pairing another watch to this account retires this one. To pair this "
     "watch to a different account, uninstall the field and install it again first."
 )
