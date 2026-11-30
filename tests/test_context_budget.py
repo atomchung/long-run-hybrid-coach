@@ -39,6 +39,7 @@ from garmin_coach_loop.context_core import (
     assemble_context,
     coverage_entry,
 )
+from garmin_coach_loop.mcp_transport import MAX_CLIENT_RESULT_CHARACTERS
 from garmin_coach_loop.orchestration import training_judgment
 from tests.test_orchestration_prompt import MAX_TRAINING_CHARACTERS
 
@@ -199,30 +200,13 @@ FIELD_BUDGETS: dict[str, int] = {
     # field that does arrives without a line here.
 }
 
-# The whole context at the heavy fixture's scale. It is below the sum of the ceilings
-# above on purpose: the ceilings bound one field each, and this bounds all of them at
-# once, which is the case a per-field budget cannot see. A new field is paid for out of
-# this, not beside it.
-#
-# This number is the retained build's shape, not a client result. A client-facing read
-# is measured on the serialized gateway payload (issue #441 residual):
-# ``MAX_CLIENT_RESULT_CHARACTERS`` in ``mcp_transport.py``, the same 66,000, compared
-# after envelope, context_id, as_of and plan_state are in. The quality-cadence fixture
-# below is over this number on purpose and is not truncated to fit.
-#
-# For scale: the owner's live account on 2026-08-23 produced a 55,174-character context
-# before this issue's cuts and roughly 33,000 after, against a 62,253-character fixture.
-# The fixture is a maximal athlete -- six weeks at ten sessions a week, a year of
-# imported history, an interval session of twenty segments, every optional group present
-# -- so the gap between the two is headroom, not slack.
-#
-# Raised by 1,000 for `repetition_execution` (issue #562), measured at 1,002 on this
-# fixture with 17 left before it (`best_efforts`, issue #563, had taken 336 of the 353):
-# nothing already here could pay for it without losing evidence a coach reads, and the
-# owner accepted the cost on every `today` read the field lands in. ``MAX_CLIENT_RESULT_CHARACTERS`` stays at 66,000: a client read over
-# it is refused with the pointer to a narrower read, the path the quality-cadence
-# fixture below already takes.
-MAX_CONTEXT_CHARACTERS = 67_000
+# There is no ceiling on the whole build. No client receives it whole except through a
+# read of every group, and a client result over ``MAX_CLIENT_RESULT_CHARACTERS`` is
+# refused at runtime with the pointer to a narrower read -- one more call, never a turn
+# that does not happen. What a client is handed on an ordinary turn is one or two
+# groups, and those are held in ``test_context_view.READ_CEILINGS``; what a whole
+# conversation costs is held in ``test_journey_cost``. A new field is paid for there,
+# in the reads it lands in, and with its own line in FIELD_BUDGETS above.
 
 # What one row of `cycle_sessions` costs in *keys*: every key the builder can emit
 # present at once, with the one provider-supplied free-text field held at a fixed
@@ -1000,11 +984,6 @@ class ContextBudgetTests(unittest.TestCase):
             "ceiling; the ceiling is set from the fixture's mix instead of from the "
             "shape that grows most",
         )
-        self.assertLessEqual(
-            _size({**self.context, "cycle_sessions": attached}),
-            MAX_CONTEXT_CHARACTERS,
-            "the same fully-trained cycle is over the whole-context budget",
-        )
 
     def test_the_widest_row_shape_carries_every_key_the_builder_can_emit(self):
         """Named against the builder rather than trusted, so a new activity field
@@ -1018,29 +997,12 @@ class ContextBudgetTests(unittest.TestCase):
             "the builder emits an activity key the widest-row shape does not carry",
         )
 
-    def test_the_whole_context_fits_one_client_result(self):
-        """The property the per-field ceilings exist to hold.
-
-        Every field inside its own budget still adds up to a response nobody can read
-        if the number of fields keeps growing, so the total is held separately -- a new
-        field is paid for out of this, not beside it.
-
-        This is the retained-build early warning on the heavy fixture. The runtime
-        owner of the client-facing 66,000 is ``MAX_CLIENT_RESULT_CHARACTERS`` in
-        ``mcp_transport.py``; a real athlete over that number is refused there, not
-        caught here.
-        """
-        self.assertLessEqual(
-            _size(self.context), MAX_CONTEXT_CHARACTERS,
-            "the whole CoachContext is over budget; a new field costs an old one",
-        )
-
     def test_the_quality_cadence_build_is_not_cut_to_fit_a_client_result(self):
         """Issue #441 residual: the retained build may exceed 66,000; that is not a
         reason to drop sessions. The client-facing ceiling is a refusal, not a trim.
         """
         context = _quality_cadence_context()
-        self.assertGreater(_size(context), MAX_CONTEXT_CHARACTERS)
+        self.assertGreater(_size(context), MAX_CLIENT_RESULT_CHARACTERS)
         full = [
             row for row in context["segment_execution"]["activities"] if "segments" in row
         ]
@@ -1048,11 +1010,11 @@ class ContextBudgetTests(unittest.TestCase):
         self.assertTrue(all(len(row["segments"]) == 20 for row in full))
 
     def test_the_total_stays_tied_to_the_budgets_that_add_up_to_it(self):
-        """The total cannot drift without a budget line moving in the same diff.
+        """What no budget line covers stays small.
 
-        Without this, MAX_CONTEXT_CHARACTERS and FIELD_BUDGETS could be raised
-        independently until neither says anything about the other. The allowance is for
-        the fixed-size fields nobody budgets individually.
+        Every field that grows is in FIELD_BUDGETS; the allowance is for the fixed-size
+        fields nobody budgets individually. A field that starts growing without a line
+        of its own fails here.
         """
         budgeted = sum(_size(self.context.get(field)) for field in FIELD_BUDGETS)
         self.assertLessEqual(

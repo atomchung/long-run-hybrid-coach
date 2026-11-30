@@ -1150,9 +1150,8 @@ def _build_recent_actuals(
 # the curve has 86 points from about 46 m upward, and its shortest ones are where its
 # headline "best pace" lives -- tens of metres, which say nothing about a threshold. One
 # kilometre is a repetition's length, five and ten are where a threshold claim is
-# usually checked. Three rather than four because a new field is paid for out of the
-# whole-context budget (tests/test_context_budget.py), and a 3 km row bought least: it is
-# the distance most likely to span an interval session's recoveries.
+# usually checked. Three rather than four because a 3 km row bought least: it is the
+# distance most likely to span an interval session's recoveries.
 BEST_EFFORT_DISTANCES_M: tuple[int, ...] = (1000, 5000, 10000)
 
 
@@ -1689,11 +1688,9 @@ def _build_segment_execution(
 # Three, and the number is what the budget left rather than what training would pick.
 # The question these answer is how the recent sessions ran, which is asked of this week
 # far more often than the one before it, so the newest sessions are the ones worth the
-# characters. Six put the whole context 585 over its ceiling and four still put a
-# fully-attached cycle 599 over -- and the ceiling is the rule, not a target to raise: a
-# new field is paid for out of the budget, never beside it. Three fits, covers most of a
-# week at this athlete's frequency, and names every session it drops in unknowns, which
-# is what keeps a capped read from looking like a quiet fortnight.
+# characters: `run_drift` rides in the `today` read, which every daily turn pays. Three
+# covers most of a week at this athlete's frequency, and names every session it drops
+# in unknowns, which is what keeps a capped read from looking like a quiet fortnight.
 _MAX_DRIFT_ACTIVITIES = 3
 _MAX_SET_STRUCTURE_ACTIVITIES = 3
 
