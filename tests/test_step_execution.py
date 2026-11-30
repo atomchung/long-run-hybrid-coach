@@ -618,6 +618,36 @@ class CacheTests(unittest.TestCase):
         self.assertEqual(1, len(domain.step_execution["sessions"]))
 
 
+class StrengthFileCacheTests(unittest.TestCase):
+    """A strength session's original file is read once per owner, too."""
+
+    def _provider(self) -> _Provider:
+        lift = {"id": "i-lift", "type": "WeightTraining", "start_date_local": "2026-01-07T18:00:00",
+                "moving_time": 3600, "average_heartrate": 110}
+        return _Provider([lift], {"i-lift": fit_fixtures.fit_file_with_sets([(40000, 1), (90000, 0)] * 3)})
+
+    def test_a_second_build_reuses_the_set_summary(self):
+        cache = StepRowsCache()
+        first, second = self._provider(), self._provider()
+
+        a = _read(first, [], cache=cache, namespace="/data/owners/o1")
+        b = _read(second, [], cache=cache, namespace="/data/owners/o1")
+
+        self.assertEqual(["i-lift"], first.file_requests)
+        self.assertEqual([], second.file_requests)
+        self.assertEqual(a.set_structure, b.set_structure)
+        self.assertIsNotNone(a.set_structure)
+
+    def test_a_deleted_owner_connecting_again_reads_the_file_again(self):
+        cache = StepRowsCache()
+        _read(self._provider(), [], cache=cache, namespace="/data/owners/o1")
+        returning = self._provider()
+
+        _read(returning, [], cache=cache, namespace="/data/owners/o2")
+
+        self.assertEqual(["i-lift"], returning.file_requests)
+
+
 class ValidationTests(unittest.TestCase):
     def _field(self) -> dict[str, Any]:
         provider = _Provider(

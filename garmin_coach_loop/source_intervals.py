@@ -1896,6 +1896,8 @@ def _build_set_structure(
     notes: list[str],
     *,
     fetch: Fetcher,
+    cache: StepRowsCache | None = None,
+    cache_namespace: str | None = None,
 ) -> dict[str, Any] | None:
     """Set structure for recent strength sessions, read out of the original upload.
 
@@ -1930,15 +1932,26 @@ def _build_set_structure(
     entries: list[dict[str, Any]] = []
     failed = 0
     for day, activity_id in candidates[:_MAX_SET_STRUCTURE_ACTIVITIES]:
-        try:
-            payload = _get_activity_bytes(activity_id, "/file", credentials, fetch=fetch)
-        except ContextBuildError as exc:
-            _propagate_required_provider_error(exc)
-            failed += 1
-            continue
-        try:
-            summary = summarise_sets(payload)
-        except FitParseError:
+        # A finished strength session's file does not change either, so the gateway keeps
+        # what it was read into beside the structured runs' rows (issue #575): a summary,
+        # or that it held none or could not be parsed -- never the file.
+        key = (cache_namespace or str(credentials.athlete_id), activity_id, "set_structure")
+        held = cache.get(key) if cache is not None else None
+        if held is None:
+            try:
+                payload = _get_activity_bytes(activity_id, "/file", credentials, fetch=fetch)
+            except ContextBuildError as exc:
+                _propagate_required_provider_error(exc)
+                failed += 1
+                continue
+            try:
+                held = ("summary", summarise_sets(payload))
+            except FitParseError:
+                held = ("unparsed", None)
+            if cache is not None:
+                cache.put(key, *held)
+        kind, summary = held
+        if kind == "unparsed":
             failed += 1
             continue
         if summary is None:
@@ -1969,7 +1982,9 @@ def _steps_digest(steps: list[dict[str, Any]]) -> str:
 
 
 class StepRowsCache:
-    """What structured runs' original files aligned to, kept in memory between builds.
+    """What original activity files were read into, kept in memory between builds.
+
+    A structured run's aligned step rows, and a strength session's set summary.
 
     Held by the long-lived gateway (issue #575), so a conversation's second and third
     build do not download the same files again. A finished activity's file does not
@@ -2558,7 +2573,8 @@ def fetch_domain(
     )
     run_drift = _build_run_drift(activities, window, credentials, notes, fetch=active_fetch)
     set_structure = _build_set_structure(
-        activities, window, credentials, notes, fetch=active_fetch
+        activities, window, credentials, notes, fetch=active_fetch,
+        cache=step_cache, cache_namespace=cache_namespace,
     )
     # One request per build, whatever the plan holds: a pace claim is not the only thing
     # these rows inform -- a first pace target needs them as much -- and a read made only
