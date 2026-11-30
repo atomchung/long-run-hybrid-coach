@@ -56,13 +56,20 @@ _INVALID = {1: 0xFF, 2: 0xFFFF, 4: 0xFFFFFFFF}
 # block it was.
 
 
-class StepIndexMismatch(ValueError):
-    """The file's step indices do not fit the plan's steps.
+class RepetitionsUnreadable(ValueError):
+    """The laps carry step indices, but they cannot be read as this plan's repetitions.
 
-    A lap recorded under an index the flattened plan has no work step for means the
-    watch ran a different workout from the one this plan delivered. Reporting its
-    laps under the plan's step names would be inventing which step each one was.
+    ``observed`` says what was seen, as the unknowns line states it: a lap under an index
+    the plan has no work step for, laps out of the plan's order (an extra pass, a return
+    to a repeat after the cool-down), or a repeat of a single step, whose repetitions
+    share one index and cannot be told from one repetition the watch split in two.
+    Reporting these laps under the plan's step names would be inventing which step and
+    which pass each one was.
     """
+
+    def __init__(self, observed: str) -> None:
+        super().__init__(observed)
+        self.observed = observed
 
 
 def _valid(value: Any, width: int) -> int | None:
@@ -71,104 +78,94 @@ def _valid(value: Any, width: int) -> int | None:
     return value
 
 
-def _flatten(steps: list[dict[str, Any]]) -> list[tuple[int, int] | None]:
-    """One entry per FIT step index: ``(repeat block, child)`` or ``None``.
+def _expected(steps: list[dict[str, Any]]) -> tuple[list[tuple[int, int | None, int | None, int | None]], int]:
+    """Every step occurrence the plan prescribes, in order, and the flattened index count.
 
-    ``None`` stands for an index this module does not report -- a top-level work step
-    or a repeat's own control step. Which of the two it is matters only to
-    ``_step_kinds``.
+    One entry per occurrence: ``(index, block, child, pass)``. A top-level step has no
+    block. A repeat's own control index is counted and never expected, because the watch
+    records no lap under it.
     """
-    flat: list[tuple[int, int] | None] = []
+    expected: list[tuple[int, int | None, int | None, int | None]] = []
+    index = 0
     block = 0
     for step in steps:
         if step.get("kind") == "repeat":
-            for child in range(len(step.get("steps") or [])):
-                flat.append((block, child))
-            flat.append(None)
+            children = step.get("steps") or []
+            first = index
+            for passes in range(1, int(step.get("repetitions") or 0) + 1):
+                for child in range(len(children)):
+                    expected.append((first + child, block, child, passes))
+            index += len(children) + 1
             block += 1
         else:
-            flat.append(None)
-    return flat
-
-
-def _step_kinds(steps: list[dict[str, Any]]) -> list[str]:
-    """``work`` or ``repeat`` for each FIT step index, in the same order as ``_flatten``."""
-    kinds: list[str] = []
-    for step in steps:
-        if step.get("kind") == "repeat":
-            kinds.extend("work" for _ in step.get("steps") or [])
-            kinds.append("repeat")
-        else:
-            kinds.append("work")
-    return kinds
+            expected.append((index, None, None, None))
+            index += 1
+    return expected, index
 
 
 class _Occurrence:
-    """Laps recorded under one step, back to back, summed."""
+    """Laps recorded under one step occurrence, back to back.
 
-    def __init__(self, rep: int) -> None:
-        self.rep = rep
-        self.timer_ms = 0
-        self.distance_cm = 0
-        # Distance as the watch's own average speed puts it, in mm. The lap distance
-        # field is rounded to 10 m on some watches -- 360 m for a 120 s repetition
-        # whose speed says 357 m -- and a pace divided out of a rounded distance is
-        # off by seconds per kilometre; the speed is what the watch showed as lap pace.
-        self.speed_mm = 0
-        self.speed_complete = True
-        self.hr_weighted = 0
-        self.hr_ms = 0
-        self.max_hr: int | None = None
+    A cell is a value only when every lap in the occurrence carried it: a sum or an
+    average over some of the laps would report part of a repetition as the whole of it.
+    """
 
-    def add(self, lap: dict[int, Any]) -> None:
-        timer = _valid(lap.get(_FIELD_TIMER_TIME), 4)
-        distance = _valid(lap.get(_FIELD_DISTANCE), 4)
-        average = _valid(lap.get(_FIELD_AVG_HR), 1)
-        peak = _valid(lap.get(_FIELD_MAX_HR), 1)
-        if timer is not None:
-            self.timer_ms += timer
-            if average is not None:
-                self.hr_weighted += average * timer
-                self.hr_ms += timer
-        if distance is not None:
-            self.distance_cm += distance
-        speed = _valid(lap.get(_FIELD_ENHANCED_AVG_SPEED), 4)
-        if speed is None:
-            speed = _valid(lap.get(_FIELD_AVG_SPEED), 2)
-        if speed is None or timer is None:
-            self.speed_complete = False
-        else:
-            self.speed_mm += speed * timer / 1000
-        if peak is not None:
-            self.max_hr = peak if self.max_hr is None else max(self.max_hr, peak)
+    def __init__(self, passes: int) -> None:
+        self.passes = passes
+        self.laps: list[dict[int, Any]] = []
 
     def row(self) -> list[int | None]:
-        timer_sec = round(self.timer_ms / 1000)
-        distance_m = round(self.distance_cm / 100)
-        if self.speed_complete and self.speed_mm:
-            pace = round(self.timer_ms * 1000 / self.speed_mm)
-        elif self.distance_cm:
-            pace = round(self.timer_ms / self.distance_cm * 100)
-        else:
-            pace = None
-        average = round(self.hr_weighted / self.hr_ms) if self.hr_ms else None
-        return [self.rep, timer_sec, distance_m, pace, average, self.max_hr]
+        timers = [_valid(lap.get(_FIELD_TIMER_TIME), 4) for lap in self.laps]
+        distances = [_valid(lap.get(_FIELD_DISTANCE), 4) for lap in self.laps]
+        # 0 bpm is not a reading: some watches write it where they recorded nothing.
+        averages = [_valid(lap.get(_FIELD_AVG_HR), 1) or None for lap in self.laps]
+        peaks = [_valid(lap.get(_FIELD_MAX_HR), 1) or None for lap in self.laps]
+        speeds = [
+            _valid(lap.get(_FIELD_ENHANCED_AVG_SPEED), 4) or _valid(lap.get(_FIELD_AVG_SPEED), 2) or None
+            for lap in self.laps
+        ]
+        timer_ms = sum(timers) if None not in timers else None
+        distance_cm = sum(distances) if None not in distances else None
+        pace = None
+        if timer_ms and None not in speeds:
+            # Distance as the watch's own average speed puts it, in mm. The lap distance
+            # field is rounded to 10 m on some watches -- 360 m for a 120 s repetition
+            # whose speed says 357 m -- and a pace divided out of a rounded distance is
+            # off by seconds per kilometre; the speed is what the watch showed as lap pace.
+            speed_mm = sum(speed * timer / 1000 for speed, timer in zip(speeds, timers))
+            pace = round(timer_ms * 1000 / speed_mm) if speed_mm else None
+        elif timer_ms and distance_cm:
+            pace = round(timer_ms / distance_cm * 100)
+        average = None
+        if timer_ms and None not in averages:
+            average = round(sum(hr * timer for hr, timer in zip(averages, timers)) / timer_ms)
+        peak = max(peaks) if None not in peaks else None
+        return [
+            self.passes,
+            round(timer_ms / 1000) if timer_ms is not None else None,
+            round(distance_cm / 100) if distance_cm is not None else None,
+            pace or None,
+            average or None,
+            peak,
+        ]
 
 
 def repetition_execution(payload: bytes, steps: list[dict[str, Any]]) -> list[dict[str, Any]] | None:
     """Each repeat block's steps with one row per repetition, or ``None``.
 
     ``None`` means no lap carries a step index: the run was not recorded against a
-    delivered workout. That is a different fact from a file that cannot be read,
-    which raises ``FitParseError``, and from one recorded against a different workout,
-    which raises ``StepIndexMismatch`` (AGENTS.md 3).
+    delivered workout. That is a different fact from a file that cannot be read, which
+    raises ``FitParseError``, and from laps that cannot be read as this plan's
+    repetitions, which raises ``RepetitionsUnreadable`` (AGENTS.md 3).
 
-    A block the run never reached keeps its steps with no rows, and a block stopped
-    early has fewer rows than ``repetitions``. Both are what happened, so neither is
-    filled in.
+    The laps are walked against the plan's own sequence of step occurrences. A lap
+    either continues the occurrence before it (the watch split the step) or starts a
+    later occurrence of its step -- the next one, or further on when the run skipped
+    ahead; a lap that would go back is a sequence this plan does not describe. A run
+    that ends or skips ahead early has fewer rows than ``repetitions`` in a block and
+    none in a step it never reached, and neither is filled in.
     """
-    flat = _flatten(steps)
-    kinds = _step_kinds(steps)
+    expected, flattened = _expected(steps)
     laps = iter_messages(payload, LAP_MESSAGE)
 
     blocks = [
@@ -189,52 +186,63 @@ def repetition_execution(payload: bytes, steps: list[dict[str, Any]]) -> list[di
     ]
 
     indexed = False
-    iteration = [0] * len(blocks)
-    previous_child: list[int | None] = [None] * len(blocks)
-    last_key: tuple[int, int] | None = None
+    ended = False
+    position = -1
     current: _Occurrence | None = None
-    occurrences: dict[tuple[int, int], list[_Occurrence]] = {}
+    occurrences: list[tuple[int, int, _Occurrence]] = []
 
     for lap in laps:
         index = _valid(lap.get(_FIELD_STEP_INDEX), 2)
         if index is None:
             # 65535 is the same marker as the field's invalid value: a lap after the
             # workout ended, or a lap the watch did not tie to any step.
-            last_key = None
+            if indexed:
+                ended = True
             continue
+        if ended:
+            raise RepetitionsUnreadable("a lap carries a workout step after the workout ended")
         indexed = True
-        if index >= len(flat) or kinds[index] == "repeat":
-            raise StepIndexMismatch(
-                f"lap recorded under step {index}, which this plan's "
-                f"{len(flat)} flattened steps do not hold as a work step"
+        if index >= flattened or not any(entry[0] == index for entry in expected):
+            raise RepetitionsUnreadable(
+                f"a lap was recorded under workout step {index}, which this session's plan "
+                "has no work step for"
             )
-        key = flat[index]
-        if key is None:
-            last_key = None
+        here = expected[position] if position >= 0 else None
+        ahead = expected[position + 1] if position + 1 < len(expected) else None
+        if here is not None and here[0] == index:
+            if ahead is not None and ahead[0] == index:
+                raise RepetitionsUnreadable(
+                    "a repeat of a single step records every repetition under one workout "
+                    "step, so its repetitions cannot be told apart"
+                )
+            current.laps.append(lap)
             continue
-        block, child = key
-        if key == last_key and current is not None:
-            current.add(lap)
-            continue
-        if previous_child[block] is None or child <= previous_child[block]:
-            iteration[block] += 1
-        previous_child[block] = child
-        current = _Occurrence(iteration[block])
-        current.add(lap)
-        occurrences.setdefault(key, []).append(current)
-        last_key = key
+        # Forward only, to the next occurrence of this step: a run that left a repeat
+        # early and went on to the cool-down skipped the passes between. Nothing earlier
+        # is ever revisited, so an extra pass or a return to the repeat is refused.
+        target = next(
+            (k for k in range(position + 1, len(expected)) if expected[k][0] == index), None
+        )
+        if target is None:
+            raise RepetitionsUnreadable("the laps' workout steps do not follow this session's plan")
+        position = target
+        entry = expected[target]
+        current = _Occurrence(entry[3] or 0)
+        current.laps.append(lap)
+        if entry[1] is not None:
+            occurrences.append((entry[1], entry[2], current))
 
     if not indexed:
         return None
-    for (block, child), found in occurrences.items():
-        blocks[block]["steps"][child]["reps"] = [occurrence.row() for occurrence in found]
+    for block, child, occurrence in occurrences:
+        blocks[block]["steps"][child]["reps"].append(occurrence.row())
     return blocks
 
 
 __all__ = [
     "FitParseError",
     "REPETITION_ROW_FIELDS",
-    "StepIndexMismatch",
+    "RepetitionsUnreadable",
     "WORKOUT_ENDED_STEP_INDEX",
     "repetition_execution",
 ]

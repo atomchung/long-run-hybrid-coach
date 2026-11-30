@@ -13,7 +13,6 @@
     "GET /activity/i-quality-series-04/streams?types=heartrate,velocity_smooth,cadence,stance_time",
     "GET /activity/i-quality-series-03/streams?types=heartrate,velocity_smooth,cadence,stance_time",
     "GET /pace-curves?type=Run&curves=r.2026-07-25.2026-09-04",
-    "GET /activity/i-quality-series-04/file",
     "GET /sport-settings"
   ],
   "raised": null,
@@ -807,7 +806,6 @@
         "available_days_not_confirmed",
         "session_minutes_not_confirmed",
         "red_flags_not_confirmed",
-        "repetition_execution: the structured run on 2026-09-03 was not recorded against the delivered workout's steps; its repetitions are in segment_execution",
         "strength_execution: no local strength log configured; recent lift execution unverified",
         "training_history: no long-range athlete-reported training history recorded; a multi-month or year-over-year trend is not observable -- do not infer one from the last six weeks alone",
         "segment_execution: no per-segment execution available; recent quality sessions readable only as whole-session averages",
@@ -1247,7 +1245,6 @@
       "available_days_not_confirmed",
       "session_minutes_not_confirmed",
       "red_flags_not_confirmed",
-      "repetition_execution: the structured run on 2026-09-03 was not recorded against the delivered workout's steps; its repetitions are in segment_execution",
       "strength_execution: no local strength log configured; recent lift execution unverified",
       "training_history: no long-range athlete-reported training history recorded; a multi-month or year-over-year trend is not observable -- do not infer one from the last six weeks alone",
       "segment_execution: no per-segment execution available; recent quality sessions readable only as whole-session averages",

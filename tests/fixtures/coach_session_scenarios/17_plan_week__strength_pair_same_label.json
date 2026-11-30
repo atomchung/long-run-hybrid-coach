@@ -13,7 +13,6 @@
     "GET /activity/i-strength-upper-01/file",
     "GET /activity/i-strength-lower-01/file",
     "GET /pace-curves?type=Run&curves=r.2026-07-21.2026-08-31",
-    "GET /activity/i-quality-03/file",
     "GET /sport-settings"
   ],
   "raised": null,
@@ -1162,7 +1161,6 @@
         "available_days_not_confirmed",
         "session_minutes_not_confirmed",
         "red_flags_not_confirmed",
-        "repetition_execution: the structured run on 2026-08-27 was not recorded against the delivered workout's steps; its repetitions are in segment_execution",
         "segment_execution: no per-segment execution available; recent quality sessions readable only as whole-session averages",
         "goal_context.measurement: this cycle names no reference session and no measurement week, so nothing in it is scheduled to be read as its comparison; a first plan could not name one -- declaring one is a goal change: declare cycle scope, which may include the week changes",
         "movement_history: bench press, 槓鈴划船, 羅馬尼亞硬舉 matched no baseline entry by name; baselines with no observations in this window: pull-up -- if any pair names one lift, only the athlete can join them"
@@ -1490,7 +1488,6 @@
       "available_days_not_confirmed",
       "session_minutes_not_confirmed",
       "red_flags_not_confirmed",
-      "repetition_execution: the structured run on 2026-08-27 was not recorded against the delivered workout's steps; its repetitions are in segment_execution",
       "segment_execution: no per-segment execution available; recent quality sessions readable only as whole-session averages",
       "goal_context.measurement: this cycle names no reference session and no measurement week, so nothing in it is scheduled to be read as its comparison; a first plan could not name one -- declaring one is a goal change: declare cycle scope, which may include the week changes",
       "movement_history: bench press, 槓鈴划船, 羅馬尼亞硬舉 matched no baseline entry by name; baselines with no observations in this window: pull-up -- if any pair names one lift, only the athlete can join them"

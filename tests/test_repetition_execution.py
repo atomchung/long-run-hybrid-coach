@@ -1,9 +1,9 @@
 """The latest structured run's repetitions, read by the watch's step index (issue #562).
 
 Two halves: ``fit_laps`` turns one original upload and the plan's steps into rows, and
-``source_intervals`` decides which run to read and names every way it can come back
-empty. No real activity file is committed (AGENTS.md 2): every file here is built by
-``fit_fixtures``.
+``source_intervals`` decides which run to read -- the one reconciliation attaches to the
+session, never the date alone -- and names every way it can come back empty. No real
+activity file is committed (AGENTS.md 2): every file here is built by ``fit_fixtures``.
 """
 
 from __future__ import annotations
@@ -15,8 +15,13 @@ import urllib.error
 import urllib.request
 from typing import Any
 
-from garmin_coach_loop.context_core import BuildWindow, ContextBuildError, prescribed_repeat_runs
-from garmin_coach_loop.fit_laps import StepIndexMismatch, repetition_execution
+from garmin_coach_loop.context_core import (
+    BuildWindow,
+    ContextBuildError,
+    plan_match_pool,
+    repeat_run_steps,
+)
+from garmin_coach_loop.fit_laps import RepetitionsUnreadable, repetition_execution
 from garmin_coach_loop.fit_sets import FitParseError
 from garmin_coach_loop.source_intervals import IntervalsCredentials, ProviderResponse, fetch_domain
 from garmin_coach_loop.validation import REPETITION_ROW_FIELDS, _validate_repetition_execution
@@ -45,8 +50,8 @@ STEPS = [
 ]
 
 
-def _laps_for(reps: list[int]) -> list[tuple[int, int, int, int | None, int | None]]:
-    laps: list[tuple[int, int, int, int | None, int | None]] = [(0, 600, 1500, 130, 140)]
+def _laps_for(reps: list[int]) -> list[tuple]:
+    laps: list[tuple] = [(0, 600, 1500, 130, 140)]
     for seconds in reps:
         laps.append((1, seconds, 1000, 165, 172))
         laps.append((2, 120, 250, 150, 158))
@@ -54,9 +59,13 @@ def _laps_for(reps: list[int]) -> list[tuple[int, int, int, int | None, int | No
     return laps
 
 
+def _read_laps(laps: list[tuple], steps: list[dict[str, Any]] = STEPS, **options):
+    return repetition_execution(fit_fixtures.fit_file_with_laps(laps, **options), steps)
+
+
 class AlignmentTests(unittest.TestCase):
     def test_each_repetition_is_read_under_the_step_the_watch_recorded_it_in(self):
-        blocks = repetition_execution(fit_fixtures.fit_file_with_laps(_laps_for([360, 356, 384, 331])), STEPS)
+        blocks = _read_laps(_laps_for([360, 356, 384, 331]))
 
         self.assertEqual(1, len(blocks))
         self.assertEqual(4, blocks[0]["repetitions"])
@@ -76,35 +85,36 @@ class AlignmentTests(unittest.TestCase):
         laps = [(0, 600, 1500, 130, 140), (1, 200, 600, 160, 166), (1, 160, 400, 170, 179),
                 (2, 120, 250, 150, 158), (1, 356, 1000, 168, 175)]
 
-        work = repetition_execution(fit_fixtures.fit_file_with_laps(laps), STEPS)[0]["steps"][0]
+        work = _read_laps(laps)[0]["steps"][0]
 
         self.assertEqual([1, 360, 1000, 360, 164, 179], work["reps"][0])
         self.assertEqual(2, work["reps"][1][0])
 
-    def test_a_session_stopped_early_has_fewer_rows_than_it_prescribed(self):
+    def test_a_run_that_ends_early_has_fewer_rows_than_it_prescribed(self):
         laps = _laps_for([360, 358])[:-1]  # no cool-down, two of four repetitions
 
-        work, jog = repetition_execution(fit_fixtures.fit_file_with_laps(laps), STEPS)[0]["steps"]
+        work, jog = _read_laps(laps)[0]["steps"]
 
         self.assertEqual(2, len(work["reps"]))
+        self.assertEqual(2, len(jog["reps"]))
+
+    def test_a_repeat_left_early_for_the_cool_down_keeps_the_passes_it_had(self):
+        laps = _laps_for([360, 358])  # two of four passes, then straight to the cool-down
+
+        work, jog = _read_laps(laps)[0]["steps"]
+
+        self.assertEqual([1, 2], [row[0] for row in work["reps"]])
         self.assertEqual(2, len(jog["reps"]))
 
     def test_laps_after_the_workout_ended_are_not_repetitions(self):
         laps = _laps_for([360, 356, 384, 331]) + [(NO_STEP, 900, 2500, 150, 160)]
 
-        work, _ = repetition_execution(fit_fixtures.fit_file_with_laps(laps), STEPS)[0]["steps"]
+        work, _ = _read_laps(laps)[0]["steps"]
 
         self.assertEqual(4, len(work["reps"]))
 
-    def test_heart_rate_the_watch_did_not_record_is_null_not_zero(self):
-        laps = [(0, 600, 1500, None, None), (1, 360, 1000, None, None)]
-
-        row = repetition_execution(fit_fixtures.fit_file_with_laps(laps), STEPS)[0]["steps"][0]["reps"][0]
-
-        self.assertEqual([1, 360, 1000, 360, None, None], row)
-
     def test_a_block_the_run_never_reached_keeps_its_steps_with_no_rows(self):
-        blocks = repetition_execution(fit_fixtures.fit_file_with_laps([(0, 600, 1500, 130, 140)]), STEPS)
+        blocks = _read_laps([(0, 600, 1500, 130, 140)])
 
         self.assertEqual([[], []], [step["reps"] for step in blocks[0]["steps"]])
 
@@ -119,51 +129,120 @@ class AlignmentTests(unittest.TestCase):
                 (1, 358, 1000, 166, 173), (2, 120, 248, 151, 159), (4, 45, 200, 170, 178),
                 (5, 60, 90, 140, 150), (4, 44, 200, 172, 180), (5, 60, 88, 141, 151)]
 
-        first, second = repetition_execution(fit_fixtures.fit_file_with_laps(laps), steps)
+        first, second = _read_laps(laps, steps)
 
         self.assertEqual([1, 2], [row[0] for row in first["steps"][0]["reps"]])
         self.assertEqual([45, 44], [row[1] for row in second["steps"][0]["reps"]])
 
     def test_a_run_not_recorded_against_a_workout_is_none(self):
         """No lap carries a step index: not an error, and not an empty session either."""
-        laps = [(NO_STEP, 1800, 5000, 150, 160), (NO_STEP, 1800, 5000, 152, 161)]
-
-        self.assertIsNone(repetition_execution(fit_fixtures.fit_file_with_laps(laps), STEPS))
+        self.assertIsNone(_read_laps([(NO_STEP, 1800, 5000, 150, 160), (NO_STEP, 1800, 5000, 152, 161)]))
         self.assertIsNone(repetition_execution(fit_fixtures.fit_file_without_sets(), STEPS))
-
-    def test_a_step_index_the_plan_has_no_work_step_for_is_refused(self):
-        for index in (3, 9):  # the repeat's own index, and one past the end
-            with self.subTest(index=index), self.assertRaises(StepIndexMismatch):
-                repetition_execution(
-                    fit_fixtures.fit_file_with_laps([(0, 600, 1500, 130, 140), (index, 360, 1000, 165, 172)]),
-                    STEPS,
-                )
 
     def test_bytes_that_are_not_a_fit_file_raise(self):
         with self.assertRaises(FitParseError):
             repetition_execution(b"not a fit file", STEPS)
 
 
-def _session(session_id: str, day: str, steps: list[dict[str, Any]], sport: str = "running") -> dict[str, Any]:
-    return {"session_id": session_id, "sport": sport, "scheduled_date": day,
-            "plan": {"kind": "time_axis", "steps": steps}}
+class SequenceTests(unittest.TestCase):
+    """Laps the plan's own sequence cannot place are refused, not guessed at."""
+
+    def _refused(self, laps: list[tuple], steps: list[dict[str, Any]] = STEPS) -> str:
+        with self.assertRaises(RepetitionsUnreadable) as caught:
+            _read_laps(laps, steps)
+        return caught.exception.observed
+
+    def test_an_index_the_plan_has_no_work_step_for(self):
+        for index in (3, 9):  # the repeat's own index, and one past the end
+            with self.subTest(index=index):
+                observed = self._refused([(0, 600, 1500, 130, 140), (index, 360, 1000, 165, 172)])
+                self.assertIn(f"workout step {index}", observed)
+
+    def test_a_pass_more_than_the_block_prescribes(self):
+        laps = _laps_for([360, 356, 384, 331])[:-1] + [(1, 340, 1000, 170, 178), (4, 600, 1400, 138, 145)]
+
+        self.assertIn("do not follow", self._refused(laps))
+
+    def test_a_return_to_the_repeat_after_the_cool_down(self):
+        laps = _laps_for([360, 356, 384, 331]) + [(1, 340, 1000, 170, 178)]
+
+        self.assertIn("do not follow", self._refused(laps))
+
+    def test_a_workout_step_after_the_workout_ended(self):
+        laps = _laps_for([360])[:3] + [(NO_STEP, 300, 800, 140, 150), (1, 356, 1000, 168, 175)]
+
+        self.assertIn("after the workout ended", self._refused(laps))
+
+    def test_a_repeat_of_a_single_step_cannot_be_split_into_passes(self):
+        """Six 200 m repetitions and one repetition the watch split six ways record the
+        same laps under the same index."""
+        steps = [_work("暖身", seconds=600), {"kind": "repeat", "repetitions": 6, "steps": [_work("200公尺", meters=200)]}]
+        laps = [(0, 600, 1500, 130, 140)] + [(1, 45, 200, 170, 178)] * 6
+
+        self.assertIn("single step", self._refused(laps, steps))
+
+    def test_a_single_step_repeat_of_one_pass_is_still_read(self):
+        steps = [_work("暖身", seconds=600), {"kind": "repeat", "repetitions": 1, "steps": [_work("3公里", meters=3000)]}]
+        laps = [(0, 600, 1500, 130, 140), (1, 300, 1000, 165, 170), (1, 300, 1000, 168, 172), (1, 300, 1000, 170, 176)]
+
+        self.assertEqual([[1, 900, 3000, 300, 168, 176]], _read_laps(laps, steps)[0]["steps"][0]["reps"])
 
 
-class PrescribedRepeatRunsTests(unittest.TestCase):
-    def test_only_running_sessions_holding_a_repeat_are_kept(self):
-        runs = prescribed_repeat_runs([
-            _session("run-quality", "2026-01-07", STEPS),
-            _session("run-easy", "2026-01-06", [_work("輕鬆跑", seconds=2400)]),
-            _session("run-steps", "2026-01-05", [_work("暖身", seconds=600), _work("節奏", seconds=1200)]),
-            _session("bike", "2026-01-04", STEPS, sport="cycling"),
-        ])
+class CellTests(unittest.TestCase):
+    """A cell the watch did not record is null, never zero, never a sum of part of it."""
 
-        self.assertEqual({dt.date(2026, 1, 7): [("run-quality", STEPS)]}, runs)
+    def _row(self, laps: list[tuple], **options) -> list[Any]:
+        return _read_laps([(0, 600, 1500, 130, 140), *laps], **options)[0]["steps"][0]["reps"][0]
 
-    def test_the_same_session_from_the_week_and_the_chain_is_kept_once(self):
-        session = _session("run-quality", "2026-01-07", STEPS)
+    def test_heart_rate_the_watch_did_not_record_is_null(self):
+        self.assertEqual([1, 360, 1000, 360, None, None], self._row([(1, 360, 1000, None, None)]))
 
-        self.assertEqual(1, len(prescribed_repeat_runs([session, dict(session)])[dt.date(2026, 1, 7)]))
+    def test_a_zero_heart_rate_is_not_a_reading(self):
+        self.assertEqual([1, 360, 1000, 360, None, None], self._row([(1, 360, 1000, 0, 0)]))
+
+    def test_a_lap_with_no_timer_leaves_time_and_pace_null(self):
+        row = self._row([(1, 200, 600, 160, 166, 3000), (1, None, 400, 170, 179, 3100)])
+
+        self.assertEqual([1, None, 1000, None, None, 179], row)
+
+    def test_a_lap_with_no_distance_leaves_distance_null_and_pace_from_speed(self):
+        row = self._row([(1, 360, None, 165, 172, 2778)])
+
+        self.assertEqual([1, 360, None, 360, 165, 172], row)
+
+    def test_pace_follows_the_watch_speed_where_the_rounded_distance_disagrees(self):
+        """FR570 rounds lap distance to 10 m: 360 m over 120 s, at a speed that says 357 m."""
+        row = self._row([(1, 120, 360, 154, 166, 2977)])
+
+        self.assertEqual(360, row[2])
+        self.assertEqual(336, row[3])
+
+    def test_the_older_average_speed_field_is_read_when_the_enhanced_one_is_absent(self):
+        row = self._row([(1, 120, 360, 154, 166, 2977)], speed_field=13)
+
+        self.assertEqual(336, row[3])
+
+    def test_with_no_speed_at_all_pace_comes_from_time_and_distance(self):
+        row = self._row([(1, 360, 1000, 165, 172, None)])
+
+        self.assertEqual(360, row[3])
+
+
+class PlanHelperTests(unittest.TestCase):
+    def test_only_a_running_session_holding_a_repeat_has_steps_to_align_to(self):
+        def session(steps, sport="running"):
+            return {"sport": sport, "plan": {"kind": "time_axis", "steps": steps}}
+
+        self.assertEqual(STEPS, repeat_run_steps(session(STEPS)))
+        self.assertIsNone(repeat_run_steps(session([_work("輕鬆跑", seconds=2400)])))
+        self.assertIsNone(repeat_run_steps(session([_work("暖身", seconds=600), _work("節奏", seconds=1200)])))
+        self.assertIsNone(repeat_run_steps(session(STEPS, sport="cycling")))
+
+    def test_the_week_is_authoritative_over_the_same_session_in_the_chain(self):
+        week = [{"session_id": "a", "status": "week"}]
+        chain = [{"session_id": "a", "status": "chain"}, {"session_id": "b"}]
+
+        self.assertEqual([week[0], chain[1]], plan_match_pool(week, chain))
 
 
 WINDOW = BuildWindow(
@@ -181,18 +260,29 @@ WINDOW = BuildWindow(
 )
 
 
-def _run(activity_id: str, day: str, hour: int = 7) -> dict[str, Any]:
+def _session(session_id: str, day: str, steps: list[dict[str, Any]], event_id: str | None) -> dict[str, Any]:
+    return {
+        "session_id": session_id, "sport": "running", "scheduled_date": day, "planned_minutes": 60,
+        "adaptation": "vo2", "body_stress": "lower", "cost": "hard",
+        "plan": {"kind": "time_axis", "steps": steps},
+        "execution": {"publish_supported": True, "external_id": event_id,
+                      "delivery_state": "intervals_accepted" if event_id else "not_published"},
+    }
+
+
+def _run(activity_id: str, day: str, hour: int = 7, paired: str | None = None) -> dict[str, Any]:
     return {"id": activity_id, "type": "Run", "start_date_local": f"{day}T{hour:02d}:00:00",
             "moving_time": 3600, "distance": 9000.0, "average_speed": 2.5,
-            "average_heartrate": 150, "trainer": False}
+            "average_heartrate": 150, "trainer": False, "paired_event_id": paired}
 
 
 class _Provider:
     """The reads a build makes, with each activity's original upload answered per id."""
 
-    def __init__(self, activities: list[dict[str, Any]], files: dict[str, Any] | None = None):
+    def __init__(self, activities, files=None, segments=None):
         self.activities = activities
         self.files = files or {}
+        self.segments = segments or {}
         self.file_requests: list[str] = []
 
     def __call__(self, request: urllib.request.Request) -> ProviderResponse:
@@ -207,7 +297,8 @@ class _Provider:
         if "/streams?" in url:
             return ProviderResponse(json.dumps(fit_fixtures.STREAMS_TOO_SHORT_FOR_DRIFT).encode("utf-8"))
         if url.endswith("/intervals"):
-            return ProviderResponse(json.dumps({"icu_intervals": []}).encode("utf-8"))
+            activity_id = url.split("/")[-2]
+            return ProviderResponse(json.dumps({"icu_intervals": self.segments.get(activity_id, [])}).encode("utf-8"))
         if "/activities" in url:
             return ProviderResponse(json.dumps(self.activities).encode("utf-8"))
         if "/wellness" in url:
@@ -219,24 +310,31 @@ class _Provider:
         raise AssertionError(f"unexpected URL: {url}")
 
 
-def _read(provider: _Provider, runs: dict[dt.date, list[tuple[str, list]]]):
-    return fetch_domain(CREDENTIALS, WINDOW, fetch=provider,
-                        structured_dates=frozenset(runs), structured_runs=runs)
+def _read(provider: _Provider, sessions: list[dict[str, Any]], confirmed=None):
+    return fetch_domain(
+        CREDENTIALS, WINDOW, fetch=provider,
+        structured_dates=frozenset(dt.date.fromisoformat(s["scheduled_date"]) for s in sessions),
+        match_pool=sessions, confirmed_matches=confirmed,
+    )
 
 
-QUALITY = {dt.date(2026, 1, 7): [("run-quality", STEPS)]}
+QUALITY = [_session("run-quality", "2026-01-07", STEPS, "ev-quality")]
+GOOD_FILE = fit_fixtures.fit_file_with_laps(_laps_for([360, 356, 384, 331]))
+
+
+def _notes(domain) -> list[str]:
+    return [note for note in domain.extra_unknowns if note.startswith("repetition_execution")]
 
 
 class SourceReadTests(unittest.TestCase):
-    def test_the_latest_structured_run_is_read_and_carries_its_provenance(self):
+    def test_the_paired_run_is_read_and_carries_its_provenance(self):
         provider = _Provider(
-            [_run("i-quality", "2026-01-07"), _run("i-easy", "2026-01-08")],
-            {"i-quality": fit_fixtures.fit_file_with_laps(_laps_for([360, 356, 384, 331]))},
+            [_run("i-quality", "2026-01-07", paired="ev-quality"), _run("i-easy", "2026-01-08")],
+            {"i-quality": GOOD_FILE},
         )
 
-        domain = _read(provider, QUALITY)
+        field = _read(provider, QUALITY).repetition_execution
 
-        field = domain.repetition_execution
         self.assertEqual("intervals:i-quality", field["activity_id"])
         self.assertEqual("2026-01-07", field["date"])
         self.assertEqual("run-quality", field["planned_session_id"])
@@ -246,87 +344,143 @@ class SourceReadTests(unittest.TestCase):
         errors: list[str] = []
         _validate_repetition_execution(field, "field", errors)
         self.assertEqual([], errors)
-        self.assertFalse([note for note in domain.extra_unknowns if "repetition_execution" in note])
 
-    def test_only_the_newest_structured_run_costs_a_request(self):
-        runs = {dt.date(2026, 1, 3): [("run-a", STEPS)], dt.date(2026, 1, 7): [("run-b", STEPS)]}
-        provider = _Provider([_run("i-a", "2026-01-03"), _run("i-b", "2026-01-07")])
+    def test_intervals_run_a_day_late_are_read_for_the_run_they_were(self):
+        """Tuesday's intervals on Wednesday, Wednesday's easy run on Tuesday."""
+        sessions = [_session("run-quality", "2026-01-06", STEPS, "ev-quality")]
+        provider = _Provider(
+            [_run("i-easy", "2026-01-06"), _run("i-quality", "2026-01-07", paired="ev-quality")],
+            {"i-quality": GOOD_FILE},
+        )
 
-        _read(provider, runs)
+        domain = _read(provider, sessions)
+
+        self.assertEqual(["i-quality"], provider.file_requests)
+        self.assertEqual("intervals:i-quality", domain.repetition_execution["activity_id"])
+        self.assertEqual([], _notes(domain))
+
+    def test_a_second_run_the_same_day_does_not_hide_the_intervals(self):
+        provider = _Provider(
+            [_run("i-quality", "2026-01-07", 7, paired="ev-quality"), _run("i-easy", "2026-01-07", 18)],
+            {"i-quality": GOOD_FILE},
+        )
+
+        domain = _read(provider, QUALITY)
+
+        self.assertEqual(["i-quality"], provider.file_requests)
+        self.assertIsNotNone(domain.repetition_execution)
+
+    def test_a_run_reconciliation_does_not_attach_is_never_read(self):
+        """Same day as the session, but two runs and no pairing: nothing says which."""
+        provider = _Provider([_run("i-a", "2026-01-07", 7), _run("i-b", "2026-01-07", 18)])
+
+        domain = _read(provider, QUALITY)
+
+        self.assertIsNone(domain.repetition_execution)
+        self.assertEqual([], provider.file_requests)
+        self.assertEqual([], _notes(domain))
+
+    def test_an_athlete_confirmed_pairing_is_read(self):
+        provider = _Provider([_run("i-a", "2026-01-07", 7), _run("i-b", "2026-01-07", 18)], {"i-a": GOOD_FILE})
+
+        domain = _read(provider, QUALITY, confirmed=[{"session_id": "run-quality", "activity_id": "intervals:i-a"}])
+
+        self.assertEqual(["i-a"], provider.file_requests)
+        self.assertIsNotNone(domain.repetition_execution)
+
+    def test_only_the_newest_attached_run_costs_a_request(self):
+        sessions = [_session("run-a", "2026-01-03", STEPS, "ev-a"), _session("run-b", "2026-01-07", STEPS, "ev-b")]
+        provider = _Provider([_run("i-a", "2026-01-03", paired="ev-a"), _run("i-b", "2026-01-07", paired="ev-b")])
+
+        _read(provider, sessions)
 
         self.assertEqual(["i-b"], provider.file_requests)
 
-    def test_no_structured_run_in_the_week_reads_nothing_and_says_nothing(self):
-        provider = _Provider([_run("i-old", "2025-12-30"), _run("i-easy", "2026-01-07")])
+    def test_an_attached_run_older_than_the_week_reads_nothing_and_says_nothing(self):
+        sessions = [_session("run-old", "2025-12-30", STEPS, "ev-old")]
+        provider = _Provider([_run("i-old", "2025-12-30", paired="ev-old")])
 
-        domain = _read(provider, {dt.date(2025, 12, 30): [("run-old", STEPS)]})
+        domain = _read(provider, sessions)
 
         self.assertIsNone(domain.repetition_execution)
         self.assertEqual([], provider.file_requests)
-        self.assertFalse([note for note in domain.extra_unknowns if "repetition_execution" in note])
+        self.assertEqual([], _notes(domain))
 
-    def test_every_way_a_structured_run_comes_back_empty_is_named(self):
+    def test_every_way_an_attached_run_comes_back_empty_says_what_was_seen(self):
         cases = {
-            "not recorded against the delivered workout's steps": fit_fixtures.fit_file_without_sets(),
+            "no lap carries a workout step": fit_fixtures.fit_file_without_sets(),
             "could not be parsed": b"not a fit file",
             "could not be read": 500,
-            "recorded against steps this plan's session does not have":
-                fit_fixtures.fit_file_with_laps([(7, 360, 1000, 165, 172)]),
+            "has no work step for": fit_fixtures.fit_file_with_laps([(7, 360, 1000, 165, 172)]),
         }
         for words, answer in cases.items():
             with self.subTest(words):
-                domain = _read(_Provider([_run("i-quality", "2026-01-07")], {"i-quality": answer}), QUALITY)
+                provider = _Provider([_run("i-quality", "2026-01-07", paired="ev-quality")], {"i-quality": answer})
+
+                domain = _read(provider, QUALITY)
 
                 self.assertIsNone(domain.repetition_execution)
-                notes = [note for note in domain.extra_unknowns if note.startswith("repetition_execution")]
+                notes = _notes(domain)
                 self.assertEqual(1, len(notes), domain.extra_unknowns)
                 self.assertIn(words, notes[0])
+                # Nothing in segment_execution holds this run, so the note points nowhere.
+                self.assertNotIn("segment_execution", notes[0])
+
+    def test_the_note_points_at_the_segments_only_when_they_hold_the_run(self):
+        segment = {"type": "WORK", "distance": 1000.0, "moving_time": 360, "average_speed": 2.78,
+                   "average_heartrate": 165, "max_heartrate": 172, "min_heartrate": 150}
+        provider = _Provider(
+            [_run("i-quality", "2026-01-07", paired="ev-quality")],
+            {"i-quality": fit_fixtures.fit_file_without_sets()},
+            {"i-quality": [segment, dict(segment)]},
+        )
+
+        domain = _read(provider, QUALITY)
+
+        self.assertIsNotNone(domain.segment_execution)
+        self.assertIn("its segments are in segment_execution", _notes(domain)[0])
 
     def test_a_refused_credential_still_fails_the_build(self):
+        provider = _Provider([_run("i-quality", "2026-01-07", paired="ev-quality")], {"i-quality": 401})
+
         with self.assertRaises(ContextBuildError):
-            _read(_Provider([_run("i-quality", "2026-01-07")], {"i-quality": 401}), QUALITY)
-
-    def test_a_day_with_two_structured_runs_is_not_guessed_at(self):
-        runs = {dt.date(2026, 1, 7): [("run-am", STEPS), ("run-pm", STEPS)]}
-        provider = _Provider([_run("i-quality", "2026-01-07")])
-
-        domain = _read(provider, runs)
-
-        self.assertIsNone(domain.repetition_execution)
-        self.assertEqual([], provider.file_requests)
-        self.assertTrue([note for note in domain.extra_unknowns if "2 structured runs" in note])
+            _read(provider, QUALITY)
 
 
 class ValidationTests(unittest.TestCase):
     def _field(self) -> dict[str, Any]:
         provider = _Provider(
-            [_run("i-quality", "2026-01-07")],
+            [_run("i-quality", "2026-01-07", paired="ev-quality")],
             {"i-quality": fit_fixtures.fit_file_with_laps(_laps_for([360, 356]))},
         )
         return _read(provider, QUALITY).repetition_execution
 
+    def _errors(self, field: dict[str, Any]) -> list[str]:
+        errors: list[str] = []
+        _validate_repetition_execution(field, "field", errors)
+        return errors
+
     def test_columns_declared_in_another_order_are_refused(self):
         field = self._field()
         field["rep_fields"] = list(reversed(field["rep_fields"]))
-        errors: list[str] = []
 
-        _validate_repetition_execution(field, "field", errors)
-
-        self.assertTrue(errors)
+        self.assertTrue(self._errors(field))
 
     def test_a_zero_heart_rate_is_refused_where_null_is_accepted(self):
         field = self._field()
-        field["repeats"][0]["steps"][0]["reps"][0][4] = 0
-        errors: list[str] = []
+        row = field["repeats"][0]["steps"][0]["reps"][0]
+        row[4] = 0
+        self.assertTrue(self._errors(field))
 
-        _validate_repetition_execution(field, "field", errors)
+        row[4] = None
+        self.assertEqual([], self._errors(field))
 
-        self.assertTrue(errors)
+    def test_an_unrecorded_time_or_distance_is_accepted_as_null(self):
+        field = self._field()
+        row = field["repeats"][0]["steps"][0]["reps"][0]
+        row[1] = row[2] = row[3] = None
 
-        field["repeats"][0]["steps"][0]["reps"][0][4] = None
-        errors = []
-        _validate_repetition_execution(field, "field", errors)
-        self.assertEqual([], errors)
+        self.assertEqual([], self._errors(field))
 
 
 if __name__ == "__main__":

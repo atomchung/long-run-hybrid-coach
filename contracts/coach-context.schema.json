@@ -3742,7 +3742,7 @@
     "repetition_execution": {
       "type": "object",
       "additionalProperties": false,
-      "description": "The latest structured run of the last seven days, one row per repetition, for each step of each repeat block its plan prescribed. Read from the watch's original file, where each lap carries the workout step it was recorded under, and aligned to the step list the product delivered for that session; laps the watch split inside one step (an auto-lap) are summed into one repetition. Recoveries are listed beside the work, because which step is the work is the coach's reading. A block with fewer rows than its repetitions stopped early; a step with no rows was never reached. Warm-up, cool-down and anything run after the workout ended are not here; segment_execution holds this session and the older ones as the provider grouped them. Null when no structured run was read; unknowns names why when one existed but could not be read.",
+      "description": "The latest structured run of the last seven days, one row per repetition, for each step of each repeat block its plan prescribed. The run is the one reconciliation attaches to that session -- the provider's pairing, the product's own evidence, or the athlete's confirmation -- never the calendar date alone. Read from the watch's original file, where each lap carries the workout step it was recorded under, and aligned to the step list the product delivered for that session; laps the watch recorded back to back under one step are summed into one repetition. Recoveries are listed beside the work, because which step is the work is the coach's reading. A block with fewer rows than its repetitions is fewer passes than the watch recorded under those steps; a step with no rows had no lap recorded under it. Warm-up, cool-down and anything run after the workout ended are not here. Null when no structured run was read; unknowns says what was observed when one existed but could not be read this way.",
       "required": [
         "source",
         "activity_id",
@@ -3775,7 +3775,7 @@
             "boolean",
             "null"
           ],
-          "description": "The recording device's own indoor flag; a treadmill's distance and pace are the machine's reading."
+          "description": "What the recording device said about where this run happened: true is indoors, false is not, null is a run it said nothing about."
         },
         "rep_fields": {
           "description": "The column declaration every row in reps is read in: exactly rep, timer_sec, distance_m, pace_sec_per_km, average_hr, max_hr, in that order.",
@@ -3837,7 +3837,7 @@
         },
         "reps": {
           "type": "array",
-          "description": "One row per repetition, in rep_fields order: which pass through the block, the watch's timer seconds and metres, the pace the watch's own average speed gives, and average and max heart rate. Pace and heart rate are null when the laps carried none.",
+          "description": "One row per repetition, in rep_fields order: which pass through the block, the watch's timer seconds and metres, the pace the watch's own average speed gives, and average and max heart rate. A cell is null when one of the repetition's laps did not record it.",
           "items": {
             "type": "array"
           }

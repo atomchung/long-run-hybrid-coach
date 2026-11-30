@@ -1403,8 +1403,8 @@ def _validate_repetition_execution(value: Any, field: str, errors: list[str]) ->
 
     ``null`` means there was no structured run to read in the window, or it could not
     be read; the reader names the second case in ``unknowns``. A block with fewer rows
-    than ``repetitions`` is what a session stopped early looks like, and a step with no
-    rows is one the run never reached -- both are valid.
+    than ``repetitions`` and a step with no rows are both valid: they are what the watch
+    recorded, and what that means is the coach's reading.
     """
     if value is None:
         return
@@ -1437,10 +1437,11 @@ def _validate_repetition_execution(value: Any, field: str, errors: list[str]) ->
                     )
                     continue
                 _integer(row[0], f"{row_field}.rep", errors, minimum=1)
+                # Every measured cell is null when one of the repetition's laps did not
+                # record it: null, never zero, and never a sum over part of the laps
+                # (AGENTS.md 3).
                 for name, cell in zip(REPETITION_ROW_FIELDS[1:3], row[1:3]):
-                    _integer(cell, f"{row_field}.{name}", errors, minimum=0)
-                # Absent when the laps carried no speed and no distance, or no heart rate:
-                # null, never zero (AGENTS.md 3).
+                    _integer_or_null(cell, f"{row_field}.{name}", errors, minimum=0)
                 for name, cell in zip(REPETITION_ROW_FIELDS[3:], row[3:]):
                     _integer_or_null(cell, f"{row_field}.{name}", errors, minimum=1)
 

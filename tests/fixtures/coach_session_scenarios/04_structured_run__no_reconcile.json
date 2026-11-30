@@ -9,7 +9,6 @@
     "GET /activity/i-quality-solo/intervals",
     "GET /activity/i-quality-solo/streams?types=heartrate,velocity_smooth,cadence,stance_time",
     "GET /pace-curves?type=Run&curves=r.2026-07-03.2026-08-13",
-    "GET /activity/i-quality-solo/file",
     "GET /sport-settings"
   ],
   "raised": null,
@@ -471,7 +470,6 @@
         "sleep_data_unavailable",
         "hrv_data_unavailable",
         "resting_hr_unavailable",
-        "repetition_execution: the structured run on 2026-08-13 was not recorded against the delivered workout's steps; its repetitions are in segment_execution",
         "strength_execution: no local strength log configured; recent lift execution unverified",
         "recovery_signals: the connected account holds no recovery readings for this window and none were supplied; recent recovery state unverified",
         "training_history: no long-range athlete-reported training history recorded; a multi-month or year-over-year trend is not observable -- do not infer one from the last six weeks alone",
@@ -1015,7 +1013,6 @@
       "sleep_data_unavailable",
       "hrv_data_unavailable",
       "resting_hr_unavailable",
-      "repetition_execution: the structured run on 2026-08-13 was not recorded against the delivered workout's steps; its repetitions are in segment_execution",
       "strength_execution: no local strength log configured; recent lift execution unverified",
       "recovery_signals: the connected account holds no recovery readings for this window and none were supplied; recent recovery state unverified",
       "training_history: no long-range athlete-reported training history recorded; a multi-month or year-over-year trend is not observable -- do not infer one from the last six weeks alone",

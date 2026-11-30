@@ -160,8 +160,8 @@ class EvidenceReader(Protocol):
     def read_domain(self, window: BuildWindow, *, threshold_sec_per_km: int | float | None,
                     structured_dates: frozenset[dt.date], baseline_max_hr: Any,
                     read_recovery: bool,
-                    structured_runs: dict[dt.date, list[tuple[str, list[dict[str, Any]]]]]
-                    | None = None) -> SourceDomain: ...
+                    match_pool: list[dict[str, Any]] | None = None,
+                    confirmed_matches: list[dict[str, str]] | None = None) -> SourceDomain: ...
 
 
 @dataclass(frozen=True)
@@ -988,35 +988,69 @@ def prescribed_reps_dates(sessions: list[dict[str, Any]]) -> frozenset[dt.date]:
     return frozenset(days)
 
 
-def prescribed_repeat_runs(
-    sessions: list[dict[str, Any]],
-) -> dict[dt.date, list[tuple[str, list[dict[str, Any]]]]]:
-    """Each day's running sessions whose plan holds a repeat block, with their steps.
+# The attachments reconciliation stands behind: the provider paired the activity to the
+# event this product delivered, the product's own evidence admits one reading of the day,
+# or the athlete confirmed the pair. "probable" is a same-day guess and is not one.
+STRONG_ATTACHMENTS = frozenset({"matched", "owned", "athlete_confirmed"})
 
-    What ``repetition_execution`` aligns a run's laps to (issue #562). The watch writes
+
+def repeat_run_steps(session: Any) -> list[dict[str, Any]] | None:
+    """A running session's steps when its plan holds a repeat block, otherwise ``None``.
+
+    What ``repetition_execution`` aligns a run's laps to (issue #562): the watch writes
     each lap under the index of the workout step it was in, and that index means
-    something only against the step list the product delivered -- the activity file
-    carries no step names of its own. A day holding two such sessions keeps both, so
-    the reader can refuse to guess which one a run was.
+    something only against the step list the product delivered.
     """
-    runs: dict[dt.date, list[tuple[str, list[dict[str, Any]]]]] = {}
-    for session in sessions:
-        if not isinstance(session, dict) or session.get("sport") != "running":
-            continue
-        plan = session.get("plan")
-        steps = plan.get("steps") if isinstance(plan, dict) else None
-        if not isinstance(steps, list) or not any(
-            isinstance(step, dict) and step.get("kind") == "repeat" for step in steps
-        ):
-            continue
-        day = _safe_date(session.get("scheduled_date"))
-        session_id = session.get("session_id")
-        if day is None or not isinstance(session_id, str):
-            continue
-        runs.setdefault(day, [])
-        if all(existing != session_id for existing, _ in runs[day]):
-            runs[day].append((session_id, steps))
-    return runs
+    if not isinstance(session, dict) or session.get("sport") != "running":
+        return None
+    plan = session.get("plan")
+    steps = plan.get("steps") if isinstance(plan, dict) else None
+    if not isinstance(steps, list) or not any(
+        isinstance(step, dict) and step.get("kind") == "repeat" for step in steps
+    ):
+        return None
+    return steps
+
+
+def plan_match_pool(
+    week_sessions: list[dict[str, Any]], cycle_sessions: list[dict[str, Any]] | None
+) -> list[dict[str, Any]]:
+    """The sessions an activity may attach to: the week, then what rolled out of it.
+
+    Sessions still in the week are authoritative -- they carry any status written since --
+    so the chain only contributes the ones that rolled out. One construction, read by the
+    assembler's reconciliation and by any reader that has to know which activity a
+    session was before the context is assembled.
+    """
+    week_ids = {session.get("session_id") for session in week_sessions if isinstance(session, dict)}
+    return [
+        *week_sessions,
+        *(
+            session
+            for session in (cycle_sessions or [])
+            if session.get("session_id") not in week_ids
+        ),
+    ]
+
+
+def strongly_attached_actuals(
+    recent_actuals: list[dict[str, Any]],
+    match_pool: list[dict[str, Any]],
+    confirmed_pairs: list[dict[str, str]] | None,
+) -> list[dict[str, Any]]:
+    """Each actual attached to a session by an attachment reconciliation stands behind.
+
+    The same matcher and the same athlete confirmations the assembler applies, so a
+    reader that needs "which run was this session" before assembly gets the answer the
+    context will state, not a second guess by date. Denials are not applied: they only
+    ever suppress a ``probable`` pair, which this never returns.
+    """
+    actuals = _match_actuals_to_plan(recent_actuals, match_pool)
+    if confirmed_pairs:
+        actuals = _apply_activity_match_confirmations(
+            actuals, recent_actuals, match_pool, confirmed_pairs, []
+        )
+    return [actual for actual in actuals if actual.get("match_confidence") in STRONG_ATTACHMENTS]
 
 
 def build_window(request: ContextRequest, resolved_now: dt.datetime) -> BuildWindow:
@@ -2955,14 +2989,7 @@ def assemble_context(
         for session in plan_sessions
         if isinstance(session, dict)
     }
-    match_pool = [
-        *plan_sessions,
-        *(
-            session
-            for session in (cycle_sessions or [])
-            if session.get("session_id") not in week_session_ids
-        ),
-    ]
+    match_pool = plan_match_pool(plan_sessions, cycle_sessions)
     recent_actuals = _match_actuals_to_plan(domain.recent_actuals, match_pool)
     if confirmed_activity_matches:
         recent_actuals = _apply_activity_match_confirmations(
