@@ -66,7 +66,7 @@ def _size(value: object) -> int:
 # comparison. What it buys is a reassessment that can see the claim is faster than
 # anything the athlete has run lately, which a whole-run average cannot show.
 READ_CEILINGS: dict[tuple[str, ...], int] = {
-    # `today` and the default read raised by 700 for `repetition_execution` (issue #562),
+    # `today` and the default read raised by 700 for `step_execution` (issue #562),
     # measured at 1,002 on this fixture's twenty-segment session: the latest structured
     # run's repetitions, read on the day after it -- when the question is "what today" and
     # nothing prompts a session_detail read -- and paid on every turn of that day. The
@@ -80,8 +80,9 @@ READ_CEILINGS: dict[tuple[str, ...], int] = {
     ("week",): 22_200,
     ("cycle",): 26_600,
     ("strength",): 15_000,
-    # The same field, beside the segments it summarises.
-    ("session_detail",): 15_000,
+    # The same field. Lower than before it: the sessions read by step are no longer
+    # repeated in segment_execution beside it (measured 9,994).
+    ("session_detail",): 10_500,
     ("recovery",): 11_000,
     # Raised from 20,000 by issue #372's undeclared-measurement line: it lands in
     # `unknowns`, which is core, so it is paid by every read -- and the two widest reads
@@ -811,8 +812,11 @@ class WhichSurfaceAQualityCadenceLandsOnTests(unittest.TestCase):
                 self.assertEqual(
                     _without_segment_rows(one_index), _without_segment_rows(many_index)
                 )
-                self.assertEqual(5, _segment_rows_reported(one_index))
-                self.assertEqual(8, _segment_rows_reported(many_index))
+                # The heavy fixture's newest sessions are read by step and so are not
+                # in its segments (issue #575): two compact sessions, against the six
+                # the cadence fixture adds four unread full-detail ones to.
+                self.assertEqual(2, _segment_rows_reported(one_index))
+                self.assertEqual(6, _segment_rows_reported(many_index))
 
     def test_one_sessions_detail_narrows_to_the_same_rows_however_many_there_are(self):
         """The property that decides #441. A focused expansion returns the session asked
@@ -824,8 +828,9 @@ class WhichSurfaceAQualityCadenceLandsOnTests(unittest.TestCase):
         rows. What that response then costs a client, envelope and plan included, is a
         gateway measurement (`tests/test_gateway.py`).
         """
+        # A session both fixtures hold: one of the compact rows behind the full-detail
+        # window, since the heavy fixture's newest sessions are read by step (#575).
         shared = self.one["segment_execution"]["activities"][0]["date"]
-        self.assertIn(shared, self._quality_days())
 
         self.assertEqual(
             self._focused(self.one, shared)["evidence"],

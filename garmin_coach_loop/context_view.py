@@ -5,7 +5,7 @@ proposal binds its bytes, and the retained copy a confirmation names is the same
 it always was. What changed is that the *response* no longer has to be that object.
 
 **What this buys, measured rather than assumed.** A heavy account's whole
-CoachContext is 68,575 characters. A day-and-week read is 39,655, a day read 25,320 and
+CoachContext is 64,398 characters. A day-and-week read is 40,344, a day read 25,660 and
 a stored-record correction 11,192. That peak is the thing that has actually broken:
 issue #233 recorded a 77,166-character result past a client's own per-result limit, and
 #355 a 38.2 KB context the model could not echo back to author against. Neither failure
@@ -107,7 +107,7 @@ EVIDENCE_GROUPS: dict[str, tuple[str, ...]] = {
         # after -- "what today" -- and nothing in that question prompts a second read
         # (issue #562). A read of today alone carries the newest session only
         # (`_one_read_of`); the planning groups carry all three.
-        "repetition_execution",
+        "step_execution",
         "current_calendar",
         "run_drift",
         "subjective_states",
@@ -136,7 +136,7 @@ EVIDENCE_GROUPS: dict[str, tuple[str, ...]] = {
         "other_activities",
         # How the last structured sessions went, across the cycle boundary: a week is
         # planned from where the last sessions of a kind left off (issue #575).
-        "repetition_execution",
+        "step_execution",
     ),
     # Reassessing the 28-day direction: the same sessions, plus what the athlete's
     # training looked like before this cycle and where it stopped.
@@ -149,14 +149,14 @@ EVIDENCE_GROUPS: dict[str, tuple[str, ...]] = {
         # A review of the cycle reads what each week held; a week whose only sessions
         # were of a type the plan does not hold was not a week of nothing (issue #558).
         "other_activities",
-        "repetition_execution",
+        "step_execution",
     ),
     # Lifting: the sets as reported, the per-movement arithmetic, and how a session's
     # sets were actually structured.
     "strength": ("strength_execution", "movement_history", "set_structure"),
     # Why comparable sessions went the way they did: per-rep execution against what was
     # prescribed, and whether the run drifted inside itself.
-    "session_detail": ("segment_execution", "repetition_execution", "run_drift"),
+    "session_detail": ("segment_execution", "step_execution", "run_drift"),
     # Sleep, HRV and resting heart rate, from the provider and from the athlete.
     "recovery": ("recovery_signals", "reported_recovery", "subjective_states"),
     # Months rather than weeks: the long evidence issue #222 asks for, delivered through
@@ -339,14 +339,25 @@ def _one_read_of(field: str, value: Any, groups: tuple[str, ...]) -> Any:
     week -- carries each session once. A today read keeps the newest session and says
     how many it left out, which is the evidence index's job for a whole field.
     """
-    if field != "repetition_execution" or not isinstance(value, dict):
+    if field != "step_execution" or not isinstance(value, dict):
         return value
     if _ALL_REPETITIONS_GROUPS & set(groups):
         return value
     sessions = value.get("sessions")
     if not isinstance(sessions, list) or len(sessions) <= 1:
         return value
-    return {**value, "sessions": sessions[:1], "sessions_omitted": len(sessions) - 1}
+    # The left-out sessions keep their identity, so a coach can name the one it wants to
+    # read; `unreadable` stays whole, so a newest run that could not be read is not
+    # hidden behind an older one shown as the latest.
+    return {
+        **value,
+        "sessions": sessions[:1],
+        "omitted": [
+            {"activity_id": item.get("activity_id"), "date": item.get("date")}
+            for item in sessions[1:]
+            if isinstance(item, dict)
+        ],
+    }
 
 
 def project_context(

@@ -4,8 +4,8 @@
   "commit": null,
   "note": "Built from this checkout with the scenario fixture serving no segments for the activity: segment_execution and unknowns are exactly what the builder emits then. Nothing else in the build differs.",
   "overlay": {
-    "repetition_execution": null,
     "segment_execution": null,
+    "step_execution": null,
     "unknowns": [
       "available_days_not_confirmed",
       "session_minutes_not_confirmed",

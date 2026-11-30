@@ -441,8 +441,42 @@
           "status": "unknown"
         }
       },
-      "repetition_execution": {
-        "rep_fields": [
+      "reported_activities": null,
+      "reported_recovery": null,
+      "review_frame": {
+        "cycle_day": 5,
+        "cycle_end": "2026-09-06",
+        "cycle_start": "2026-08-10",
+        "detail_horizon_start": "2026-08-03",
+        "previous_week_end": "2026-08-09",
+        "previous_week_start": "2026-08-03",
+        "week_end": "2026-08-16",
+        "week_start": "2026-08-10"
+      },
+      "run_drift": null,
+      "schema_version": "1.2",
+      "segment_execution": null,
+      "set_structure": null,
+      "sources": [
+        {
+          "data_through": "2026-08-13",
+          "doctor_status": "passed",
+          "mode": "direct_rest_readonly",
+          "observed_at": "2026-08-14T00:00:00+00:00",
+          "sanitized": true,
+          "source": "intervals-icu-api"
+        },
+        {
+          "data_through": null,
+          "doctor_status": "passed",
+          "mode": "local_store",
+          "observed_at": "2026-08-14T00:00:00+00:00",
+          "sanitized": true,
+          "source": "coach-loop-state-store"
+        }
+      ],
+      "step_execution": {
+        "row_fields": [
           "pass",
           "timer_sec",
           "distance_m",
@@ -616,201 +650,10 @@
           }
         ],
         "source": "intervals-icu-api",
+        "unreadable": [],
         "window_end": "2026-08-14",
         "window_start": "2026-07-04"
       },
-      "reported_activities": null,
-      "reported_recovery": null,
-      "review_frame": {
-        "cycle_day": 5,
-        "cycle_end": "2026-09-06",
-        "cycle_start": "2026-08-10",
-        "detail_horizon_start": "2026-08-03",
-        "previous_week_end": "2026-08-09",
-        "previous_week_start": "2026-08-03",
-        "week_end": "2026-08-16",
-        "week_start": "2026-08-10"
-      },
-      "run_drift": null,
-      "schema_version": "1.2",
-      "segment_execution": {
-        "activities": [
-          {
-            "activity_id": "intervals:i-quality-on-target-01",
-            "date": "2026-08-13",
-            "recorded_indoors": false,
-            "segments": [
-              {
-                "average_hr": 134.0,
-                "average_pace_sec_per_km": 423,
-                "distance_m": 980.0,
-                "elevation_gain_m": null,
-                "index": 0,
-                "max_hr": 140.0,
-                "min_hr": 124.0,
-                "moving_time_sec": 415,
-                "provider_type": "WORK"
-              },
-              {
-                "average_hr": 143.0,
-                "average_pace_sec_per_km": 428,
-                "distance_m": 712.0,
-                "elevation_gain_m": null,
-                "index": 1,
-                "max_hr": 149.0,
-                "min_hr": 133.0,
-                "moving_time_sec": 305,
-                "provider_type": "WORK"
-              },
-              {
-                "average_hr": 167.0,
-                "average_pace_sec_per_km": 359,
-                "distance_m": 1000.0,
-                "elevation_gain_m": null,
-                "index": 2,
-                "max_hr": 173.0,
-                "min_hr": 150.0,
-                "moving_time_sec": 359,
-                "provider_type": "WORK"
-              },
-              {
-                "average_hr": 151.0,
-                "average_pace_sec_per_km": 480,
-                "distance_m": 250.0,
-                "elevation_gain_m": null,
-                "index": 3,
-                "max_hr": 157.0,
-                "min_hr": 141.0,
-                "moving_time_sec": 120,
-                "provider_type": "WORK"
-              },
-              {
-                "average_hr": 167.0,
-                "average_pace_sec_per_km": 358,
-                "distance_m": 1000.0,
-                "elevation_gain_m": null,
-                "index": 4,
-                "max_hr": 173.0,
-                "min_hr": 150.0,
-                "moving_time_sec": 358,
-                "provider_type": "WORK"
-              },
-              {
-                "average_hr": 151.0,
-                "average_pace_sec_per_km": 480,
-                "distance_m": 250.0,
-                "elevation_gain_m": null,
-                "index": 5,
-                "max_hr": 157.0,
-                "min_hr": 141.0,
-                "moving_time_sec": 120,
-                "provider_type": "WORK"
-              },
-              {
-                "average_hr": 167.0,
-                "average_pace_sec_per_km": 360,
-                "distance_m": 1000.0,
-                "elevation_gain_m": null,
-                "index": 6,
-                "max_hr": 173.0,
-                "min_hr": 150.0,
-                "moving_time_sec": 360,
-                "provider_type": "WORK"
-              },
-              {
-                "average_hr": 151.0,
-                "average_pace_sec_per_km": 480,
-                "distance_m": 250.0,
-                "elevation_gain_m": null,
-                "index": 7,
-                "max_hr": 157.0,
-                "min_hr": 141.0,
-                "moving_time_sec": 120,
-                "provider_type": "WORK"
-              },
-              {
-                "average_hr": 167.0,
-                "average_pace_sec_per_km": 359,
-                "distance_m": 1000.0,
-                "elevation_gain_m": null,
-                "index": 8,
-                "max_hr": 173.0,
-                "min_hr": 150.0,
-                "moving_time_sec": 359,
-                "provider_type": "WORK"
-              },
-              {
-                "average_hr": 151.0,
-                "average_pace_sec_per_km": 480,
-                "distance_m": 250.0,
-                "elevation_gain_m": null,
-                "index": 9,
-                "max_hr": 157.0,
-                "min_hr": 141.0,
-                "moving_time_sec": 120,
-                "provider_type": "WORK"
-              },
-              {
-                "average_hr": 167.0,
-                "average_pace_sec_per_km": 358,
-                "distance_m": 1000.0,
-                "elevation_gain_m": null,
-                "index": 10,
-                "max_hr": 173.0,
-                "min_hr": 150.0,
-                "moving_time_sec": 358,
-                "provider_type": "WORK"
-              },
-              {
-                "average_hr": 151.0,
-                "average_pace_sec_per_km": 480,
-                "distance_m": 250.0,
-                "elevation_gain_m": null,
-                "index": 11,
-                "max_hr": 157.0,
-                "min_hr": 141.0,
-                "moving_time_sec": 120,
-                "provider_type": "WORK"
-              },
-              {
-                "average_hr": 140.0,
-                "average_pace_sec_per_km": 475,
-                "distance_m": 1010.0,
-                "elevation_gain_m": null,
-                "index": 12,
-                "max_hr": 146.0,
-                "min_hr": 130.0,
-                "moving_time_sec": 480,
-                "provider_type": "WORK"
-              }
-            ],
-            "sport": "running"
-          }
-        ],
-        "full_detail_start": "2026-08-01",
-        "source": "intervals-icu-api",
-        "window_end": "2026-08-14",
-        "window_start": "2026-07-18"
-      },
-      "set_structure": null,
-      "sources": [
-        {
-          "data_through": "2026-08-13",
-          "doctor_status": "passed",
-          "mode": "direct_rest_readonly",
-          "observed_at": "2026-08-14T00:00:00+00:00",
-          "sanitized": true,
-          "source": "intervals-icu-api"
-        },
-        {
-          "data_through": null,
-          "doctor_status": "passed",
-          "mode": "local_store",
-          "observed_at": "2026-08-14T00:00:00+00:00",
-          "sanitized": true,
-          "source": "coach-loop-state-store"
-        }
-      ],
       "strength_execution": null,
       "subjective_states": null,
       "timezone": "Asia/Taipei",

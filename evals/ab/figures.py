@@ -107,14 +107,14 @@ def _walk(node: Any, key: str, into: set[str]) -> None:
         # The step rows declare their columns once, at the top, for rows that sit inside
         # each session's steps -- a step's own rows, or each repeated step's (issues
         # #562, #575).
-        if isinstance(node.get("rep_fields"), list) and isinstance(node.get("sessions"), list):
+        if isinstance(node.get("row_fields"), list) and isinstance(node.get("sessions"), list):
             for session in node["sessions"]:
                 for step in (session.get("steps") or []) if isinstance(session, dict) else []:
                     if not isinstance(step, dict):
                         continue
                     for held in [step, *(step.get("steps") or [])]:
                         if isinstance(held, dict) and isinstance(held.get("rows"), list):
-                            _walk_segment_rows(node["rep_fields"], held["rows"], into)
+                            _walk_segment_rows(node["row_fields"], held["rows"], into)
         return
     if isinstance(node, list):
         for value in node:

@@ -21,6 +21,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from garmin_coach_loop import context_view
 from garmin_coach_loop.context_core import earlier_cycle_attachments
@@ -161,6 +162,25 @@ class EarlierCycleAttachmentTests(unittest.TestCase):
         actual, source = found[("2026-08-10", "run-quality-03")]
         self.assertEqual(("intervals:i-ran", "matched_now"), (actual["activity_id"], source))
 
+    def test_a_recorded_run_that_is_not_in_the_read_stays_recorded(self):
+        """Deleted, merged or older than the window: the cycle's answer stands, and
+        another run that day is not offered in its place."""
+        actuals = [_actual("intervals:i-other", "2026-08-27")]
+
+        found = earlier_cycle_attachments(actuals, [_entry("run-quality-03", "2026-08-27", "intervals:i-gone")])
+
+        self.assertEqual((None, "recorded"), found[("2026-08-10", "run-quality-03")])
+
+    def test_a_recorded_run_still_counts_when_the_day_is_judged(self):
+        """Two runs that day: the one another session recorded is still one of them, so
+        the other session's day does not pass the one-run ownership test."""
+        actuals = [_actual("intervals:i-1", "2026-08-27"), _actual("intervals:i-2", "2026-08-27")]
+        entries = [_entry("run-quality-03", "2026-08-27", "intervals:i-1"), _entry("run-easy-03", "2026-08-27")]
+
+        found = earlier_cycle_attachments(actuals, entries)
+
+        self.assertNotIn(("2026-08-10", "run-easy-03"), found)
+
     def test_the_actuals_it_is_handed_are_never_attached(self):
         """Display only: the rows reconciliation reads keep saying unattached."""
         actuals = [_actual("intervals:i-ran", "2026-08-27")]
@@ -190,6 +210,21 @@ def _reused_id_seed(state_dir, plan, now):
     )
 
 
+# What an earlier cycle left behind under ids the current week reuses: the athlete
+# confirmed run-quality-03's run while that cycle was current, and said run-easy-03 was
+# not trained. Read by id alone, either would act on this week's sessions of those names.
+_EARLIER_CONFIRMATION = [
+    {"session_id": "run-quality-03", "activity_id": "intervals:i-interval-03", "cycle_start": "2026-08-10"}
+]
+_EARLIER_STATEMENT = {
+    "run-easy-03": {"plan_id": "x", "session_id": "run-easy-03", "date": "2026-08-25",
+                    "sport": "running", "outcome": "not_trained"},
+    # About the earlier cycle's run-quality-03 (08-27), whose id this week reuses (09-10).
+    "run-quality-03": {"plan_id": "x", "session_id": "run-quality-03", "date": "2026-08-27",
+                       "sport": "running", "outcome": "not_trained"},
+}
+
+
 class WritesStayInTheCurrentCycleTests(unittest.TestCase):
     """The invariant the cross-cycle read rests on (issue #575)."""
 
@@ -198,6 +233,16 @@ class WritesStayInTheCurrentCycleTests(unittest.TestCase):
         base = next(s for s in scenarios.scenarios() if s.name.startswith("34_"))
         cls.base = scenarios.run(base)["response"]["context"]
         cls.reused = scenarios.run(dataclasses.replace(base, seed_store=_reused_id_seed))["response"]["context"]
+        with mock.patch(
+            "garmin_coach_loop.context_builder.confirmed_activity_matches",
+            return_value=_EARLIER_CONFIRMATION,
+        ), mock.patch(
+            "garmin_coach_loop.athlete_evidence.confirmed_session_outcomes",
+            return_value=_EARLIER_STATEMENT,
+        ):
+            cls.stated = scenarios.run(
+                dataclasses.replace(base, seed_store=_reused_id_seed)
+            )["response"]["context"]
 
     def test_an_earlier_cycles_rows_say_which_cycle_and_where_their_activity_came_from(self):
         earlier = [r for r in self.base["cycle_sessions"] if r["cycle_start"] != "2026-09-07"]
@@ -233,30 +278,72 @@ class WritesStayInTheCurrentCycleTests(unittest.TestCase):
             self.assertNotEqual("run-quality-03", actual.get("planned_session_id"))
 
 
+class EarlierCycleStatementsTests(WritesStayInTheCurrentCycleTests):
+    """An earlier cycle's confirmation and statement act only where they were made."""
+
+    def _rows(self, session_id):
+        return {r["cycle_start"]: r for r in self.stated["cycle_sessions"] if r["session_id"] == session_id}
+
+    def test_an_earlier_cycles_confirmation_is_not_applied_to_this_weeks_session(self):
+        """Applied by id, it would reach this week's run-quality-03: the confirmation
+        step would release that session's candidates and name a pair that no longer
+        agrees on date -- a gap the athlete never had."""
+        current = self._rows("run-quality-03")["2026-09-07"]
+
+        self.assertIsNone(current["activity"])
+        self.assertFalse([u for u in self.stated["unknowns"] if u.startswith("activity_match:run-quality-03")])
+
+    def test_an_earlier_cycles_statement_does_not_mark_this_weeks_session_missed(self):
+        current = self._rows("run-quality-03")["2026-09-07"]
+
+        self.assertNotEqual("missed", current["match_status"])
+        self.assertNotEqual("athlete_confirmed_not_trained", current["activity_evidence"])
+
+    def test_a_statement_is_read_on_the_row_whose_date_it_names(self):
+        earlier = self._rows("run-easy-03")["2026-08-10"]
+
+        self.assertEqual("athlete_confirmed_not_trained", earlier["activity_evidence"])
+        self.assertEqual("missed", earlier["match_status"])
+        self.assertFalse([u for u in self.stated["unknowns"] if u.startswith("current_calendar.run-easy-03")])
+
+
 class TodayReadTests(unittest.TestCase):
     def _context(self) -> dict:
         sessions = [{"date": day} for day in ("2026-08-27", "2026-08-20", "2026-08-13")]
-        return {"repetition_execution": {"source": "s", "window_start": "2026-07-31", "window_end": "2026-09-11",
-                                         "rep_fields": [], "sessions": sessions}}
+        return {"step_execution": {"source": "s", "window_start": "2026-07-31", "window_end": "2026-09-11",
+                                         "row_fields": [], "sessions": sessions}}
 
-    def test_a_today_read_carries_the_newest_session_and_says_how_many_it_left_out(self):
+    def test_a_today_read_carries_the_newest_session_and_names_the_ones_it_left_out(self):
         view, _ = context_view.project_context(self._context(), ("today",))
 
-        self.assertEqual([{"date": "2026-08-27"}], view["repetition_execution"]["sessions"])
-        self.assertEqual(2, view["repetition_execution"]["sessions_omitted"])
+        self.assertEqual([{"date": "2026-08-27"}], view["step_execution"]["sessions"])
+        self.assertEqual(
+            [{"activity_id": None, "date": "2026-08-20"}, {"activity_id": None, "date": "2026-08-13"}],
+            view["step_execution"]["omitted"],
+        )
+
+    def test_a_newer_run_that_could_not_be_read_is_not_hidden_on_a_today_read(self):
+        context = self._context()
+        context["step_execution"]["unreadable"] = [
+            {"activity_id": "intervals:i-new", "date": "2026-09-03", "planned_session_id": "s", "reason": "x"}
+        ]
+
+        view, _ = context_view.project_context(context, ("today",))
+
+        self.assertEqual("2026-09-03", view["step_execution"]["unreadable"][0]["date"])
 
     def test_the_default_read_carries_every_session_once(self):
         view, _ = context_view.project_context(self._context(), ("today", "week"))
 
-        self.assertEqual(3, len(view["repetition_execution"]["sessions"]))
-        self.assertNotIn("sessions_omitted", view["repetition_execution"])
+        self.assertEqual(3, len(view["step_execution"]["sessions"]))
+        self.assertNotIn("omitted", view["step_execution"])
 
     def test_an_expansion_follows_the_same_rule(self):
         fields, _ = context_view.group_slice(self._context(), ("today",))
-        self.assertEqual(1, len(fields["repetition_execution"]["sessions"]))
+        self.assertEqual(1, len(fields["step_execution"]["sessions"]))
 
         fields, _ = context_view.group_slice(self._context(), ("session_detail",))
-        self.assertEqual(3, len(fields["repetition_execution"]["sessions"]))
+        self.assertEqual(3, len(fields["step_execution"]["sessions"]))
 
 
 if __name__ == "__main__":

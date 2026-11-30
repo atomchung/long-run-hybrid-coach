@@ -34,7 +34,7 @@ from __future__ import annotations
 from typing import Any
 
 from .fit_sets import FitParseError, iter_messages
-from .validation import REPETITION_ROW_FIELDS
+from .validation import STEP_ROW_FIELDS
 
 LAP_MESSAGE = 19
 
@@ -53,11 +53,11 @@ WORKOUT_ENDED_STEP_INDEX = 0xFFFF
 _INVALID = {1: 0xFF, 2: 0xFFFF, 4: 0xFFFFFFFF}
 
 # One row per occurrence of a step inside a repeat block, in the order the contract
-# declares (``validation.REPETITION_ROW_FIELDS``); ``rep`` is which pass through the
+# declares (``validation.STEP_ROW_FIELDS``); ``rep`` is which pass through the
 # block it was.
 
 
-class RepetitionsUnreadable(ValueError):
+class StepsUnreadable(ValueError):
     """The laps carry step indices, but they cannot be read as this plan's repetitions.
 
     ``observed`` says what was seen, as the unknowns line states it: a lap under an index
@@ -150,7 +150,7 @@ class _Occurrence:
         ]
 
 
-def repetition_execution(payload: bytes, steps: list[dict[str, Any]]) -> list[dict[str, Any]] | None:
+def steps_from_laps(payload: bytes, steps: list[dict[str, Any]]) -> list[dict[str, Any]] | None:
     """The plan's steps, each with one row per pass the watch recorded, or ``None``.
 
     The shape is the plan's: a top-level step is ``{name, duration, target, rows}`` with
@@ -159,7 +159,7 @@ def repetition_execution(payload: bytes, steps: list[dict[str, Any]]) -> list[di
     ``None`` means no lap carries a step index: the run was not recorded against a
     delivered workout. That is a different fact from a file that cannot be read, which
     raises ``FitParseError``, and from laps that cannot be read as this plan's
-    repetitions, which raises ``RepetitionsUnreadable`` (AGENTS.md 3).
+    repetitions, which raises ``StepsUnreadable`` (AGENTS.md 3).
 
     The laps are walked against the plan's own sequence of step occurrences. A lap
     either continues the occurrence before it (the watch split the step) or starts a
@@ -204,12 +204,12 @@ def repetition_execution(payload: bytes, steps: list[dict[str, Any]]) -> list[di
                 ended = True
             continue
         if ended:
-            raise RepetitionsUnreadable(
+            raise StepsUnreadable(
                 "a lap carries a workout step after a lap that carried none"
             )
         indexed = True
         if index >= flattened or not any(entry[0] == index for entry in expected):
-            raise RepetitionsUnreadable(
+            raise StepsUnreadable(
                 f"a lap was recorded under workout step {index}, which this session's plan "
                 "has no work step for"
             )
@@ -217,7 +217,7 @@ def repetition_execution(payload: bytes, steps: list[dict[str, Any]]) -> list[di
         ahead = expected[position + 1] if position + 1 < len(expected) else None
         if here is not None and here[0] == index:
             if ahead is not None and ahead[0] == index:
-                raise RepetitionsUnreadable(
+                raise StepsUnreadable(
                     "a repeat of a single step records every repetition under one workout "
                     "step, so its repetitions cannot be told apart"
                 )
@@ -230,7 +230,7 @@ def repetition_execution(payload: bytes, steps: list[dict[str, Any]]) -> list[di
             (k for k in range(position + 1, len(expected)) if expected[k][0] == index), None
         )
         if target is None:
-            raise RepetitionsUnreadable("the laps' workout steps do not follow this session's plan")
+            raise StepsUnreadable("the laps' workout steps do not follow this session's plan")
         position = target
         entry = expected[target]
         current = _Occurrence(entry[3])
@@ -247,8 +247,8 @@ def repetition_execution(payload: bytes, steps: list[dict[str, Any]]) -> list[di
 
 __all__ = [
     "FitParseError",
-    "REPETITION_ROW_FIELDS",
-    "RepetitionsUnreadable",
+    "STEP_ROW_FIELDS",
+    "StepsUnreadable",
     "WORKOUT_ENDED_STEP_INDEX",
-    "repetition_execution",
+    "steps_from_laps",
 ]

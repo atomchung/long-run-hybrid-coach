@@ -4,7 +4,6 @@
   "commit": null,
   "note": "Hand-built for issue #562: the same fourteen segments regrouped by the prescribed step the watch recorded each lap under (FIT lap field 71, wkt_step_index; verified on four real structured runs, 2026-11-29). Warm-up laps summed; repetitions and recoveries numbered; the lap after the workout ended carried separately. No field outside the overlay differs from the live read.",
   "overlay": {
-    "repetition_execution": null,
     "segment_execution": null,
     "step_execution": {
       "sessions": [

@@ -88,6 +88,13 @@ def confirmed_activity_matches(state_dir: Path | str, plan_id: str) -> list[dict
         if event.get("plan_id") != plan_id:
             continue
         session_id = event["session_id"]
+        # The cycle the confirmation was made in: a session id names one session only
+        # inside its cycle, so a reader of the current cycle keeps only its own.
+        plan_path = Path(state_dir) / "commits" / revision["commit"] / "plan.json"
+        try:
+            cycle_start = (json.loads(plan_path.read_text(encoding="utf-8")).get("cycle") or {}).get("start")
+        except (OSError, ValueError) as exc:
+            raise StateStoreError("confirmed activity match history is unreadable") from exc
         prefix = f"athlete_confirmation.{session_id}."
         for evidence in event.get("evidence") or []:
             field = evidence.get("field", "")
@@ -97,7 +104,9 @@ def confirmed_activity_matches(state_dir: Path | str, plan_id: str) -> list[dict
             if activity_id and event["event_id"] == activity_match_event_id(
                 plan_id, session_id, activity_id, confirmed=True
             ):
-                pairs.append({"session_id": session_id, "activity_id": activity_id})
+                pairs.append(
+                    {"session_id": session_id, "activity_id": activity_id, "cycle_start": cycle_start}
+                )
                 break
         else:
             raise StateStoreError("confirmed activity match history has no bound identity")

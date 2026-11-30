@@ -426,20 +426,6 @@
           "status": "unknown"
         }
       },
-      "repetition_execution": {
-        "rep_fields": [
-          "pass",
-          "timer_sec",
-          "distance_m",
-          "pace_sec_per_km",
-          "average_hr",
-          "max_hr"
-        ],
-        "sessions": [],
-        "source": "intervals-icu-api",
-        "window_end": "2026-08-13",
-        "window_start": "2026-07-03"
-      },
       "reported_activities": null,
       "reported_recovery": null,
       "review_frame": {
@@ -632,6 +618,28 @@
           "source": "coach-loop-state-store"
         }
       ],
+      "step_execution": {
+        "row_fields": [
+          "pass",
+          "timer_sec",
+          "distance_m",
+          "pace_sec_per_km",
+          "average_hr",
+          "max_hr"
+        ],
+        "sessions": [],
+        "source": "intervals-icu-api",
+        "unreadable": [
+          {
+            "activity_id": "intervals:i-quality-indoor-01",
+            "date": "2026-08-13",
+            "planned_session_id": "run-quality-01",
+            "reason": "no lap carries a workout step"
+          }
+        ],
+        "window_end": "2026-08-13",
+        "window_start": "2026-07-03"
+      },
       "strength_execution": null,
       "subjective_states": null,
       "timezone": "Asia/Taipei",
@@ -645,7 +653,7 @@
         "sleep_data_unavailable",
         "hrv_data_unavailable",
         "resting_hr_unavailable",
-        "repetition_execution: the structured run on 2026-08-13: no lap carries a workout step; its segments are in segment_execution",
+        "step_execution: the structured run intervals:i-quality-indoor-01 on 2026-08-13: no lap carries a workout step; its segments are in segment_execution",
         "strength_execution: no local strength log configured; recent lift execution unverified",
         "recovery_signals: the connected account holds no recovery readings for this window and none were supplied; recent recovery state unverified",
         "training_history: no long-range athlete-reported training history recorded; a multi-month or year-over-year trend is not observable -- do not infer one from the last six weeks alone"
@@ -1185,7 +1193,7 @@
       "sleep_data_unavailable",
       "hrv_data_unavailable",
       "resting_hr_unavailable",
-      "repetition_execution: the structured run on 2026-08-13: no lap carries a workout step; its segments are in segment_execution",
+      "step_execution: the structured run intervals:i-quality-indoor-01 on 2026-08-13: no lap carries a workout step; its segments are in segment_execution",
       "strength_execution: no local strength log configured; recent lift execution unverified",
       "recovery_signals: the connected account holds no recovery readings for this window and none were supplied; recent recovery state unverified",
       "training_history: no long-range athlete-reported training history recorded; a multi-month or year-over-year trend is not observable -- do not infer one from the last six weeks alone"

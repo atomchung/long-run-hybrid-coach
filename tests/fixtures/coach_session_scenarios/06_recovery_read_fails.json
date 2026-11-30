@@ -362,20 +362,6 @@
           "status": "unknown"
         }
       },
-      "repetition_execution": {
-        "rep_fields": [
-          "pass",
-          "timer_sec",
-          "distance_m",
-          "pace_sec_per_km",
-          "average_hr",
-          "max_hr"
-        ],
-        "sessions": [],
-        "source": "intervals-icu-api",
-        "window_end": "2026-08-13",
-        "window_start": "2026-07-03"
-      },
       "reported_activities": null,
       "reported_recovery": null,
       "review_frame": {
@@ -410,6 +396,21 @@
           "source": "coach-loop-state-store"
         }
       ],
+      "step_execution": {
+        "row_fields": [
+          "pass",
+          "timer_sec",
+          "distance_m",
+          "pace_sec_per_km",
+          "average_hr",
+          "max_hr"
+        ],
+        "sessions": [],
+        "source": "intervals-icu-api",
+        "unreadable": [],
+        "window_end": "2026-08-13",
+        "window_start": "2026-07-03"
+      },
       "strength_execution": null,
       "subjective_states": null,
       "timezone": "Asia/Taipei",

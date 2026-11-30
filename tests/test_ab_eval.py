@@ -1365,7 +1365,7 @@ class FigureTests(unittest.TestCase):
         # session's steps (issues #562, #575): a pace_sec_per_km of 331 reads aloud as
         # "5:31", and a timer_sec of 120 as "2:00" and 2 minutes.
         field = {
-            "rep_fields": ["pass", "timer_sec", "distance_m", "pace_sec_per_km", "average_hr", "max_hr"],
+            "row_fields": ["pass", "timer_sec", "distance_m", "pace_sec_per_km", "average_hr", "max_hr"],
             "sessions": [{"steps": [
                 {"name": "Warm-up", "duration": {}, "target": {}, "rows": [[1, 600, 1500, 400, 130, 140]]},
                 {"repetitions": 5, "steps": [

@@ -21,7 +21,7 @@ from garmin_coach_loop.context_core import (
     plan_match_pool,
     structured_run_steps,
 )
-from garmin_coach_loop.fit_laps import RepetitionsUnreadable, repetition_execution
+from garmin_coach_loop.fit_laps import StepsUnreadable, steps_from_laps
 from garmin_coach_loop.fit_sets import FitParseError
 from garmin_coach_loop.source_intervals import (
     IntervalsCredentials,
@@ -29,7 +29,7 @@ from garmin_coach_loop.source_intervals import (
     StepRowsCache,
     fetch_domain,
 )
-from garmin_coach_loop.validation import REPETITION_ROW_FIELDS, _validate_repetition_execution
+from garmin_coach_loop.validation import STEP_ROW_FIELDS, _validate_step_execution
 from tests import fit_fixtures
 from tests.fit_fixtures import NO_STEP
 from tests.test_intervals_source import EMPTY_PACE_CURVES
@@ -68,7 +68,7 @@ def _laps_for(reps: list[int]) -> list[tuple]:
 
 
 def _read_laps(laps: list[tuple], steps: list[dict[str, Any]] = STEPS, **options):
-    return repetition_execution(fit_fixtures.fit_file_with_laps(laps, **options), steps)
+    return steps_from_laps(fit_fixtures.fit_file_with_laps(laps, **options), steps)
 
 
 class AlignmentTests(unittest.TestCase):
@@ -89,7 +89,7 @@ class AlignmentTests(unittest.TestCase):
             work["rows"],
         )
         self.assertEqual([1, 2, 3, 4], [row[0] for row in jog["rows"]])
-        self.assertEqual(len(REPETITION_ROW_FIELDS), len(work["rows"][0]))
+        self.assertEqual(len(STEP_ROW_FIELDS), len(work["rows"][0]))
 
     def test_laps_the_watch_split_inside_one_step_are_one_repetition(self):
         """A 1 km auto-lap inside a longer repetition is still that one repetition."""
@@ -150,11 +150,11 @@ class AlignmentTests(unittest.TestCase):
     def test_a_run_not_recorded_against_a_workout_is_none(self):
         """No lap carries a step index: not an error, and not an empty session either."""
         self.assertIsNone(_read_laps([(NO_STEP, 1800, 5000, 150, 160), (NO_STEP, 1800, 5000, 152, 161)]))
-        self.assertIsNone(repetition_execution(fit_fixtures.fit_file_without_sets(), STEPS))
+        self.assertIsNone(steps_from_laps(fit_fixtures.fit_file_without_sets(), STEPS))
 
     def test_bytes_that_are_not_a_fit_file_raise(self):
         with self.assertRaises(FitParseError):
-            repetition_execution(b"not a fit file", STEPS)
+            steps_from_laps(b"not a fit file", STEPS)
 
 
 class EveryStepTests(unittest.TestCase):
@@ -179,7 +179,7 @@ class SequenceTests(unittest.TestCase):
     """Laps the plan's own sequence cannot place are refused, not guessed at."""
 
     def _refused(self, laps: list[tuple], steps: list[dict[str, Any]] = STEPS) -> str:
-        with self.assertRaises(RepetitionsUnreadable) as caught:
+        with self.assertRaises(StepsUnreadable) as caught:
             _read_laps(laps, steps)
         return caught.exception.observed
 
@@ -345,11 +345,12 @@ class _Provider:
         raise AssertionError(f"unexpected URL: {url}")
 
 
-def _read(provider: _Provider, sessions: list[dict[str, Any]], confirmed=None, *, cache=None, credentials=CREDENTIALS):
+def _read(provider: _Provider, sessions: list[dict[str, Any]], confirmed=None, *, cache=None,
+          credentials=CREDENTIALS, namespace=None):
     return fetch_domain(
         credentials, WINDOW, fetch=provider,
         structured_dates=frozenset(dt.date.fromisoformat(s["scheduled_date"]) for s in sessions),
-        match_pool=sessions, confirmed_matches=confirmed, step_cache=cache,
+        match_pool=sessions, confirmed_matches=confirmed, step_cache=cache, cache_namespace=namespace,
     )
 
 
@@ -358,7 +359,7 @@ GOOD_FILE = fit_fixtures.fit_file_with_laps(_laps_for([360, 356, 384, 331]))
 
 
 def _notes(domain) -> list[str]:
-    return [note for note in domain.extra_unknowns if note.startswith("repetition_execution")]
+    return [note for note in domain.extra_unknowns if note.startswith("step_execution")]
 
 
 class SourceReadTests(unittest.TestCase):
@@ -368,7 +369,7 @@ class SourceReadTests(unittest.TestCase):
             {"i-quality": GOOD_FILE},
         )
 
-        field = _read(provider, QUALITY).repetition_execution
+        field = _read(provider, QUALITY).step_execution
         session = field["sessions"][0]
 
         self.assertEqual("intervals:i-quality", session["activity_id"])
@@ -376,10 +377,10 @@ class SourceReadTests(unittest.TestCase):
         self.assertEqual("run-quality", session["planned_session_id"])
         self.assertEqual("reconciled", session["activity_source"])
         self.assertIs(False, session["recorded_indoors"])
-        self.assertEqual(list(REPETITION_ROW_FIELDS), field["rep_fields"])
+        self.assertEqual(list(STEP_ROW_FIELDS), field["row_fields"])
         self.assertEqual(["i-quality"], provider.file_requests)
         errors: list[str] = []
-        _validate_repetition_execution(field, "field", errors)
+        _validate_step_execution(field, "field", errors)
         self.assertEqual([], errors)
 
     def test_intervals_run_a_day_late_are_read_for_the_run_they_were(self):
@@ -393,7 +394,7 @@ class SourceReadTests(unittest.TestCase):
         domain = _read(provider, sessions)
 
         self.assertEqual(["i-quality"], provider.file_requests)
-        self.assertEqual("intervals:i-quality", domain.repetition_execution["sessions"][0]["activity_id"])
+        self.assertEqual("intervals:i-quality", domain.step_execution["sessions"][0]["activity_id"])
         self.assertEqual([], _notes(domain))
 
     def test_a_second_run_the_same_day_does_not_hide_the_intervals(self):
@@ -405,7 +406,7 @@ class SourceReadTests(unittest.TestCase):
         domain = _read(provider, QUALITY)
 
         self.assertEqual(["i-quality"], provider.file_requests)
-        self.assertEqual(1, len(domain.repetition_execution["sessions"]))
+        self.assertEqual(1, len(domain.step_execution["sessions"]))
 
     def test_a_run_reconciliation_does_not_attach_is_never_read(self):
         """Same day as the session, but two runs and no pairing: nothing says which."""
@@ -414,8 +415,8 @@ class SourceReadTests(unittest.TestCase):
         domain = _read(provider, QUALITY)
 
         # Looked, and nothing was attached: an empty list, never null (AGENTS.md 3).
-        self.assertEqual([], domain.repetition_execution["sessions"])
-        self.assertEqual("2025-11-28", domain.repetition_execution["window_start"])
+        self.assertEqual([], domain.step_execution["sessions"])
+        self.assertEqual("2025-11-28", domain.step_execution["window_start"])
         self.assertEqual([], provider.file_requests)
         self.assertEqual([], _notes(domain))
 
@@ -425,7 +426,7 @@ class SourceReadTests(unittest.TestCase):
         domain = _read(provider, QUALITY, confirmed=[{"session_id": "run-quality", "activity_id": "intervals:i-a"}])
 
         self.assertEqual(["i-a"], provider.file_requests)
-        self.assertEqual(1, len(domain.repetition_execution["sessions"]))
+        self.assertEqual(1, len(domain.step_execution["sessions"]))
 
     def test_the_three_newest_attached_runs_are_read_newest_first(self):
         days = ["2025-12-10", "2025-12-17", "2025-12-24", "2025-12-31"]
@@ -435,7 +436,7 @@ class SourceReadTests(unittest.TestCase):
             {f"i-{n}": GOOD_FILE for n in range(len(days))},
         )
 
-        field = _read(provider, sessions).repetition_execution
+        field = _read(provider, sessions).step_execution
 
         self.assertEqual(["i-3", "i-2", "i-1"], provider.file_requests)
         self.assertEqual(["2025-12-31", "2025-12-24", "2025-12-17"], [s["date"] for s in field["sessions"]])
@@ -446,7 +447,7 @@ class SourceReadTests(unittest.TestCase):
 
         domain = _read(provider, sessions)
 
-        self.assertEqual([], domain.repetition_execution["sessions"])
+        self.assertEqual([], domain.step_execution["sessions"])
         self.assertEqual([], provider.file_requests)
         self.assertEqual([], _notes(domain))
 
@@ -463,12 +464,50 @@ class SourceReadTests(unittest.TestCase):
 
                 domain = _read(provider, QUALITY)
 
-                self.assertEqual([], domain.repetition_execution["sessions"])
+                self.assertEqual([], domain.step_execution["sessions"])
+                # Attached and unreadable is not "nothing attached": the run is named.
+                [named] = domain.step_execution["unreadable"]
+                self.assertEqual(("intervals:i-quality", "2026-01-07"), (named["activity_id"], named["date"]))
+                self.assertIn(words, named["reason"])
                 notes = _notes(domain)
                 self.assertEqual(1, len(notes), domain.extra_unknowns)
                 self.assertIn(words, notes[0])
                 # Nothing in segment_execution holds this run, so the note points nowhere.
                 self.assertNotIn("segment_execution", notes[0])
+
+    def test_a_dry_request_budget_costs_this_read_and_not_the_build(self):
+        days = ["2026-01-03", "2026-01-05", "2026-01-07"]
+        sessions = [_session(f"run-{n}", day, STEPS, f"ev-{n}") for n, day in enumerate(days)]
+        provider = _Provider(
+            [_run(f"i-{n}", day, paired=f"ev-{n}") for n, day in enumerate(days)],
+            {f"i-{n}": 429 for n in range(len(days))},
+        )
+
+        domain = _read(provider, sessions)
+
+        # One request into an empty pool, then nothing more spent on it.
+        self.assertEqual(["i-2"], provider.file_requests)
+        self.assertEqual([], domain.step_execution["sessions"])
+        self.assertEqual(
+            ["intervals:i-2", "intervals:i-1", "intervals:i-0"],
+            [item["activity_id"] for item in domain.step_execution["unreadable"]],
+        )
+        self.assertTrue(all("budget" in item["reason"] for item in domain.step_execution["unreadable"]))
+
+    def test_a_read_by_step_is_not_repeated_in_the_segments_and_one_that_failed_keeps_them(self):
+        segment = {"type": "WORK", "distance": 1000.0, "moving_time": 360, "average_speed": 2.78,
+                   "average_heartrate": 165, "max_heartrate": 172, "min_heartrate": 150}
+        sessions = [_session("run-a", "2026-01-05", STEPS, "ev-a"), _session("run-b", "2026-01-07", STEPS, "ev-b")]
+        provider = _Provider(
+            [_run("i-a", "2026-01-05", paired="ev-a"), _run("i-b", "2026-01-07", paired="ev-b")],
+            {"i-a": fit_fixtures.fit_file_without_sets(), "i-b": GOOD_FILE},
+            {"i-a": [segment, dict(segment)], "i-b": [segment, dict(segment)]},
+        )
+
+        domain = _read(provider, sessions)
+
+        self.assertEqual(["intervals:i-b"], [s["activity_id"] for s in domain.step_execution["sessions"]])
+        self.assertEqual(["intervals:i-a"], [a["activity_id"] for a in domain.segment_execution["activities"]])
 
     def test_the_note_points_at_the_segments_only_when_they_hold_the_run(self):
         segment = {"type": "WORK", "distance": 1000.0, "moving_time": 360, "average_speed": 2.78,
@@ -501,8 +540,8 @@ class CacheTests(unittest.TestCase):
         cache = StepRowsCache()
         first, second = self._provider(), self._provider()
 
-        a = _read(first, QUALITY, cache=cache).repetition_execution
-        b = _read(second, QUALITY, cache=cache).repetition_execution
+        a = _read(first, QUALITY, cache=cache).step_execution
+        b = _read(second, QUALITY, cache=cache).step_execution
 
         self.assertEqual(["i-quality"], first.file_requests)
         self.assertEqual([], second.file_requests)
@@ -516,6 +555,18 @@ class CacheTests(unittest.TestCase):
         _read(other, QUALITY, cache=cache, credentials=IntervalsCredentials("synthetic-key-2", "i9"))
 
         self.assertEqual(["i-quality"], other.file_requests)
+
+    def test_a_deleted_owner_connecting_again_never_reads_the_old_rows(self):
+        """Every hosted token reads as athlete "0", so the gateway keys by the owner's
+        store. Deletion removes that store; the athlete who comes back gets a new one, and
+        the rows read for the deleted account are unreachable from then on."""
+        cache = StepRowsCache()
+        _read(self._provider(), QUALITY, cache=cache, namespace="/data/owners/owner-old")
+        returning = self._provider()
+
+        _read(returning, QUALITY, cache=cache, namespace="/data/owners/owner-new")
+
+        self.assertEqual(["i-quality"], returning.file_requests)
 
     def test_a_session_whose_steps_changed_is_aligned_again(self):
         cache = StepRowsCache()
@@ -564,7 +615,7 @@ class CacheTests(unittest.TestCase):
         domain = _read(retry, QUALITY, cache=cache)
 
         self.assertEqual(["i-quality"], retry.file_requests)
-        self.assertEqual(1, len(domain.repetition_execution["sessions"]))
+        self.assertEqual(1, len(domain.step_execution["sessions"]))
 
 
 class ValidationTests(unittest.TestCase):
@@ -573,19 +624,19 @@ class ValidationTests(unittest.TestCase):
             [_run("i-quality", "2026-01-07", paired="ev-quality")],
             {"i-quality": fit_fixtures.fit_file_with_laps(_laps_for([360, 356]))},
         )
-        return _read(provider, QUALITY).repetition_execution
+        return _read(provider, QUALITY).step_execution
 
     def _row(self, field: dict[str, Any]) -> list[Any]:
         return field["sessions"][0]["steps"][1]["steps"][0]["rows"][0]
 
     def _errors(self, field: dict[str, Any]) -> list[str]:
         errors: list[str] = []
-        _validate_repetition_execution(field, "field", errors)
+        _validate_step_execution(field, "field", errors)
         return errors
 
     def test_columns_declared_in_another_order_are_refused(self):
         field = self._field()
-        field["rep_fields"] = list(reversed(field["rep_fields"]))
+        field["row_fields"] = list(reversed(field["row_fields"]))
 
         self.assertTrue(self._errors(field))
 

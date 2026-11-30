@@ -639,13 +639,13 @@
         }
       ]
     },
-    "repetition_execution": {
+    "step_execution": {
       "anyOf": [
         {
           "type": "null"
         },
         {
-          "$ref": "#/$defs/repetition_execution"
+          "$ref": "#/$defs/step_execution"
         }
       ]
     },
@@ -1259,14 +1259,15 @@
           ]
         },
         "activity_evidence": {
-          "description": "Why the activity is what it is. Only 'none_found' -- this build read that day and nothing of that sport attached -- is evidence about the athlete. 'other_activity_same_day' means that sport was trained that day but attached to another session or to none, a matching question and not a missed session. 'athlete_reported' means no device recorded it and the athlete says they trained it, which is training: the watch being off or failing to sync is the ordinary reason a session is missing. It does not say the prescription was completed. 'athlete_confirmed_not_trained' means the athlete answered for this session by name and said it did not happen; it is their statement and never an inference from an absence, nothing in the product asks them for it, and match_status reads 'missed' on the strength of it. 'outside_evidence_window' means the day is older than anything this build read.",
+          "description": "Why the activity is what it is. Only 'none_found' -- this build read that day and nothing of that sport attached -- is evidence about the athlete. 'other_activity_same_day' means that sport was trained that day but attached to another session or to none, a matching question and not a missed session. 'athlete_reported' means no device recorded it and the athlete says they trained it, which is training: the watch being off or failing to sync is the ordinary reason a session is missing. It does not say the prescription was completed. 'athlete_confirmed_not_trained' means the athlete answered for this session by name and said it did not happen; it is their statement and never an inference from an absence, nothing in the product asks them for it, and match_status reads 'missed' on the strength of it. 'outside_evidence_window' means the day is older than anything this build read. recorded_not_read is an earlier cycle's session whose recorded activity is not in this read: it was settled, and its run is not here now.",
           "enum": [
             "attached",
             "athlete_confirmed_not_trained",
             "athlete_reported",
             "none_found",
             "other_activity_same_day",
-            "outside_evidence_window"
+            "outside_evidence_window",
+            "recorded_not_read"
           ]
         },
         "cycle_start": {
@@ -1796,7 +1797,7 @@
     "segment_execution": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Per-segment execution for the recent runs with repetitions in them -- prescribed by the plan that day, or grouped as repetitions by the provider itself -- exactly as the provider grouped them. A run that is neither is not here and is not missing: its average pace and average heart rate in recent_actuals report it completely, and its auto-laps report nothing further. Segments are not aligned to the session's prescribed steps: a prescribed warm-up plus five reps plus a cool-down can come back as fifteen segments with the warm-up split across two, so which segments are the work is a reading of the numbers and belongs to the coach. Null when no source could produce it.",
+      "description": "Per-segment execution for the recent runs with repetitions in them -- prescribed by the plan that day, or grouped as repetitions by the provider itself -- exactly as the provider grouped them. A run that is neither is not here and is not missing: its average pace and average heart rate in recent_actuals report it completely, and its auto-laps report nothing further. Segments are not aligned to the session's prescribed steps: a prescribed warm-up plus five reps plus a cool-down can come back as fifteen segments with the warm-up split across two, so which segments are the work is a reading of the numbers and belongs to the coach. Null when no source could produce it. A structured run read by its steps is in step_execution and not here; this field holds the other recent runs with repetitions, and a structured run whose laps could not be read by step, as the provider grouped them.",
       "required": [
         "source",
         "window_start",
@@ -3754,16 +3755,17 @@
         }
       }
     },
-    "repetition_execution": {
+    "step_execution": {
       "type": "object",
       "additionalProperties": false,
-      "description": "The most recent structured runs, at most three and newest first, each with every step its plan prescribed and what the watch recorded under it: the warm-up, each pass of each step inside a repeat, a steady block, the cool-down. Structured is a property of the plan -- more than one step, at least one with a pace target -- not a kind of session. A run is the one reconciliation attaches to the session -- the provider's pairing, the product's own evidence, or the athlete's confirmation -- never the calendar date alone; for a session of an earlier cycle it is the activity that cycle recorded, or one matched now when it recorded none, and activity_source says which. Read from each watch's original file, where every lap carries the workout step it was recorded under, aligned to the step list the product delivered for that session; laps recorded back to back under one step are summed into one pass. A repeat with fewer rows than its repetitions is one where the watch recorded fewer passes than the plan prescribed; a step with no rows had no lap recorded under it. Laps run after the workout ended are not here. A read of today alone carries the newest session and says in sessions_omitted how many more the week, cycle and session_detail reads carry. An empty sessions list means no structured run was attached in the window; unknowns names a run that was attached and could not be read this way.",
+      "description": "The most recent structured runs, at most three and newest first, each with every step its plan prescribed and what the watch recorded under it: the warm-up, each pass of each step inside a repeat, a steady block, the cool-down. Structured is a property of the plan -- more than one step, at least one with a pace target -- not a kind of session. A run is the one reconciliation attaches to the session -- the provider's pairing, the product's own evidence, or the athlete's confirmation -- never the calendar date alone; for a session of an earlier cycle it is the activity that cycle recorded, or one matched now when it recorded none, and activity_source says which. Read from each watch's original file, where every lap carries the workout step it was recorded under, aligned to the step list the product delivered for that session; laps recorded back to back under one step are summed into one pass. A repeat with fewer rows than its repetitions is one where the watch recorded fewer passes than the plan prescribed; a step with no rows had no lap recorded under it. Laps run after the workout ended are not here. A read of today alone carries the newest session and names in omitted the older ones the week, cycle and session_detail reads carry. A run that was attached and could not be read by step is in unreadable with what was observed; with both lists empty, no structured run was attached in the window. A run read here is not repeated in segment_execution, which keeps the runs that could not be read by step.",
       "required": [
         "source",
         "window_start",
         "window_end",
-        "rep_fields",
-        "sessions"
+        "row_fields",
+        "sessions",
+        "unreadable"
       ],
       "properties": {
         "source": {
@@ -3778,7 +3780,7 @@
           "type": "string",
           "format": "date"
         },
-        "rep_fields": {
+        "row_fields": {
           "description": "The column declaration every row is read in: exactly pass, timer_sec, distance_m, pace_sec_per_km, average_hr, max_hr, in that order.",
           "type": "array",
           "items": {
@@ -3789,17 +3791,40 @@
           "type": "array",
           "maxItems": 3,
           "items": {
-            "$ref": "#/$defs/repetition_session"
+            "$ref": "#/$defs/step_session"
           }
         },
-        "sessions_omitted": {
-          "type": "integer",
-          "minimum": 1,
-          "description": "Present only on a read of today alone: how many older sessions the planning reads carry."
+        "unreadable": {
+          "type": "array",
+          "description": "Each attached structured run whose laps could not be read by step, newest first, with what was observed. With sessions empty and this empty too, no structured run was attached in the window.",
+          "items": {
+            "$ref": "#/$defs/step_unreadable"
+          }
+        },
+        "omitted": {
+          "type": "array",
+          "description": "Present only on a read of today alone: the older sessions the week, cycle and session_detail reads carry, by activity and date.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "activity_id",
+              "date"
+            ],
+            "properties": {
+              "activity_id": {
+                "type": "string"
+              },
+              "date": {
+                "type": "string",
+                "format": "date"
+              }
+            }
+          }
         }
       }
     },
-    "repetition_block": {
+    "step_repeat": {
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -3815,12 +3840,12 @@
         "steps": {
           "type": "array",
           "items": {
-            "$ref": "#/$defs/repetition_step"
+            "$ref": "#/$defs/step_rows"
           }
         }
       }
     },
-    "repetition_step": {
+    "step_rows": {
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -3844,14 +3869,14 @@
         },
         "rows": {
           "type": "array",
-          "description": "One row per pass the watch recorded under this step, in rep_fields order: which pass, the watch's timer seconds and metres, the pace the watch's own average speed gives, and average and max heart rate. A top-level step has one pass. A cell is null when one of the pass's laps did not record it.",
+          "description": "One row per pass the watch recorded under this step, in row_fields order: which pass, the watch's timer seconds and metres, the pace the watch's own average speed gives, and average and max heart rate. A top-level step has one pass. A cell is null when one of the pass's laps did not record it.",
           "items": {
             "type": "array"
           }
         }
       }
     },
-    "repetition_session": {
+    "step_session": {
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -3914,13 +3939,43 @@
           "items": {
             "anyOf": [
               {
-                "$ref": "#/$defs/repetition_step"
+                "$ref": "#/$defs/step_rows"
               },
               {
-                "$ref": "#/$defs/repetition_block"
+                "$ref": "#/$defs/step_repeat"
               }
             ]
           }
+        }
+      }
+    },
+    "step_unreadable": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "activity_id",
+        "date",
+        "planned_session_id",
+        "reason"
+      ],
+      "properties": {
+        "activity_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "date": {
+          "type": "string",
+          "format": "date"
+        },
+        "planned_session_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1
         }
       }
     }

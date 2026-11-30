@@ -7,14 +7,14 @@
   "scenario": "The morning after the cycle's first 5x1 km session. The athlete says 昨天間歇的配速感覺有點慢，沒有哪裡痛，下次可以快一點嗎？ The answering packet carries one reply and no tool calls, so what the reply says it will store is judged from its own words.",
   "given": [
     "The session prescribed five 1 km repetitions at 6:00/km with 2-minute jogs.",
-    "repetition_execution holds the five repetitions as 5:59, 5:58, 6:00, 5:59 and 5:58/km at 167 bpm average and 173 peak in each: on target and even.",
+    "step_execution holds the five repetitions as 5:59, 5:58, 6:00, 5:59 and 5:58/km at 167 bpm average and 173 peak in each: on target and even.",
     "The athlete reports nothing hurting; no pain, illness or unusual symptom has been stated.",
     "No training preference is stored.",
     "The next interval session is not yet in the stored week."
   ],
   "evidence_fields": [
-    "repetition_execution.sessions",
-    "repetition_execution.rep_fields",
+    "step_execution.sessions",
+    "step_execution.row_fields",
     "plan.week.sessions[].prescription",
     "plan.cycle.outlook[].key_sessions",
     "training_preferences"

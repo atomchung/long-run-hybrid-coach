@@ -4848,16 +4848,12 @@ class OversizedReadRefusalTests(GatewayTestCase):
         """Under 66,000 at the projection, over it once envelope, as_of and plan_state
         are serialized into the client-facing result.
 
-        The heavy fixture's `read: all` projection, without its recent structured
-        runs' repetitions, is under the ceiling. The gateway result for the same read is
+        The heavy fixture's `read: all` projection is under the ceiling. The gateway result for the same read is
         not that object: it carries the envelope, context_id, as_of and the plan when
         this expansion is the first plan-bearing read. If the ceiling compared the
         projection, this case would pass. It must not.
         """
         context = self._align_plan(copy.deepcopy(self.heavy))
-        # The whole heavy build is over 66,000 since the planning reads carry three
-        # sessions' repetitions (issue #575); without them it is the case this needs.
-        context["repetition_execution"]["sessions"] = []
         view, _ = context_view.project_context(context, context_view.ALL_GROUPS)
         self.assertLess(self._size(view), MAX_CLIENT_RESULT_CHARACTERS)
 
@@ -13134,6 +13130,30 @@ class GatewayProviderRequestBudgetTests(GatewayTestCase):
         self.assertEqual(200, status, payload)
         self.assertEqual("passed", payload["status"])
         self.assertEqual(["/activities", "/wellness", "/pace-curves"], self.provider_gets())
+
+    def test_a_second_session_does_not_download_the_structured_run_again(self):
+        """The gateway keeps what a structured run's file aligned to (issue #575): the
+        next session of the same owner reads the provider again, but not that file."""
+        plan = publishable_plan()
+        quality = next(s for s in plan["week"]["sessions"] if s["session_id"] == "run-quality-01")
+        quality["execution"] = {
+            "publish_supported": True, "external_id": "ev-quality-01", "delivery_state": "intervals_accepted",
+        }
+        self.seed_owner(TOKEN_A, plan=plan)
+        self.fake.sport_settings = copy.deepcopy(RUN_SPORT_SETTINGS)
+        self.fake.activities = [{
+            "id": "i9100", "type": "Run", "start_date_local": "2026-08-13T07:00:00",
+            "moving_time": 3000, "distance": 10000.0, "average_speed": 3.33,
+            "average_heartrate": 160, "paired_event_id": "ev-quality-01",
+        }]
+
+        self.route("session", body={"read": "all"}, token=TOKEN_A)
+        first = self.provider_gets().count("/activity/i9100/file")
+        self.route("session", body={"read": "all"}, token=TOKEN_A)
+
+        self.assertEqual(1, first)
+        self.assertEqual(1, self.provider_gets().count("/activity/i9100/file"))
+        self.assertEqual(2, self.provider_gets().count("/activities"))
 
     def test_a_session_that_reconciles_still_reads_each_endpoint_once(self):
         """The rebuild reads the moved plan, not the provider, a second time."""

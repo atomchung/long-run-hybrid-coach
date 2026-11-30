@@ -164,8 +164,8 @@ about something else, or an athlete who changes direction mid-conversation, cost
 call and never a restart. Nothing about this limits what the coach may consider or
 recommend, and the athlete is never asked to choose a mode.
 
-What that is worth, measured: a heavy account's whole CoachContext is 68,575 characters,
-a day-and-week read 39,655, and correcting something the athlete stated 11,192. The
+What that is worth, measured: a heavy account's whole CoachContext is 64,398 characters,
+a day-and-week read 40,344, and correcting something the athlete stated 11,192. The
 ceiling is the point — a single result too large for a client to accept is a turn that
 does not happen at all.
 

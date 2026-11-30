@@ -633,8 +633,42 @@
           "status": "within_baseline"
         }
       },
-      "repetition_execution": {
-        "rep_fields": [
+      "reported_activities": null,
+      "reported_recovery": null,
+      "review_frame": {
+        "cycle_day": 5,
+        "cycle_end": "2026-10-04",
+        "cycle_start": "2026-09-07",
+        "detail_horizon_start": "2026-08-31",
+        "previous_week_end": "2026-09-06",
+        "previous_week_start": "2026-08-31",
+        "week_end": "2026-09-13",
+        "week_start": "2026-09-07"
+      },
+      "run_drift": null,
+      "schema_version": "1.2",
+      "segment_execution": null,
+      "set_structure": null,
+      "sources": [
+        {
+          "data_through": "2026-09-10",
+          "doctor_status": "passed",
+          "mode": "direct_rest_readonly",
+          "observed_at": "2026-09-11T00:30:00+00:00",
+          "sanitized": true,
+          "source": "intervals-icu-api"
+        },
+        {
+          "data_through": null,
+          "doctor_status": "passed",
+          "mode": "local_store",
+          "observed_at": "2026-09-11T00:30:00+00:00",
+          "sanitized": true,
+          "source": "coach-loop-state-store"
+        }
+      ],
+      "step_execution": {
+        "row_fields": [
           "pass",
           "timer_sec",
           "distance_m",
@@ -1102,43 +1136,10 @@
           }
         ],
         "source": "intervals-icu-api",
+        "unreadable": [],
         "window_end": "2026-09-11",
         "window_start": "2026-08-01"
       },
-      "reported_activities": null,
-      "reported_recovery": null,
-      "review_frame": {
-        "cycle_day": 5,
-        "cycle_end": "2026-10-04",
-        "cycle_start": "2026-09-07",
-        "detail_horizon_start": "2026-08-31",
-        "previous_week_end": "2026-09-06",
-        "previous_week_start": "2026-08-31",
-        "week_end": "2026-09-13",
-        "week_start": "2026-09-07"
-      },
-      "run_drift": null,
-      "schema_version": "1.2",
-      "segment_execution": null,
-      "set_structure": null,
-      "sources": [
-        {
-          "data_through": "2026-09-10",
-          "doctor_status": "passed",
-          "mode": "direct_rest_readonly",
-          "observed_at": "2026-09-11T00:30:00+00:00",
-          "sanitized": true,
-          "source": "intervals-icu-api"
-        },
-        {
-          "data_through": null,
-          "doctor_status": "passed",
-          "mode": "local_store",
-          "observed_at": "2026-09-11T00:30:00+00:00",
-          "sanitized": true,
-          "source": "coach-loop-state-store"
-        }
-      ],
       "strength_execution": null,
       "subjective_states": null,
       "timezone": "Asia/Taipei",
@@ -1150,8 +1151,7 @@
         "session_minutes_not_confirmed",
         "red_flags_not_confirmed",
         "strength_execution: no local strength log configured; recent lift execution unverified",
-        "training_history: no long-range athlete-reported training history recorded; a multi-month or year-over-year trend is not observable -- do not infer one from the last six weeks alone",
-        "segment_execution: no per-segment execution available; recent quality sessions readable only as whole-session averages"
+        "training_history: no long-range athlete-reported training history recorded; a multi-month or year-over-year trend is not observable -- do not infer one from the last six weeks alone"
       ]
     },
     "context_id": "ctx-20260911-083000",
@@ -1495,8 +1495,7 @@
       "session_minutes_not_confirmed",
       "red_flags_not_confirmed",
       "strength_execution: no local strength log configured; recent lift execution unverified",
-      "training_history: no long-range athlete-reported training history recorded; a multi-month or year-over-year trend is not observable -- do not infer one from the last six weeks alone",
-      "segment_execution: no per-segment execution available; recent quality sessions readable only as whole-session averages"
+      "training_history: no long-range athlete-reported training history recorded; a multi-month or year-over-year trend is not observable -- do not infer one from the last six weeks alone"
     ],
     "validation": {
       "errors": [],
