@@ -5,19 +5,19 @@
   "now": "2026-09-04T00:30:00+00:00",
   "provider_requests": [
     "GET /activities?oldest=2026-07-25&newest=2026-09-04",
-    "GET /wellness?oldest=2026-07-25&newest=2026-09-04",
-    "GET /activity/i-reference-01/intervals",
-    "GET /activity/i-quality-02/intervals",
-    "GET /activity/i-quality-03/intervals",
     "GET /activity/i-comparison-01/intervals",
     "GET /activity/i-comparison-01/streams?types=heartrate,velocity_smooth,cadence,stance_time",
     "GET /activity/i-easy-04/streams?types=heartrate,velocity_smooth,cadence,stance_time",
     "GET /activity/i-long-03/streams?types=heartrate,velocity_smooth,cadence,stance_time",
-    "GET /activity/i-str-07/file",
-    "GET /activity/i-str-06/file",
+    "GET /activity/i-quality-02/intervals",
+    "GET /activity/i-quality-03/intervals",
+    "GET /activity/i-reference-01/intervals",
     "GET /activity/i-str-05/file",
+    "GET /activity/i-str-06/file",
+    "GET /activity/i-str-07/file",
     "GET /pace-curves?type=Run&curves=r.2026-07-25.2026-09-04",
-    "GET /sport-settings"
+    "GET /sport-settings",
+    "GET /wellness?oldest=2026-07-25&newest=2026-09-04"
   ],
   "raised": null,
   "response": {

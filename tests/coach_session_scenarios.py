@@ -3300,7 +3300,10 @@ def run_response(
                 "message": str(exc),
                 "upstream_status": exc.upstream_status,
             }
-        requests = [f"{method} {_endpoint(url)}" for method, url in fake.calls]
+        # Sorted, duplicates kept: a build sends its independent requests together (issue
+        # #575), so which one reached the fake first is not part of the read; how many of
+        # each it made is.
+        requests = sorted(f"{method} {_endpoint(url)}" for method, url in fake.calls)
 
     return response, raised, requests
 

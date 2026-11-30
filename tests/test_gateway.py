@@ -13108,9 +13108,11 @@ class GatewayProviderRequestBudgetTests(GatewayTestCase):
         self.assertEqual(200, status, payload)
         self.assertEqual("passed", payload["status"])
         self.assertEqual([], payload["reconciliation"]["applied"])
+        # Sorted: a build sends its independent requests together (issue #575), so the
+        # order they reach the provider in is not part of the contract; the set is.
         self.assertEqual(
-            ["/activities", "/wellness", "/pace-curves", "/sport-settings"],
-            self.provider_gets(),
+            sorted(["/activities", "/wellness", "/pace-curves", "/sport-settings"]),
+            sorted(self.provider_gets()),
         )
 
     def test_a_plan_with_no_measured_max_hr_never_asks_for_sport_settings(self):
@@ -13129,7 +13131,9 @@ class GatewayProviderRequestBudgetTests(GatewayTestCase):
 
         self.assertEqual(200, status, payload)
         self.assertEqual("passed", payload["status"])
-        self.assertEqual(["/activities", "/wellness", "/pace-curves"], self.provider_gets())
+        self.assertEqual(
+            sorted(["/activities", "/wellness", "/pace-curves"]), sorted(self.provider_gets())
+        )
 
     def test_a_second_session_does_not_download_the_structured_run_again(self):
         """The gateway keeps what a structured run's file aligned to (issue #575): the
@@ -13201,9 +13205,10 @@ class GatewayProviderRequestBudgetTests(GatewayTestCase):
         # The plan moved and the context was rebuilt against it, and none of that is
         # visible from the provider's side: one of each endpoint, not two. The file is
         # the structured run's original upload, read for its steps (issues #562, #575),
-        # and read last, so a pool that runs dry there has no read after it to fail.
+        # and read last, so a pool that runs dry there has no read after it to fail. The
+        # rest go out together (issue #575), so only the set of them is the contract.
         self.assertEqual(
-            [
+            sorted([
                 "/activities",
                 "/wellness",
                 "/activity/i9100/intervals",
@@ -13211,9 +13216,10 @@ class GatewayProviderRequestBudgetTests(GatewayTestCase):
                 "/pace-curves",
                 "/sport-settings",
                 "/activity/i9100/file",
-            ],
-            self.provider_gets(),
+            ]),
+            sorted(self.provider_gets()),
         )
+        self.assertEqual("/activity/i9100/file", self.provider_gets()[-1])
 
 
 class CarriedRecoverySignalsTests(unittest.TestCase):
