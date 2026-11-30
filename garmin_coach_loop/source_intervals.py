@@ -1426,6 +1426,56 @@ def _fetch_activity_segments(
     return mapped
 
 
+def _totals_digest(row: dict[str, Any]) -> str:
+    """The activity's own totals, as one key part for what was read out of it.
+
+    Cropping an activity on intervals.icu rewrites its streams and its intervals and
+    moves at least one of these three, so a key carrying them makes a cropped activity
+    read again rather than answer from what the uncropped one held.
+    """
+    totals = [row.get("moving_time"), row.get("elapsed_time"), row.get("distance")]
+    return hashlib.sha256(json.dumps(totals, sort_keys=True).encode("utf-8")).hexdigest()
+
+
+# How many days before the build's own date an activity's intervals must be before what
+# they were read into is kept between builds. The athlete can re-split an activity's
+# intervals by hand on intervals.icu without moving any of its totals, so the totals
+# digest cannot see that edit; it is made almost always on the day of the run or the day
+# after, so a run older than that is read once, and a newer one every build.
+_SEGMENT_CACHE_MIN_AGE_DAYS = 2
+
+
+def _activity_segments(
+    row: dict[str, Any],
+    day: dt.date,
+    window: BuildWindow,
+    credentials: IntervalsCredentials,
+    *,
+    fetch: Fetcher,
+    cache: StepRowsCache | None,
+    namespace: str | None,
+) -> list[dict[str, Any]]:
+    """One activity's mapped segments, from ``cache`` when it holds them for this owner.
+
+    The mapped rows are kept, never the response body, and only a successful read: a
+    provider failure raises before anything is stored.
+    """
+    activity_id = str(row.get("id"))
+    usable = (
+        cache
+        if namespace and (window.window_end - day).days > _SEGMENT_CACHE_MIN_AGE_DAYS
+        else None
+    )
+    key = (namespace or "", activity_id, "segments:" + _totals_digest(row))
+    held = usable.get(key) if usable is not None else None
+    if held is not None:
+        return held[1]
+    segments = _fetch_activity_segments(activity_id, credentials, fetch=fetch)
+    if usable is not None:
+        usable.put(key, "segments", segments)
+    return segments
+
+
 # Intervals' own segmentation of an activity, already carried on the activity row, so
 # reading it costs no request: one string per group it collapsed the laps into, shaped
 # "{count}x {duration} {average}bpm". Verified 2026-09-13 against the same account's
@@ -1535,6 +1585,8 @@ def _build_segment_execution(
     *,
     fetch: Fetcher,
     structured_dates: frozenset[dt.date],
+    cache: StepRowsCache | None = None,
+    cache_namespace: str | None = None,
 ) -> dict[str, Any] | None:
     """Per-segment execution for recent runs, one provider read per activity.
 
@@ -1595,7 +1647,10 @@ def _build_segment_execution(
         if not raw_id:
             continue
         try:
-            segments = _fetch_activity_segments(str(raw_id), credentials, fetch=fetch)
+            segments = _activity_segments(
+                row, day, window, credentials, fetch=fetch,
+                cache=cache, namespace=cache_namespace,
+            )
         except ContextBuildError as exc:
             _propagate_required_provider_error(exc)
             if isinstance(exc, ProviderPermissionError):
@@ -1768,12 +1823,16 @@ def _numeric_samples(stream: Any) -> list[float]:
 
 def _fetch_activity_streams(
     activity_id: str, credentials: IntervalsCredentials, *, fetch: Fetcher
-) -> dict[str, list[Any]]:
-    """Read the named per-sample series for one activity, keyed by stream type."""
+) -> dict[str, list[Any]] | None:
+    """Read the named per-sample series for one activity, keyed by stream type.
+
+    ``None`` when the body is not a list, which reads the same as no series at all to
+    the caller but is not kept between builds.
+    """
     query = "/streams?types=" + ",".join(_DRIFT_STREAM_TYPES)
     payload = _get_activity_json(activity_id, query, credentials, fetch=fetch)
     if not isinstance(payload, list):
-        return {}
+        return None
     streams: dict[str, list[Any]] = {}
     for row in payload:
         if not isinstance(row, dict):
@@ -1822,6 +1881,35 @@ def _drift_ends(streams: dict[str, list[Any]]) -> tuple[dict[str, Any], dict[str
     return first, last
 
 
+def _activity_drift_ends(
+    activity_id: str,
+    row: dict[str, Any],
+    credentials: IntervalsCredentials,
+    *,
+    fetch: Fetcher,
+    cache: StepRowsCache | None,
+    namespace: str | None,
+) -> tuple[dict[str, Any], dict[str, Any]] | None:
+    """One run's two ends, from ``cache`` when it holds them for this owner.
+
+    Only the eight averages are kept -- never a stream, so no per-second sample and no
+    position leaves this call -- and only from a body that was a list. A run too short
+    to have ends is kept as that, since its streams do not grow.
+    """
+    usable = cache if namespace else None
+    key = (namespace or "", activity_id, "drift:" + _totals_digest(row))
+    held = usable.get(key) if usable is not None else None
+    if held is not None:
+        return held[1]
+    streams = _fetch_activity_streams(activity_id, credentials, fetch=fetch)
+    if streams is None:
+        return None
+    ends = _drift_ends(streams)
+    if usable is not None:
+        usable.put(key, "drift", ends)
+    return ends
+
+
 def _build_run_drift(
     activities: list[dict[str, Any]],
     window: BuildWindow,
@@ -1829,6 +1917,8 @@ def _build_run_drift(
     notes: list[str],
     *,
     fetch: Fetcher,
+    cache: StepRowsCache | None = None,
+    cache_namespace: str | None = None,
 ) -> dict[str, Any] | None:
     """First third against last third for recent runs, one provider read each.
 
@@ -1837,7 +1927,7 @@ def _build_run_drift(
     a steady effort is exactly where a rising heart rate at a falling pace means
     something, and where the session's own average hides it completely.
     """
-    candidates: list[tuple[dt.date, str]] = []
+    candidates: list[tuple[dt.date, str, dict[str, Any]]] = []
     for row in activities:
         day = _activity_date(row)
         if day is None or not (window.window14_start <= day <= window.window14_end):
@@ -1846,9 +1936,9 @@ def _build_run_drift(
             continue
         raw_id = row.get("id")
         if raw_id:
-            candidates.append((day, str(raw_id)))
+            candidates.append((day, str(raw_id), row))
 
-    candidates.sort(reverse=True)
+    candidates.sort(key=lambda item: (item[0], item[1]), reverse=True)
     dropped = max(0, len(candidates) - _MAX_DRIFT_ACTIVITIES)
     if dropped:
         # Named, never silent: a capped read that reports nothing reads exactly like a
@@ -1857,14 +1947,16 @@ def _build_run_drift(
 
     entries: list[dict[str, Any]] = []
     failed = 0
-    for day, activity_id in candidates[:_MAX_DRIFT_ACTIVITIES]:
+    for day, activity_id, row in candidates[:_MAX_DRIFT_ACTIVITIES]:
         try:
-            streams = _fetch_activity_streams(activity_id, credentials, fetch=fetch)
+            ends = _activity_drift_ends(
+                activity_id, row, credentials, fetch=fetch,
+                cache=cache, namespace=cache_namespace,
+            )
         except ContextBuildError as exc:
             _propagate_required_provider_error(exc)
             failed += 1
             continue
-        ends = _drift_ends(streams)
         if ends is None:
             continue
         entries.append(
@@ -1985,37 +2077,54 @@ def _steps_digest(steps: list[dict[str, Any]]) -> str:
 
 
 class StepRowsCache:
-    """What original activity files were read into, kept in memory between builds.
+    """What per-activity reads were reduced to, kept in memory between builds.
 
-    A structured run's aligned step rows, and a strength session's set summary.
+    Four kinds, each under its own tag: a structured run's aligned step rows and a
+    strength session's set summary (both read out of the original file), a run's drift
+    ends (out of its streams), and a run's mapped segments (out of its intervals).
 
     Held by the long-lived gateway (issue #575), so a conversation's second and third
-    build do not download the same files again. A finished activity's file does not
+    build do not read the same activities again. A finished activity's file does not
     change and the rows depend only on it and on the session's steps, so the key is the
     owner (the owner's store, as the gateway names it), the activity and a digest of the
     steps: a plan revision that rewrites a session's steps is aligned again, and one
-    process serving many athletes never hands one owner's rows to another. Only what a
-    file was read into is kept -- never the file, which is parsed and dropped (AGENTS.md
-    2), and never a reason it could not be read, since a truncated download or an error
-    page reads the same way, so the next build downloads again. Nothing is written to
-    disk or to the owner store, and nothing is kept without the owner's namespace --
-    every hosted token reads as athlete "0".
+    process serving many athletes never hands one owner's rows to another. Streams and
+    intervals do change when the athlete crops an activity, so their tags carry a digest
+    of the activity's totals; intervals can also be re-split by hand without moving any
+    total, so those are kept only for activities old enough that the athlete has
+    stopped editing them (``_SEGMENT_CACHE_MIN_AGE_DAYS``). Only what a read was reduced
+    to is kept -- never a file or a stream, which are parsed and dropped (AGENTS.md 2),
+    and never a reason it could not be read, since a truncated download or an error
+    page reads the same way, so the next build reads again. Nothing is written to disk
+    or to the owner store, and nothing is kept without the owner's namespace -- every
+    hosted token reads as athlete "0".
     """
 
     # Twenty-four hours, and not longer, although nothing it holds goes stale: the key
-    # carries the session's steps, and a finished activity's original file does not change
-    # (a re-upload is a new activity). The bound is the other property -- how long a
-    # deleted account's rows may stay in this process. Deletion runs in another process
-    # (`delete-owner`), so it cannot reach this memory; from the deletion on the rows are
-    # unreachable, because the key's owner store is gone and a returning athlete gets a
-    # new one, and once a day has passed they are removed by the next read or write of
-    # this cache, whichever owner it is for. The cost is one cold build per athlete per
-    # day; 512 entries bound the memory either way.
+    # carries the session's steps or the activity's totals, and a finished activity's
+    # original file does not change (a re-upload is a new activity). The bound is the
+    # other property -- how long a deleted account's rows may stay in this process.
+    # Deletion runs in another process (`delete-owner`), so it cannot reach this memory;
+    # from the deletion on the rows are unreachable, because the key's owner store is gone
+    # and a returning athlete gets a new one, and once a day has passed they are removed by
+    # the next read or write of this cache, whichever owner it is for. The cost is one cold
+    # build per athlete per day.
+    #
+    # The entry bound is how many owners stay warm, not a memory figure. At two kinds,
+    # each at most three activities a build, an owner held at most 6 entries and 512 kept
+    # about 85 owners warm. At four kinds an owner holds at most 3 step rows + 3 set
+    # summaries + 3 drift ends + its segmented runs: every run of the 28-day window the
+    # plan structured or the provider grouped into repetitions and older than two days --
+    # about 12 for an athlete running three quality sessions a week. That is 21 entries,
+    # 24 with a plan revision's or a crop's superseded keys still held, so the same ~85
+    # owners need 85 * 24 = 2040, and the bound is 2048. Each entry is a few kilobytes of
+    # rounded numbers at most (a 20-segment session is under 4 KB), so the bound holds the
+    # process to single-digit megabytes.
     def __init__(
         self,
         *,
         ttl_seconds: float = 24 * 60 * 60,
-        max_entries: int = 512,
+        max_entries: int = 2048,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._ttl = ttl_seconds
@@ -2618,8 +2727,12 @@ def fetch_domain(
     segment_execution = _build_segment_execution(
         activities, window, credentials, notes, fetch=active_fetch,
         structured_dates=structured_dates,
+        cache=step_cache, cache_namespace=cache_namespace,
     )
-    run_drift = _build_run_drift(activities, window, credentials, notes, fetch=active_fetch)
+    run_drift = _build_run_drift(
+        activities, window, credentials, notes, fetch=active_fetch,
+        cache=step_cache, cache_namespace=cache_namespace,
+    )
     set_structure = _build_set_structure(
         activities, window, credentials, notes, fetch=active_fetch,
         cache=step_cache, cache_namespace=cache_namespace,
