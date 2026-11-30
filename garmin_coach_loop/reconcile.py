@@ -295,6 +295,13 @@ def build_reconcile_bundle(
                     f"{duration_text},日期 {actual_date},依據 {basis_text}"
                 ),
             },
+            # The activity as a field, the way a probable match's event names it, so a
+            # later read of the chain (store.recent_chain_sessions) takes the attachment
+            # from structure rather than from the trigger sentence.
+            {
+                "field": f"recent_actuals.{session_id}.{activity_id}",
+                "observation": f"attached to {session_id} by reconciliation",
+            },
             {
                 "field": f"current_plan.{session_id}.match_status",
                 "observation": f"計畫仍記 {before_status},與已完成的事實不一致;對帳為 completed",

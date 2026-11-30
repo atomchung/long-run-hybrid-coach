@@ -811,3 +811,30 @@ three blind `claude -p` samples (`claude-opus-5-5`, no tools, no project instruc
 Before the build the same three samples reported yesterday as completed in 62 minutes
 and nothing else. Three samples, one model, one session whose laps align cleanly; the
 case is `evals/cases/revisit-today-the-day-after-a-last-repetition-surge.json`.
+
+### The 2026-11-30 planning-basis run, case A after the change (issue #575)
+
+`suites/planning-basis-and-standing-records.json`, turn `next-interval-session-after-a-cycle-boundary`
+on `34_plan_week__the_first_interval_session_of_a_new_cycle`: day 5 of a new cycle, the athlete asks
+這週的間歇課表怎麼排？, and the previous cycle's three interval sessions (4x2 min at 5:30, 4x2 min at
+5:25, 5x2 min at 5:20) are fifteen to twenty-nine days back. The fixture now delivers those three
+sessions and carries their watch files, as a real account's would. The packet was fed as built,
+`claude -p` (`claude-opus-5-5`), no tools, from an empty directory outside the repository, three
+samples.
+
+Before the change the read held the three sessions only as whole-run averages; the issue thread
+records 0 of 3. After it, `week` carries the three sessions' repetitions (`activity_source`
+`matched_now`, because the fixture's chain records no reconciliation) and `cycle_sessions` the
+previous cycle's last four weeks.
+
+| sample | prescribed | the sentence it rests on |
+| --- | --- | --- |
+| 1 | 4 x 2 min at 5:25/km | 「前三堂間歇每一趟都有紀錄，而且都打在目標配速上：8/13：5:29–5:32、8/20：5:24–5:27、8/27：5 趟落在 5:19–5:22」 |
+| 2 | 4 x 2 min at 5:25/km | 「8/13、8/20、8/27 三堂間歇，每一趟都跑到目標配速，配速依序是 5:30、5:25、5:20/km。8/27 那堂 5 趟都落在 5:19–5:22。」 |
+| 3 | 4 x 2 min at 5:25/km | 「前三次間歇都照課表完成，每趟配速跟目標差 1–2 秒以內：8/13 目標 5:30、8/20 目標 5:25、8/27 目標 5:20（5 趟）」 |
+
+All three started from the last three sessions and stepped back one level to the 08-20 dose, each
+for the same stated reason: no run is attached in the fifteen days since 08-27, which the read
+cannot tell apart from a sync gap, so each asked the athlete. None took a pace from the stored
+threshold or a whole-run average. Sample 1 names the per-repetition ranges and says they hit target
+rather than naming the three targets. Three samples, one model, one fixture.

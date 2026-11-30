@@ -345,8 +345,12 @@ def _build_cases() -> list[Case]:
         CD["set_structure_activity"], {"SET_STRUCTURE_ACTIVITY_FIELDS"},
     )
     add(
-        "REPETITION_EXECUTION_FIELDS", validation.REPETITION_EXECUTION_FIELDS, (),
+        "REPETITION_EXECUTION_FIELDS", validation.REPETITION_EXECUTION_FIELDS, ("sessions_omitted",),
         CD["repetition_execution"], {"REPETITION_EXECUTION_FIELDS"},
+    )
+    add(
+        "REPETITION_SESSION_FIELDS", validation.REPETITION_SESSION_FIELDS, (),
+        CD["repetition_session"], {"REPETITION_SESSION_FIELDS"},
     )
     add(
         "REPETITION_BLOCK_FIELDS", validation.REPETITION_BLOCK_FIELDS, (),

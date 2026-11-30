@@ -49,28 +49,43 @@ Carries, and is the only source that carries:
   done as one continuous effort is reported completely by its average pace and
   average heart rate in `recent_actuals`, and reading its auto-laps costs one
   provider request per activity for nothing further.
-- **Repetitions of the latest structured run**, carried as `repetition_execution`
-  in the default read (issue #562). The run is the newest of the last seven days that
-  reconciliation attaches to a session whose plan holds a repeat block — the
-  provider's pairing, the product's ownership rule or the athlete's confirmation,
-  never the calendar date alone — and it is read once more, from its original upload:
-  the watch writes every lap under the workout step it was in (FIT lap field
-  `wkt_step_index`), and the product's own step list for that session says which
-  step each index was. The laps are walked against the plan's sequence of step
-  occurrences, so an extra pass, a return to a repeat after the cool-down, or a
-  repeat of a single step (whose passes share one index) is reported as unreadable
-  rather than guessed at. Each step of each repeat block gets one row per repetition
-  — timer seconds, metres, the pace the watch's average speed gives, average and max
-  heart rate — and laps recorded back to back under one step are summed; a cell is
-  null when one of those laps did not record it. Recoveries are listed beside the
-  work, because which step is the work is the coach's reading. Warm-up, cool-down
-  and laps after the workout ended stay in `segment_execution`. Only the original
-  upload carries the index: the FIT file intervals.icu generates on download leaves
-  it empty, which is why this is a second request rather than a reading of the
-  segments. The file holds GPS; only lap messages are parsed, and the bytes are
-  dropped. Null when there was no such run; when there was one and it could not be
-  read this way, `unknowns` says what was observed, and names `segment_execution`
-  only when that field holds the run. Verified on Garmin watches only.
+- **Repetitions of the most recent structured runs**, carried as `repetition_execution`
+  (issues #562, #575): at most three, newest first, inside the provider's six-week
+  activity window and across the cycle boundary. A run is the one reconciliation
+  attaches to a session whose plan holds a repeat block — the provider's pairing, the
+  product's ownership rule or the athlete's confirmation, never the calendar date
+  alone. For a session of an earlier cycle it is the activity that cycle's own
+  decision recorded (the reconciliation or confirmation event in the commit chain),
+  and only when the chain records none is it matched now, for display; each session
+  says which in `activity_source`. Each run is read once more, from its original
+  upload, on every build — up to three downloads whatever the turn reads: the watch
+  writes every lap under the workout step it was in (FIT lap field `wkt_step_index`),
+  and the product's own step list for that session says which step each index was.
+  The laps are walked against the plan's sequence of step occurrences, so an extra
+  pass, a return to a repeat after the cool-down, or a repeat of a single step (whose
+  passes share one index) is reported as unreadable rather than guessed at. Each step
+  of each repeat block gets one row per repetition — timer seconds, metres, the pace
+  the watch's average speed gives, average and max heart rate — and laps recorded
+  back to back under one step are summed; a cell is null when one of those laps did
+  not record it. Recoveries are listed beside the work, because which step is the
+  work is the coach's reading. Warm-up, cool-down and laps after the workout ended
+  stay in `segment_execution`. Only the original upload carries the index: the FIT
+  file intervals.icu generates on download leaves it empty. The file holds GPS; only
+  lap messages are parsed, and the bytes are dropped. The `week`, `cycle` and
+  `session_detail` reads carry every session; a read of `today` alone carries the
+  newest and says how many it left out. An empty `sessions` list means no structured
+  run was attached in the window; a run that was attached and could not be read is
+  named in `unknowns` with what was observed, pointing at `segment_execution` only
+  when that field holds it. Verified on Garmin watches only.
+- **Planned versus actual across the cycle boundary** (issue #575). `cycle_sessions`
+  reaches back four weeks from today rather than stopping at the current cycle's first
+  day, and every row names the cycle that prescribed it (`cycle_start`). A row of the
+  current cycle is the only kind a statement or a reconciliation acts on; an earlier
+  cycle's row is a record, and its activity is the one that cycle recorded or one
+  matched now for display (`activity_source`). The commit chain is read by cycle start
+  and session id, so a later cycle reusing a session id does not hide the earlier one,
+  and reconciliation's own pool stays the current cycle, so no completion can be
+  written against an earlier cycle's session or routed onto this week by a reused id.
 
 An activity whose `type` the product does not plan — a generic `Workout`, a
 `Walk`, a ski day — never enters `recent_actuals`: nothing matches it to a planned

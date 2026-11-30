@@ -320,10 +320,15 @@ SEGMENT_ROW_FIELDS = ("provider_type", "distance_m", "moving_time_sec")
 # under. Exact keys, and no verdict: the validator checks the arithmetic is numbers and
 # that rows are declared in one order. Which child of a repeat is the work, and whether
 # a fast last repetition went against the session's intent, are readings (AGENTS.md 4).
-REPETITION_EXECUTION_FIELDS = (
-    "source", "activity_id", "date", "planned_session_id", "recorded_indoors",
-    "rep_fields", "repeats",
+REPETITION_EXECUTION_FIELDS = ("source", "window_start", "window_end", "rep_fields", "sessions")
+REPETITION_SESSION_FIELDS = (
+    "activity_id", "date", "planned_session_id", "label", "cycle_start",
+    "activity_source", "recorded_indoors", "repeats",
 )
+# Where a session's attachment came from: this build's reconciliation (the current
+# cycle), the decision the chain recorded while an earlier cycle was current, or a match
+# made now for display because the chain recorded none.
+ACTIVITY_SOURCES = ("reconciled", "recorded", "matched_now")
 REPETITION_BLOCK_FIELDS = ("repetitions", "steps")
 REPETITION_STEP_FIELDS = ("name", "duration", "target", "reps")
 # The order every repetition row is read in, and the only order one may declare.
@@ -1399,51 +1404,64 @@ def _validate_set_structure(value: Any, field: str, errors: list[str]) -> None:
 
 
 def _validate_repetition_execution(value: Any, field: str, errors: list[str]) -> None:
-    """Validate the latest structured run's repetitions.
+    """Validate the recent structured runs' repetitions.
 
-    ``null`` means there was no structured run to read in the window, or it could not
-    be read; the reader names the second case in ``unknowns``. A block with fewer rows
-    than ``repetitions`` and a step with no rows are both valid: they are what the watch
+    ``null`` means this source cannot produce the field; an empty ``sessions`` list means
+    it looked and no structured run was attached in the window. A run that was attached
+    and could not be read is named in ``unknowns``. A block with fewer rows than
+    ``repetitions`` and a step with no rows are both valid: they are what the watch
     recorded, and what that means is the coach's reading.
     """
     if value is None:
         return
     group = _mapping(value, field, errors)
-    _keys(group, field, REPETITION_EXECUTION_FIELDS, errors)
+    # `sessions_omitted` is the projection's, on a read that carries only the newest.
+    _keys(group, field, REPETITION_EXECUTION_FIELDS, errors, optional=frozenset({"sessions_omitted"}))
     _nonempty(group.get("source"), f"{field}.source", errors)
-    _nonempty(group.get("activity_id"), f"{field}.activity_id", errors)
-    _date(group.get("date"), f"{field}.date", errors)
-    _nonempty(group.get("planned_session_id"), f"{field}.planned_session_id", errors)
-    _bool_or_null(group.get("recorded_indoors"), f"{field}.recorded_indoors", errors)
+    _date(group.get("window_start"), f"{field}.window_start", errors)
+    _date(group.get("window_end"), f"{field}.window_end", errors)
     if group.get("rep_fields") != list(REPETITION_ROW_FIELDS):
         errors.append(f"{field}.rep_fields must be {list(REPETITION_ROW_FIELDS)}")
-    for block_index, raw_block in enumerate(_list(group.get("repeats"), f"{field}.repeats", errors)):
-        where = f"{field}.repeats[{block_index}]"
-        block = _mapping(raw_block, where, errors)
-        _keys(block, where, REPETITION_BLOCK_FIELDS, errors)
-        _integer(block.get("repetitions"), f"{where}.repetitions", errors, minimum=1)
-        for step_index, raw_step in enumerate(_list(block.get("steps"), f"{where}.steps", errors)):
-            step_field = f"{where}.steps[{step_index}]"
-            step = _mapping(raw_step, step_field, errors)
-            _keys(step, step_field, REPETITION_STEP_FIELDS, errors)
-            _nonempty(step.get("name"), f"{step_field}.name", errors)
-            _mapping(step.get("duration"), f"{step_field}.duration", errors)
-            _mapping(step.get("target"), f"{step_field}.target", errors)
-            for row_index, row in enumerate(_list(step.get("reps"), f"{step_field}.reps", errors)):
-                row_field = f"{step_field}.reps[{row_index}]"
-                if not isinstance(row, list) or len(row) != len(REPETITION_ROW_FIELDS):
-                    errors.append(
-                        f"{row_field} must be an array of {len(REPETITION_ROW_FIELDS)} values"
-                    )
-                    continue
-                _integer(row[0], f"{row_field}.rep", errors, minimum=1)
-                # Every measured cell is null when one of the repetition's laps did not
-                # record it: null, never zero, and never a sum over part of the laps
-                # (AGENTS.md 3).
-                for name, cell in zip(REPETITION_ROW_FIELDS[1:3], row[1:3]):
-                    _integer_or_null(cell, f"{row_field}.{name}", errors, minimum=0)
-                for name, cell in zip(REPETITION_ROW_FIELDS[3:], row[3:]):
-                    _integer_or_null(cell, f"{row_field}.{name}", errors, minimum=1)
+    for session_index, raw_session in enumerate(_list(group.get("sessions"), f"{field}.sessions", errors)):
+        where_session = f"{field}.sessions[{session_index}]"
+        session = _mapping(raw_session, where_session, errors)
+        _keys(session, where_session, REPETITION_SESSION_FIELDS, errors)
+        _nonempty(session.get("activity_id"), f"{where_session}.activity_id", errors)
+        _date(session.get("date"), f"{where_session}.date", errors)
+        _nonempty(session.get("planned_session_id"), f"{where_session}.planned_session_id", errors)
+        if session.get("label") is not None:
+            _nonempty(session.get("label"), f"{where_session}.label", errors)
+        if session.get("cycle_start") is not None:
+            _date(session.get("cycle_start"), f"{where_session}.cycle_start", errors)
+        _enum(session.get("activity_source"), f"{where_session}.activity_source", set(ACTIVITY_SOURCES), errors)
+        _bool_or_null(session.get("recorded_indoors"), f"{where_session}.recorded_indoors", errors)
+        for block_index, raw_block in enumerate(_list(session.get("repeats"), f"{where_session}.repeats", errors)):
+            where = f"{where_session}.repeats[{block_index}]"
+            block = _mapping(raw_block, where, errors)
+            _keys(block, where, REPETITION_BLOCK_FIELDS, errors)
+            _integer(block.get("repetitions"), f"{where}.repetitions", errors, minimum=1)
+            for step_index, raw_step in enumerate(_list(block.get("steps"), f"{where}.steps", errors)):
+                step_field = f"{where}.steps[{step_index}]"
+                step = _mapping(raw_step, step_field, errors)
+                _keys(step, step_field, REPETITION_STEP_FIELDS, errors)
+                _nonempty(step.get("name"), f"{step_field}.name", errors)
+                _mapping(step.get("duration"), f"{step_field}.duration", errors)
+                _mapping(step.get("target"), f"{step_field}.target", errors)
+                for row_index, row in enumerate(_list(step.get("reps"), f"{step_field}.reps", errors)):
+                    row_field = f"{step_field}.reps[{row_index}]"
+                    if not isinstance(row, list) or len(row) != len(REPETITION_ROW_FIELDS):
+                        errors.append(
+                            f"{row_field} must be an array of {len(REPETITION_ROW_FIELDS)} values"
+                        )
+                        continue
+                    _integer(row[0], f"{row_field}.rep", errors, minimum=1)
+                    # Every measured cell is null when one of the repetition's laps did not
+                    # record it: null, never zero, and never a sum over part of the laps
+                    # (AGENTS.md 3).
+                    for name, cell in zip(REPETITION_ROW_FIELDS[1:3], row[1:3]):
+                        _integer_or_null(cell, f"{row_field}.{name}", errors, minimum=0)
+                    for name, cell in zip(REPETITION_ROW_FIELDS[3:], row[3:]):
+                        _integer_or_null(cell, f"{row_field}.{name}", errors, minimum=1)
 
 
 def _validate_strength_execution(value: Any, field: str, errors: list[str]) -> None:
@@ -2512,8 +2530,18 @@ def validate_coach_context(context: dict[str, Any]) -> dict[str, Any]:
             and isinstance(item.get("week_start"), str)
             and item["week_start"] < activity_id_monday
         )
-        _keys(item, field, cycle_session_fields, errors)
+        # `cycle_start` is optional for the reason the optional groups are: contexts
+        # committed before it existed stay readable. `activity_source` is present only on
+        # an earlier cycle's row that carries an activity.
+        _keys(
+            item, field, cycle_session_fields, errors,
+            optional=frozenset({"cycle_start", "activity_source"}),
+        )
         _nonempty(item.get("session_id"), f"{field}.session_id", errors)
+        if item.get("cycle_start") is not None:
+            _date(item.get("cycle_start"), f"{field}.cycle_start", errors)
+        if "activity_source" in item:
+            _enum(item.get("activity_source"), f"{field}.activity_source", {"recorded", "matched_now"}, errors)
         _date(item.get("date"), f"{field}.date", errors)
         # The natural week this row belongs to, so a cycle reads week by week. Null only
         # when the date itself could not be parsed -- already an error above.

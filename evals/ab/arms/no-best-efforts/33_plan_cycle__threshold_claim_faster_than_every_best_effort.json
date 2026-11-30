@@ -5,5 +5,5 @@
   "note": "Hand-built: the live read with best_efforts left out, which is what origin/main builds for this scenario -- main has no pace-curve read, and nothing else in the read depends on it. The empty overlay removes the field.",
   "overlay": {},
   "scenario": "33_plan_cycle__threshold_claim_faster_than_every_best_effort",
-  "untouched_sha256": "54dd38af7478c9198abb6a93d23bca13515ea8b104da5dce5f6751e7b07b484c"
+  "untouched_sha256": "be0accbb589f383565356ee211ea3bc9d1f3702d6740d3f9272ee67779184d36"
 }

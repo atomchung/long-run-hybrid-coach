@@ -40,11 +40,17 @@ from tests.test_gateway import (
 # pays for it twice (measured +500 to +552 against the base, +201 on the day question).
 # What it fixes is a reassessment keeping pace targets from a claim no recent run came
 # near, because nothing in the read stated an effort.
+#
+# Raised again, by 500 to 800, for the planning reads of issue #575: the three most recent
+# structured runs' repetitions in `week` and `cycle`, the newest in `today`, and each
+# cycle_sessions row naming its cycle. Measured at 27,857, 32,677, 32,223 and 54,175, each
+# over its previous ceiling. What it buys is a week planned from where the last sessions
+# of a kind left off, across the cycle boundary.
 CANDIDATE_CEILINGS: dict[str, int] = {
-    "what_should_i_do_today": 27_500,
-    "correct_a_goal_then_move_thursday": 32_000,
-    "how_did_thursdays_session_go": 31_500,
-    "review_the_week_and_roll_it": 53_500,
+    "what_should_i_do_today": 28_000,
+    "correct_a_goal_then_move_thursday": 32_800,
+    "how_did_thursdays_session_go": 32_400,
+    "review_the_week_and_roll_it": 54_300,
 }
 
 # The one journey the candidate arm does not win, and by how much. A day question

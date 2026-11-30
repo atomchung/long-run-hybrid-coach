@@ -1174,6 +1174,8 @@ class ContextCoreAssemblyTests(unittest.TestCase):
                         "session_label": None,
                     },
                     "activity_evidence": "attached",
+                    # The cycle that prescribed it: this one, so a statement may act on it.
+                    "cycle_start": _make_plan()["cycle"]["start"],
                 }
             ],
             report["context"]["cycle_sessions"],

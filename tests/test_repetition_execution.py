@@ -334,11 +334,13 @@ class SourceReadTests(unittest.TestCase):
         )
 
         field = _read(provider, QUALITY).repetition_execution
+        session = field["sessions"][0]
 
-        self.assertEqual("intervals:i-quality", field["activity_id"])
-        self.assertEqual("2026-01-07", field["date"])
-        self.assertEqual("run-quality", field["planned_session_id"])
-        self.assertIs(False, field["recorded_indoors"])
+        self.assertEqual("intervals:i-quality", session["activity_id"])
+        self.assertEqual("2026-01-07", session["date"])
+        self.assertEqual("run-quality", session["planned_session_id"])
+        self.assertEqual("reconciled", session["activity_source"])
+        self.assertIs(False, session["recorded_indoors"])
         self.assertEqual(list(REPETITION_ROW_FIELDS), field["rep_fields"])
         self.assertEqual(["i-quality"], provider.file_requests)
         errors: list[str] = []
@@ -356,7 +358,7 @@ class SourceReadTests(unittest.TestCase):
         domain = _read(provider, sessions)
 
         self.assertEqual(["i-quality"], provider.file_requests)
-        self.assertEqual("intervals:i-quality", domain.repetition_execution["activity_id"])
+        self.assertEqual("intervals:i-quality", domain.repetition_execution["sessions"][0]["activity_id"])
         self.assertEqual([], _notes(domain))
 
     def test_a_second_run_the_same_day_does_not_hide_the_intervals(self):
@@ -368,7 +370,7 @@ class SourceReadTests(unittest.TestCase):
         domain = _read(provider, QUALITY)
 
         self.assertEqual(["i-quality"], provider.file_requests)
-        self.assertIsNotNone(domain.repetition_execution)
+        self.assertEqual(1, len(domain.repetition_execution["sessions"]))
 
     def test_a_run_reconciliation_does_not_attach_is_never_read(self):
         """Same day as the session, but two runs and no pairing: nothing says which."""
@@ -376,7 +378,9 @@ class SourceReadTests(unittest.TestCase):
 
         domain = _read(provider, QUALITY)
 
-        self.assertIsNone(domain.repetition_execution)
+        # Looked, and nothing was attached: an empty list, never null (AGENTS.md 3).
+        self.assertEqual([], domain.repetition_execution["sessions"])
+        self.assertEqual("2025-11-28", domain.repetition_execution["window_start"])
         self.assertEqual([], provider.file_requests)
         self.assertEqual([], _notes(domain))
 
@@ -386,23 +390,28 @@ class SourceReadTests(unittest.TestCase):
         domain = _read(provider, QUALITY, confirmed=[{"session_id": "run-quality", "activity_id": "intervals:i-a"}])
 
         self.assertEqual(["i-a"], provider.file_requests)
-        self.assertIsNotNone(domain.repetition_execution)
+        self.assertEqual(1, len(domain.repetition_execution["sessions"]))
 
-    def test_only_the_newest_attached_run_costs_a_request(self):
-        sessions = [_session("run-a", "2026-01-03", STEPS, "ev-a"), _session("run-b", "2026-01-07", STEPS, "ev-b")]
-        provider = _Provider([_run("i-a", "2026-01-03", paired="ev-a"), _run("i-b", "2026-01-07", paired="ev-b")])
+    def test_the_three_newest_attached_runs_are_read_newest_first(self):
+        days = ["2025-12-10", "2025-12-17", "2025-12-24", "2025-12-31"]
+        sessions = [_session(f"run-{n}", day, STEPS, f"ev-{n}") for n, day in enumerate(days)]
+        provider = _Provider(
+            [_run(f"i-{n}", day, paired=f"ev-{n}") for n, day in enumerate(days)],
+            {f"i-{n}": GOOD_FILE for n in range(len(days))},
+        )
 
-        _read(provider, sessions)
+        field = _read(provider, sessions).repetition_execution
 
-        self.assertEqual(["i-b"], provider.file_requests)
+        self.assertEqual(["i-3", "i-2", "i-1"], provider.file_requests)
+        self.assertEqual(["2025-12-31", "2025-12-24", "2025-12-17"], [s["date"] for s in field["sessions"]])
 
-    def test_an_attached_run_older_than_the_week_reads_nothing_and_says_nothing(self):
-        sessions = [_session("run-old", "2025-12-30", STEPS, "ev-old")]
-        provider = _Provider([_run("i-old", "2025-12-30", paired="ev-old")])
+    def test_an_attached_run_outside_the_provider_window_is_not_read(self):
+        sessions = [_session("run-old", "2025-11-20", STEPS, "ev-old")]
+        provider = _Provider([_run("i-old", "2025-11-20", paired="ev-old")])
 
         domain = _read(provider, sessions)
 
-        self.assertIsNone(domain.repetition_execution)
+        self.assertEqual([], domain.repetition_execution["sessions"])
         self.assertEqual([], provider.file_requests)
         self.assertEqual([], _notes(domain))
 
@@ -419,7 +428,7 @@ class SourceReadTests(unittest.TestCase):
 
                 domain = _read(provider, QUALITY)
 
-                self.assertIsNone(domain.repetition_execution)
+                self.assertEqual([], domain.repetition_execution["sessions"])
                 notes = _notes(domain)
                 self.assertEqual(1, len(notes), domain.extra_unknowns)
                 self.assertIn(words, notes[0])
@@ -455,6 +464,9 @@ class ValidationTests(unittest.TestCase):
         )
         return _read(provider, QUALITY).repetition_execution
 
+    def _row(self, field: dict[str, Any]) -> list[Any]:
+        return field["sessions"][0]["repeats"][0]["steps"][0]["reps"][0]
+
     def _errors(self, field: dict[str, Any]) -> list[str]:
         errors: list[str] = []
         _validate_repetition_execution(field, "field", errors)
@@ -468,7 +480,7 @@ class ValidationTests(unittest.TestCase):
 
     def test_a_zero_heart_rate_is_refused_where_null_is_accepted(self):
         field = self._field()
-        row = field["repeats"][0]["steps"][0]["reps"][0]
+        row = self._row(field)
         row[4] = 0
         self.assertTrue(self._errors(field))
 
@@ -477,7 +489,7 @@ class ValidationTests(unittest.TestCase):
 
     def test_an_unrecorded_time_or_distance_is_accepted_as_null(self):
         field = self._field()
-        row = field["repeats"][0]["steps"][0]["reps"][0]
+        row = self._row(field)
         row[1] = row[2] = row[3] = None
 
         self.assertEqual([], self._errors(field))

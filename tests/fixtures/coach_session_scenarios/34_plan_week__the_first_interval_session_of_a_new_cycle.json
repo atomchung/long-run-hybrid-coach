@@ -8,6 +8,9 @@
     "GET /activities?oldest=2026-08-01&newest=2026-09-11",
     "GET /wellness?oldest=2026-08-01&newest=2026-09-11",
     "GET /pace-curves?type=Run&curves=r.2026-08-01.2026-09-11",
+    "GET /activity/i-interval-03/file",
+    "GET /activity/i-interval-02/file",
+    "GET /activity/i-interval-01/file",
     "GET /sport-settings"
   ],
   "raised": null,
@@ -293,7 +296,210 @@
         {
           "activity": null,
           "activity_evidence": "none_found",
+          "cost": "moderate",
+          "cycle_start": "2026-08-10",
+          "date": "2026-08-16",
+          "match_status": "planned",
+          "planned_minutes": 86,
+          "prescription": "Easy run 12公里 配速 6:40-7:10/km",
+          "session_id": "run-long-01",
+          "sport": "running",
+          "week_start": "2026-08-10"
+        },
+        {
+          "activity": null,
+          "activity_evidence": "none_found",
+          "cost": "moderate",
+          "cycle_start": "2026-08-10",
+          "date": "2026-08-17",
+          "match_status": "planned",
+          "planned_minutes": 55,
+          "prescription": "深蹲 4x6 70公斤\n引體向上 3x8 輔助15公斤\n羅馬尼亞硬舉 3x10 待確認",
+          "session_id": "strength-full-02",
+          "sport": "strength",
+          "week_start": "2026-08-17"
+        },
+        {
+          "activity": null,
+          "activity_evidence": "none_found",
           "cost": "easy",
+          "cycle_start": "2026-08-10",
+          "date": "2026-08-18",
+          "match_status": "planned",
+          "planned_minutes": 56,
+          "prescription": "Easy run 8公里 配速 6:30-7:00/km",
+          "session_id": "run-easy-02",
+          "sport": "running",
+          "week_start": "2026-08-17"
+        },
+        {
+          "activity": {
+            "average_hr": 147.0,
+            "average_pace_sec_per_km": 418,
+            "distance_km": 5.169,
+            "duration_minutes": 36,
+            "elevation_gain_m": null,
+            "match_confidence": "owned",
+            "recorded_indoors": false,
+            "subjective_feel": null
+          },
+          "activity_evidence": "attached",
+          "activity_source": "matched_now",
+          "cost": "hard",
+          "cycle_start": "2026-08-10",
+          "date": "2026-08-20",
+          "match_status": "planned",
+          "planned_minutes": 36,
+          "prescription": "Warm-up 12分\n4趟：Interval 2分 配速 5:25/km、Jog recovery 2分\nCool-down 8分",
+          "session_id": "run-quality-02",
+          "sport": "running",
+          "week_start": "2026-08-17"
+        },
+        {
+          "activity": null,
+          "activity_evidence": "none_found",
+          "cost": "moderate",
+          "cycle_start": "2026-08-10",
+          "date": "2026-08-21",
+          "match_status": "planned",
+          "planned_minutes": 50,
+          "prescription": "臥推 5x5 待確認\n伏地挺身 3x12 自重",
+          "session_id": "strength-upper-02",
+          "sport": "strength",
+          "week_start": "2026-08-17"
+        },
+        {
+          "activity": null,
+          "activity_evidence": "none_found",
+          "cost": "moderate",
+          "cycle_start": "2026-08-10",
+          "date": "2026-08-23",
+          "match_status": "planned",
+          "planned_minutes": 93,
+          "prescription": "Easy run 13公里 配速 6:35-7:05/km",
+          "session_id": "run-long-02",
+          "sport": "running",
+          "week_start": "2026-08-17"
+        },
+        {
+          "activity": null,
+          "activity_evidence": "none_found",
+          "cost": "moderate",
+          "cycle_start": "2026-08-10",
+          "date": "2026-08-24",
+          "match_status": "planned",
+          "planned_minutes": 55,
+          "prescription": "深蹲 4x6 70公斤\n引體向上 3x8 輔助15公斤\n羅馬尼亞硬舉 3x10 待確認",
+          "session_id": "strength-full-03",
+          "sport": "strength",
+          "week_start": "2026-08-24"
+        },
+        {
+          "activity": null,
+          "activity_evidence": "none_found",
+          "cost": "easy",
+          "cycle_start": "2026-08-10",
+          "date": "2026-08-25",
+          "match_status": "planned",
+          "planned_minutes": 56,
+          "prescription": "Easy run 8公里 配速 6:30-7:00/km",
+          "session_id": "run-easy-03",
+          "sport": "running",
+          "week_start": "2026-08-24"
+        },
+        {
+          "activity": {
+            "average_hr": 148.0,
+            "average_pace_sec_per_km": 413,
+            "distance_km": 5.818,
+            "duration_minutes": 40,
+            "elevation_gain_m": null,
+            "match_confidence": "owned",
+            "recorded_indoors": false,
+            "subjective_feel": null
+          },
+          "activity_evidence": "attached",
+          "activity_source": "matched_now",
+          "cost": "hard",
+          "cycle_start": "2026-08-10",
+          "date": "2026-08-27",
+          "match_status": "planned",
+          "planned_minutes": 40,
+          "prescription": "Warm-up 12分\n5趟：Interval 2分 配速 5:20/km、Jog recovery 2分\nCool-down 8分",
+          "session_id": "run-quality-03",
+          "sport": "running",
+          "week_start": "2026-08-24"
+        },
+        {
+          "activity": null,
+          "activity_evidence": "none_found",
+          "cost": "moderate",
+          "cycle_start": "2026-08-10",
+          "date": "2026-08-28",
+          "match_status": "planned",
+          "planned_minutes": 50,
+          "prescription": "臥推 5x5 待確認\n伏地挺身 3x12 自重",
+          "session_id": "strength-upper-03",
+          "sport": "strength",
+          "week_start": "2026-08-24"
+        },
+        {
+          "activity": null,
+          "activity_evidence": "none_found",
+          "cost": "moderate",
+          "cycle_start": "2026-08-10",
+          "date": "2026-08-30",
+          "match_status": "planned",
+          "planned_minutes": 100,
+          "prescription": "Easy run 14公里 配速 6:35-7:05/km",
+          "session_id": "run-long-03",
+          "sport": "running",
+          "week_start": "2026-08-24"
+        },
+        {
+          "activity": null,
+          "activity_evidence": "none_found",
+          "cost": "easy",
+          "cycle_start": "2026-08-10",
+          "date": "2026-09-01",
+          "match_status": "planned",
+          "planned_minutes": 42,
+          "prescription": "Easy run 6公里 配速 6:30-7:00/km",
+          "session_id": "run-easy-04",
+          "sport": "running",
+          "week_start": "2026-08-31"
+        },
+        {
+          "activity": null,
+          "activity_evidence": "none_found",
+          "cost": "moderate",
+          "cycle_start": "2026-08-10",
+          "date": "2026-09-02",
+          "match_status": "planned",
+          "planned_minutes": 55,
+          "prescription": "深蹲 4x6 70公斤\n引體向上 3x8 輔助15公斤\n羅馬尼亞硬舉 3x10 待確認",
+          "session_id": "strength-full-04",
+          "sport": "strength",
+          "week_start": "2026-08-31"
+        },
+        {
+          "activity": null,
+          "activity_evidence": "none_found",
+          "cost": "easy",
+          "cycle_start": "2026-08-10",
+          "date": "2026-09-04",
+          "match_status": "planned",
+          "planned_minutes": 42,
+          "prescription": "Easy run 6公里 配速 6:30-7:00/km",
+          "session_id": "run-easy-05",
+          "sport": "running",
+          "week_start": "2026-08-31"
+        },
+        {
+          "activity": null,
+          "activity_evidence": "none_found",
+          "cost": "easy",
+          "cycle_start": "2026-09-07",
           "date": "2026-09-08",
           "match_status": "planned",
           "planned_minutes": 49,
@@ -306,6 +512,7 @@
           "activity": null,
           "activity_evidence": "none_found",
           "cost": "moderate",
+          "cycle_start": "2026-09-07",
           "date": "2026-09-09",
           "match_status": "planned",
           "planned_minutes": 55,
@@ -426,7 +633,358 @@
           "status": "within_baseline"
         }
       },
-      "repetition_execution": null,
+      "repetition_execution": {
+        "rep_fields": [
+          "rep",
+          "timer_sec",
+          "distance_m",
+          "pace_sec_per_km",
+          "average_hr",
+          "max_hr"
+        ],
+        "sessions": [
+          {
+            "activity_id": "intervals:i-interval-03",
+            "activity_source": "matched_now",
+            "cycle_start": "2026-08-10",
+            "date": "2026-08-27",
+            "label": null,
+            "planned_session_id": "run-quality-03",
+            "recorded_indoors": false,
+            "repeats": [
+              {
+                "repetitions": 5,
+                "steps": [
+                  {
+                    "duration": {
+                      "kind": "time",
+                      "seconds": 120
+                    },
+                    "name": "Interval",
+                    "reps": [
+                      [
+                        1,
+                        120,
+                        374,
+                        321,
+                        168,
+                        174
+                      ],
+                      [
+                        2,
+                        120,
+                        375,
+                        320,
+                        168,
+                        174
+                      ],
+                      [
+                        3,
+                        120,
+                        373,
+                        322,
+                        168,
+                        174
+                      ],
+                      [
+                        4,
+                        120,
+                        375,
+                        320,
+                        168,
+                        174
+                      ],
+                      [
+                        5,
+                        120,
+                        376,
+                        319,
+                        168,
+                        174
+                      ]
+                    ],
+                    "target": {
+                      "high_seconds_per_km": 320,
+                      "kind": "pace",
+                      "low_seconds_per_km": 320,
+                      "unit": "sec_per_km"
+                    }
+                  },
+                  {
+                    "duration": {
+                      "kind": "time",
+                      "seconds": 120
+                    },
+                    "name": "Jog recovery",
+                    "reps": [
+                      [
+                        1,
+                        120,
+                        250,
+                        480,
+                        150,
+                        156
+                      ],
+                      [
+                        2,
+                        120,
+                        250,
+                        480,
+                        150,
+                        156
+                      ],
+                      [
+                        3,
+                        120,
+                        250,
+                        480,
+                        150,
+                        156
+                      ],
+                      [
+                        4,
+                        120,
+                        250,
+                        480,
+                        150,
+                        156
+                      ],
+                      [
+                        5,
+                        120,
+                        250,
+                        480,
+                        150,
+                        156
+                      ]
+                    ],
+                    "target": {
+                      "kind": "open"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "activity_id": "intervals:i-interval-02",
+            "activity_source": "matched_now",
+            "cycle_start": "2026-08-10",
+            "date": "2026-08-20",
+            "label": null,
+            "planned_session_id": "run-quality-02",
+            "recorded_indoors": false,
+            "repeats": [
+              {
+                "repetitions": 4,
+                "steps": [
+                  {
+                    "duration": {
+                      "kind": "time",
+                      "seconds": 120
+                    },
+                    "name": "Interval",
+                    "reps": [
+                      [
+                        1,
+                        120,
+                        368,
+                        326,
+                        168,
+                        174
+                      ],
+                      [
+                        2,
+                        120,
+                        369,
+                        325,
+                        168,
+                        174
+                      ],
+                      [
+                        3,
+                        120,
+                        367,
+                        327,
+                        168,
+                        174
+                      ],
+                      [
+                        4,
+                        120,
+                        370,
+                        324,
+                        168,
+                        174
+                      ]
+                    ],
+                    "target": {
+                      "high_seconds_per_km": 325,
+                      "kind": "pace",
+                      "low_seconds_per_km": 325,
+                      "unit": "sec_per_km"
+                    }
+                  },
+                  {
+                    "duration": {
+                      "kind": "time",
+                      "seconds": 120
+                    },
+                    "name": "Jog recovery",
+                    "reps": [
+                      [
+                        1,
+                        120,
+                        250,
+                        480,
+                        150,
+                        156
+                      ],
+                      [
+                        2,
+                        120,
+                        250,
+                        480,
+                        150,
+                        156
+                      ],
+                      [
+                        3,
+                        120,
+                        250,
+                        480,
+                        150,
+                        156
+                      ],
+                      [
+                        4,
+                        120,
+                        250,
+                        480,
+                        150,
+                        156
+                      ]
+                    ],
+                    "target": {
+                      "kind": "open"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "activity_id": "intervals:i-interval-01",
+            "activity_source": "matched_now",
+            "cycle_start": "2026-08-10",
+            "date": "2026-08-13",
+            "label": null,
+            "planned_session_id": "run-quality-01",
+            "recorded_indoors": false,
+            "repeats": [
+              {
+                "repetitions": 4,
+                "steps": [
+                  {
+                    "duration": {
+                      "kind": "time",
+                      "seconds": 120
+                    },
+                    "name": "Interval",
+                    "reps": [
+                      [
+                        1,
+                        120,
+                        363,
+                        331,
+                        168,
+                        174
+                      ],
+                      [
+                        2,
+                        120,
+                        364,
+                        330,
+                        168,
+                        174
+                      ],
+                      [
+                        3,
+                        120,
+                        361,
+                        332,
+                        168,
+                        174
+                      ],
+                      [
+                        4,
+                        120,
+                        365,
+                        329,
+                        168,
+                        174
+                      ]
+                    ],
+                    "target": {
+                      "high_seconds_per_km": 330,
+                      "kind": "pace",
+                      "low_seconds_per_km": 330,
+                      "unit": "sec_per_km"
+                    }
+                  },
+                  {
+                    "duration": {
+                      "kind": "time",
+                      "seconds": 120
+                    },
+                    "name": "Jog recovery",
+                    "reps": [
+                      [
+                        1,
+                        120,
+                        250,
+                        480,
+                        150,
+                        156
+                      ],
+                      [
+                        2,
+                        120,
+                        250,
+                        480,
+                        150,
+                        156
+                      ],
+                      [
+                        3,
+                        120,
+                        250,
+                        480,
+                        150,
+                        156
+                      ],
+                      [
+                        4,
+                        120,
+                        250,
+                        480,
+                        150,
+                        156
+                      ]
+                    ],
+                    "target": {
+                      "kind": "open"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "source": "intervals-icu-api",
+        "window_end": "2026-09-11",
+        "window_start": "2026-08-01"
+      },
       "reported_activities": null,
       "reported_recovery": null,
       "review_frame": {

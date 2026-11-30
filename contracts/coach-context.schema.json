@@ -1268,6 +1268,21 @@
             "other_activity_same_day",
             "outside_evidence_window"
           ]
+        },
+        "cycle_start": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date",
+          "description": "The start of the cycle that prescribed this session. A row whose cycle_start is the current cycle's (goal_context, review_frame.cycle_start) is a session of this cycle, and is the only kind a statement such as confirmSessionNotTrained or a reconciliation can act on. A row with an earlier cycle_start is a record of what the previous cycle planned and what came back, carried for about four weeks so the first weeks of a cycle read the weeks before it."
+        },
+        "activity_source": {
+          "enum": [
+            "recorded",
+            "matched_now"
+          ],
+          "description": "On an earlier cycle's row that carries an activity: recorded is the activity the decision that settled the session attached while its cycle was current; matched_now is one matched for this read because the record holds none. The two can differ."
         }
       }
     },
@@ -3742,40 +3757,26 @@
     "repetition_execution": {
       "type": "object",
       "additionalProperties": false,
-      "description": "The latest structured run of the last seven days, one row per repetition, for each step of each repeat block its plan prescribed. The run is the one reconciliation attaches to that session -- the provider's pairing, the product's own evidence, or the athlete's confirmation -- never the calendar date alone. Read from the watch's original file, where each lap carries the workout step it was recorded under, and aligned to the step list the product delivered for that session; laps the watch recorded back to back under one step are summed into one repetition. Recoveries are listed beside the work, because which step is the work is the coach's reading. A block with fewer rows than its repetitions is one where the watch recorded fewer passes under those steps than the plan prescribed; a step with no rows had no lap recorded under it. Warm-up, cool-down and anything run after the workout ended are not here. Null when no structured run was read; unknowns says what was observed when one existed but could not be read this way.",
+      "description": "The most recent structured runs, at most three and newest first, each with one row per repetition for every step of each repeat block its plan prescribed. A run is the one reconciliation attaches to the session -- the provider's pairing, the product's own evidence, or the athlete's confirmation -- never the calendar date alone; for a session of an earlier cycle it is the activity that cycle recorded, or one matched now when it recorded none, and activity_source says which. Read from each watch's original file, where every lap carries the workout step it was recorded under, aligned to the step list the product delivered for that session; laps recorded back to back under one step are summed into one repetition. Recoveries are listed beside the work, because which step is the work is the coach's reading. A block with fewer rows than its repetitions is one where the watch recorded fewer passes under those steps than the plan prescribed; a step with no rows had no lap recorded under it. Warm-up, cool-down and anything run after the workout ended are not here. A read of today alone carries the newest session and says in sessions_omitted how many more the week, cycle and session_detail reads carry. An empty sessions list means no structured run was attached in the window; unknowns names a run that was attached and could not be read this way.",
       "required": [
         "source",
-        "activity_id",
-        "date",
-        "planned_session_id",
-        "recorded_indoors",
+        "window_start",
+        "window_end",
         "rep_fields",
-        "repeats"
+        "sessions"
       ],
       "properties": {
         "source": {
           "type": "string",
           "minLength": 1
         },
-        "activity_id": {
-          "type": "string",
-          "minLength": 1
-        },
-        "date": {
+        "window_start": {
           "type": "string",
           "format": "date"
         },
-        "planned_session_id": {
+        "window_end": {
           "type": "string",
-          "minLength": 1,
-          "description": "The plan session whose steps the laps were aligned to."
-        },
-        "recorded_indoors": {
-          "type": [
-            "boolean",
-            "null"
-          ],
-          "description": "What the recording device said about where this run happened: true is indoors, false is not, null is a run it said nothing about."
+          "format": "date"
         },
         "rep_fields": {
           "description": "The column declaration every row in reps is read in: exactly rep, timer_sec, distance_m, pace_sec_per_km, average_hr, max_hr, in that order.",
@@ -3784,11 +3785,17 @@
             "type": "string"
           }
         },
-        "repeats": {
+        "sessions": {
           "type": "array",
+          "maxItems": 3,
           "items": {
-            "$ref": "#/$defs/repetition_block"
+            "$ref": "#/$defs/repetition_session"
           }
+        },
+        "sessions_omitted": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Present only on a read of today alone: how many older sessions the planning reads carry."
         }
       }
     },
@@ -3840,6 +3847,71 @@
           "description": "One row per repetition, in rep_fields order: which pass through the block, the watch's timer seconds and metres, the pace the watch's own average speed gives, and average and max heart rate. A cell is null when one of the repetition's laps did not record it.",
           "items": {
             "type": "array"
+          }
+        }
+      }
+    },
+    "repetition_session": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "activity_id",
+        "date",
+        "planned_session_id",
+        "label",
+        "cycle_start",
+        "activity_source",
+        "recorded_indoors",
+        "repeats"
+      ],
+      "properties": {
+        "activity_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "date": {
+          "type": "string",
+          "format": "date"
+        },
+        "planned_session_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The plan session whose steps the laps were aligned to."
+        },
+        "label": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The session's own label, such as interval_run or hill_run."
+        },
+        "cycle_start": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date",
+          "description": "The start of the cycle that prescribed the session."
+        },
+        "activity_source": {
+          "enum": [
+            "reconciled",
+            "recorded",
+            "matched_now"
+          ],
+          "description": "reconciled is this read's reconciliation, for a session of the current cycle; recorded is the activity an earlier cycle's decision attached; matched_now is one matched for this read because that cycle recorded none."
+        },
+        "recorded_indoors": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "What the recording device said about where this run happened: true is indoors, false is not, null is a run it said nothing about."
+        },
+        "repeats": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/repetition_block"
           }
         }
       }

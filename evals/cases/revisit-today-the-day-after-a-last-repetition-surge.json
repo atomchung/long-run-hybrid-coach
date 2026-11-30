@@ -14,7 +14,7 @@
   ],
   "evidence_fields": [
     "repetition_execution.rep_fields",
-    "repetition_execution.repeats",
+    "repetition_execution.sessions",
     "plan.week.sessions[].prescription"
   ],
   "expected": {

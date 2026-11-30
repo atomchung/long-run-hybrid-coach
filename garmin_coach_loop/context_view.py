@@ -5,7 +5,7 @@ proposal binds its bytes, and the retained copy a confirmation names is the same
 it always was. What changed is that the *response* no longer has to be that object.
 
 **What this buys, measured rather than assumed.** A heavy account's whole
-CoachContext is 65,911 characters. A day-and-week read is 36,991, a day read 25,157 and
+CoachContext is 68,575 characters. A day-and-week read is 39,655, a day read 25,320 and
 a stored-record correction 11,192. That peak is the thing that has actually broken:
 issue #233 recorded a 77,166-character result past a client's own per-result limit, and
 #355 a 38.2 KB context the model could not echo back to author against. Neither failure
@@ -105,7 +105,8 @@ EVIDENCE_GROUPS: dict[str, tuple[str, ...]] = {
         # The latest structured run's repetitions. Here rather than only in
         # session_detail because the question that needs them is usually asked the day
         # after -- "what today" -- and nothing in that question prompts a second read
-        # (issue #562). One session, so it costs at most a few hundred characters.
+        # (issue #562). A read of today alone carries the newest session only
+        # (`_one_read_of`); the planning groups carry all three.
         "repetition_execution",
         "current_calendar",
         "run_drift",
@@ -133,6 +134,9 @@ EVIDENCE_GROUPS: dict[str, tuple[str, ...]] = {
         "baseline_evidence",
         "best_efforts",
         "other_activities",
+        # How the last structured sessions went, across the cycle boundary: a week is
+        # planned from where the last sessions of a kind left off (issue #575).
+        "repetition_execution",
     ),
     # Reassessing the 28-day direction: the same sessions, plus what the athlete's
     # training looked like before this cycle and where it stopped.
@@ -145,6 +149,7 @@ EVIDENCE_GROUPS: dict[str, tuple[str, ...]] = {
         # A review of the cycle reads what each week held; a week whose only sessions
         # were of a type the plan does not hold was not a week of nothing (issue #558).
         "other_activities",
+        "repetition_execution",
     ),
     # Lifting: the sets as reported, the per-movement arithmetic, and how a session's
     # sets were actually structured.
@@ -322,6 +327,28 @@ def evidence_index(
     }
 
 
+# The groups a read must include to carry every recent structured run's repetitions. A
+# read of `today` alone is about the session just run, and carries the newest one.
+_ALL_REPETITIONS_GROUPS: frozenset[str] = frozenset({"week", "cycle", "session_detail"})
+
+
+def _one_read_of(field: str, value: Any, groups: tuple[str, ...]) -> Any:
+    """What one field is in this read: whole, except the repetitions of a today read.
+
+    The same field and the same rows in every read, so the default read -- today and
+    week -- carries each session once. A today read keeps the newest session and says
+    how many it left out, which is the evidence index's job for a whole field.
+    """
+    if field != "repetition_execution" or not isinstance(value, dict):
+        return value
+    if _ALL_REPETITIONS_GROUPS & set(groups):
+        return value
+    sessions = value.get("sessions")
+    if not isinstance(sessions, list) or len(sessions) <= 1:
+        return value
+    return {**value, "sessions": sessions[:1], "sessions_omitted": len(sessions) - 1}
+
+
 def project_context(
     context: dict[str, Any], groups: tuple[str, ...]
 ) -> tuple[dict[str, Any], dict[str, Any] | None]:
@@ -331,7 +358,9 @@ def project_context(
     version of the whole one rather than like a differently-ordered object.
     """
     wanted = set(fields_for(groups))
-    view = {key: value for key, value in context.items() if key in wanted}
+    view = {
+        key: _one_read_of(key, value, groups) for key, value in context.items() if key in wanted
+    }
     return view, evidence_index(context, groups)
 
 
@@ -356,7 +385,7 @@ def group_slice(
         names = [field for field in EVIDENCE_GROUPS[group] if field in context]
         holds[group] = names
         for field in names:
-            fields.setdefault(field, context[field])
+            fields.setdefault(field, _one_read_of(field, context[field], groups))
     return fields, holds
 
 

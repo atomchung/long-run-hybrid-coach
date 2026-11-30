@@ -314,6 +314,7 @@
           "activity": null,
           "activity_evidence": "none_found",
           "cost": "moderate",
+          "cycle_start": "2026-08-10",
           "date": "2026-08-10",
           "match_status": "completed",
           "planned_minutes": 55,
@@ -326,6 +327,7 @@
           "activity": null,
           "activity_evidence": "none_found",
           "cost": "easy",
+          "cycle_start": "2026-08-10",
           "date": "2026-08-11",
           "match_status": "completed",
           "planned_minutes": 56,
@@ -338,6 +340,7 @@
           "activity": null,
           "activity_evidence": "none_found",
           "cost": "easy",
+          "cycle_start": "2026-08-10",
           "date": "2026-08-12",
           "match_status": "completed",
           "planned_minutes": 20,
@@ -360,6 +363,7 @@
           },
           "activity_evidence": "attached",
           "cost": "hard",
+          "cycle_start": "2026-08-10",
           "date": "2026-08-13",
           "match_status": "completed",
           "planned_minutes": 60,
@@ -437,10 +441,6 @@
         }
       },
       "repetition_execution": {
-        "activity_id": "intervals:i-quality-surge-01",
-        "date": "2026-08-13",
-        "planned_session_id": "run-quality-01",
-        "recorded_indoors": false,
         "rep_fields": [
           "rep",
           "timer_sec",
@@ -449,121 +449,134 @@
           "average_hr",
           "max_hr"
         ],
-        "repeats": [
+        "sessions": [
           {
-            "repetitions": 5,
-            "steps": [
+            "activity_id": "intervals:i-quality-surge-01",
+            "activity_source": "reconciled",
+            "cycle_start": "2026-08-10",
+            "date": "2026-08-13",
+            "label": null,
+            "planned_session_id": "run-quality-01",
+            "recorded_indoors": false,
+            "repeats": [
               {
-                "duration": {
-                  "kind": "distance",
-                  "meters": 1000
-                },
-                "name": "Interval",
-                "reps": [
-                  [
-                    1,
-                    358,
-                    1000,
-                    358,
-                    166,
-                    172
-                  ],
-                  [
-                    2,
-                    356,
-                    1000,
-                    356,
-                    168,
-                    175
-                  ],
-                  [
-                    3,
-                    384,
-                    1000,
-                    384,
-                    167,
-                    173
-                  ],
-                  [
-                    4,
-                    361,
-                    1000,
-                    361,
-                    170,
-                    176
-                  ],
-                  [
-                    5,
-                    331,
-                    1000,
-                    331,
-                    177,
-                    184
-                  ]
-                ],
-                "target": {
-                  "high_seconds_per_km": 360,
-                  "kind": "pace",
-                  "low_seconds_per_km": 360,
-                  "unit": "sec_per_km"
-                }
-              },
-              {
-                "duration": {
-                  "kind": "time",
-                  "seconds": 120
-                },
-                "name": "Jog recovery",
-                "reps": [
-                  [
-                    1,
-                    120,
-                    255,
-                    471,
-                    150,
-                    156
-                  ],
-                  [
-                    2,
-                    120,
-                    248,
-                    484,
-                    152,
-                    158
-                  ],
-                  [
-                    3,
-                    120,
-                    240,
-                    500,
-                    151,
-                    157
-                  ],
-                  [
-                    4,
-                    120,
-                    245,
-                    490,
-                    154,
-                    160
-                  ],
-                  [
-                    5,
-                    120,
-                    236,
-                    508,
-                    158,
-                    164
-                  ]
-                ],
-                "target": {
-                  "kind": "open"
-                }
+                "repetitions": 5,
+                "steps": [
+                  {
+                    "duration": {
+                      "kind": "distance",
+                      "meters": 1000
+                    },
+                    "name": "Interval",
+                    "reps": [
+                      [
+                        1,
+                        358,
+                        1000,
+                        358,
+                        166,
+                        172
+                      ],
+                      [
+                        2,
+                        356,
+                        1000,
+                        356,
+                        168,
+                        175
+                      ],
+                      [
+                        3,
+                        384,
+                        1000,
+                        384,
+                        167,
+                        173
+                      ],
+                      [
+                        4,
+                        361,
+                        1000,
+                        361,
+                        170,
+                        176
+                      ],
+                      [
+                        5,
+                        331,
+                        1000,
+                        331,
+                        177,
+                        184
+                      ]
+                    ],
+                    "target": {
+                      "high_seconds_per_km": 360,
+                      "kind": "pace",
+                      "low_seconds_per_km": 360,
+                      "unit": "sec_per_km"
+                    }
+                  },
+                  {
+                    "duration": {
+                      "kind": "time",
+                      "seconds": 120
+                    },
+                    "name": "Jog recovery",
+                    "reps": [
+                      [
+                        1,
+                        120,
+                        255,
+                        471,
+                        150,
+                        156
+                      ],
+                      [
+                        2,
+                        120,
+                        248,
+                        484,
+                        152,
+                        158
+                      ],
+                      [
+                        3,
+                        120,
+                        240,
+                        500,
+                        151,
+                        157
+                      ],
+                      [
+                        4,
+                        120,
+                        245,
+                        490,
+                        154,
+                        160
+                      ],
+                      [
+                        5,
+                        120,
+                        236,
+                        508,
+                        158,
+                        164
+                      ]
+                    ],
+                    "target": {
+                      "kind": "open"
+                    }
+                  }
+                ]
               }
             ]
           }
         ],
-        "source": "intervals-icu-api"
+        "source": "intervals-icu-api",
+        "window_end": "2026-08-14",
+        "window_start": "2026-07-04"
       },
       "reported_activities": null,
       "reported_recovery": null,

@@ -151,10 +151,11 @@ FIELD_BUDGETS: dict[str, int] = {
     # -- not from a fixture that happens to read fewer.
     "run_drift": 1_200,
     "set_structure": 1_100,
-    # One session, the latest structured run of the week, so it does not grow with how
-    # much the athlete trains -- only with how many repetitions that session held. Set
-    # from a twenty-segment session's eighteen rows, measured at 1,002 (issue #562).
-    "repetition_execution": 1_100,
+    # At most three sessions, the most recent structured runs, so it does not grow with
+    # how much the athlete trains -- only with how many repetitions those sessions held.
+    # Set from three twenty-segment sessions of eighteen rows each, measured at 2,994
+    # (issues #562, #575).
+    "repetition_execution": 3_100,
     # The weekly running rows are the half of this field that grows, and issue #101's
     # merge widened them twice over: every week now names the sources it rests on (413
     # characters across the eight this fixture holds), and the weeks reach back as far as
@@ -221,7 +222,13 @@ FIELD_BUDGETS: dict[str, int] = {
 # number drift for a reason no diff explains. Anything *added* to a row -- a second
 # rendering, a fallback description, a cue -- moves it, and has to be argued for in the
 # diff that adds it (AGENTS.md 13).
-MAX_CYCLE_SESSION_CHARACTERS = 520
+#
+# Raised from 520 for issue #575: every row names the cycle that prescribed it
+# (`cycle_start`), and an earlier cycle's row with an activity says where that activity
+# came from (`activity_source`). The first is what lets a cycle's first weeks carry the
+# previous cycle's sessions as a record a statement cannot act on; the second keeps a
+# match made now from passing for the one settled at the time. Measured at 546.
+MAX_CYCLE_SESSION_CHARACTERS = 580
 
 # What one activity costs inside `segment_execution`, in each of the two shapes it has.
 # This is the per-row half of that field's discipline and the half that survives issue
@@ -545,31 +552,45 @@ def _domain() -> context_core.SourceDomain:
         # recovery, and a cool-down, so eighteen rows (issue #562).
         repetition_execution={
             "source": "intervals-icu-api",
-            "activity_id": "intervals:i300008",
-            "date": "2026-01-08",
-            "planned_session_id": "run-2026-01-08-quality",
-            "recorded_indoors": False,
+            "window_start": (AS_OF_DATE - dt.timedelta(days=41)).isoformat(),
+            "window_end": AS_OF_DATE.isoformat(),
             "rep_fields": list(validation.REPETITION_ROW_FIELDS),
-            "repeats": [{
-                "repetitions": 9,
-                "steps": [
-                    {
-                        "name": "1公里",
-                        "duration": {"kind": "distance", "meters": 1000},
-                        "target": {
-                            "kind": "pace", "unit": "sec_per_km",
-                            "low_seconds_per_km": 300, "high_seconds_per_km": 310,
-                        },
-                        "reps": [[rep, 305, 1000, 305, 168, 176] for rep in range(1, 10)],
-                    },
-                    {
-                        "name": "慢跑恢復",
-                        "duration": {"kind": "time", "seconds": 120},
-                        "target": {"kind": "open"},
-                        "reps": [[rep, 120, 250, 480, 150, 160] for rep in range(1, 10)],
-                    },
-                ],
-            }],
+            # The three most recent structured runs, each the shape of the full-detail
+            # session above read by the watch's step index: twenty segments are a
+            # warm-up, nine passes of a repetition and its recovery, and a cool-down, so
+            # eighteen rows a session (issues #562, #575).
+            "sessions": [
+                {
+                    "activity_id": f"intervals:i3000{offset:02d}",
+                    "date": (AS_OF_DATE - dt.timedelta(days=offset)).isoformat(),
+                    "planned_session_id": f"run-quality-{offset:02d}",
+                    "label": "interval_run",
+                    "cycle_start": "2025-12-15",
+                    "activity_source": "reconciled",
+                    "recorded_indoors": False,
+                    "repeats": [{
+                        "repetitions": 9,
+                        "steps": [
+                            {
+                                "name": "1公里",
+                                "duration": {"kind": "distance", "meters": 1000},
+                                "target": {
+                                    "kind": "pace", "unit": "sec_per_km",
+                                    "low_seconds_per_km": 300, "high_seconds_per_km": 310,
+                                },
+                                "reps": [[rep, 305, 1000, 305, 168, 176] for rep in range(1, 10)],
+                            },
+                            {
+                                "name": "慢跑恢復",
+                                "duration": {"kind": "time", "seconds": 120},
+                                "target": {"kind": "open"},
+                                "reps": [[rep, 120, 250, 480, 150, 160] for rep in range(1, 10)],
+                            },
+                        ],
+                    }],
+                }
+                for offset in (0, 7, 14)
+            ],
         },
         run_drift={
             "source": "intervals-icu-api",

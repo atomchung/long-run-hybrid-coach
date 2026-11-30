@@ -13,7 +13,7 @@
     "The next interval session is not yet in the stored week."
   ],
   "evidence_fields": [
-    "repetition_execution.repeats",
+    "repetition_execution.sessions",
     "repetition_execution.rep_fields",
     "plan.week.sessions[].prescription",
     "plan.cycle.outlook[].key_sessions",
