@@ -168,10 +168,10 @@ class SequenceTests(unittest.TestCase):
 
         self.assertIn("do not follow", self._refused(laps))
 
-    def test_a_workout_step_after_the_workout_ended(self):
+    def test_a_workout_step_after_a_lap_that_carried_none(self):
         laps = _laps_for([360])[:3] + [(NO_STEP, 300, 800, 140, 150), (1, 356, 1000, 168, 175)]
 
-        self.assertIn("after the workout ended", self._refused(laps))
+        self.assertIn("after a lap that carried none", self._refused(laps))
 
     def test_a_repeat_of_a_single_step_cannot_be_split_into_passes(self):
         """Six 200 m repetitions and one repetition the watch split six ways record the

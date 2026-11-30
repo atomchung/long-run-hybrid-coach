@@ -200,7 +200,9 @@ def repetition_execution(payload: bytes, steps: list[dict[str, Any]]) -> list[di
                 ended = True
             continue
         if ended:
-            raise RepetitionsUnreadable("a lap carries a workout step after the workout ended")
+            raise RepetitionsUnreadable(
+                "a lap carries a workout step after a lap that carried none"
+            )
         indexed = True
         if index >= flattened or not any(entry[0] == index for entry in expected):
             raise RepetitionsUnreadable(
