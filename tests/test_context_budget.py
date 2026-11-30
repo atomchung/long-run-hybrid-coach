@@ -167,11 +167,12 @@ FIELD_BUDGETS: dict[str, int] = {
     # read five weeks of zero kilometres beside a training_history month of 118.
     "baseline_evidence": 3_500,
     # Eight natural weeks of sessions and minutes per sport, and per provider type no
-    # sport maps (issue #575): what a habit on record -- days, weekly time, sports -- is
-    # read against. Measured at 2,147 on this fixture, which trains two sports and logs
-    # two unmapped types; set from a wider week, six tallies in each of eight weeks
-    # (~3,300), because the field grows with how many kinds of training a week holds.
-    "weekly_training": 3_400,
+    # sport maps (issue #575), as positional rows under one row_fields list: what a habit
+    # on record -- days, weekly time, sports -- is read against. Measured at 1,079 on this
+    # fixture, which trains two sports and logs two unmapped types; set from a wider
+    # week, six rows in each of eight weeks (~1,750), because the field grows with how
+    # many kinds of training a week holds.
+    "weekly_training": 1_900,
     # The three habit slots (issue #575): a fixed shape, at most seven weekdays and every
     # reportable sport. Measured at 397 with all three slots recorded; the widest shape,
     # seven days and eight sports, is ~480. In the core, so every read pays it.

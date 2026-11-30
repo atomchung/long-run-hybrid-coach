@@ -291,7 +291,7 @@
           }
         },
         "availability_source": {
-          "description": "Who stated the availability above: this turn's request, the athlete's stored evidence, or neither.",
+          "description": "Where the availability above came from: this turn's request, the athlete's stored evidence, days the coach read from recent training (observed_from_training), or nothing.",
           "type": [
             "string",
             "null"
@@ -299,6 +299,7 @@
           "enum": [
             "request",
             "athlete_evidence",
+            "observed_from_training",
             null
           ]
         },
@@ -451,7 +452,7 @@
       }
     },
     "weekly_training": {
-      "description": "Sessions and minutes per sport for each natural week, newest first, from the provider and the athlete's own records together -- what the habits are read against. A week appears only where a source covers it, and the first week none covers ends the list. Null when no week is covered. Optional so a context built before the field existed still validates.",
+      "description": "Sessions and minutes per sport for each natural week, newest first, from the provider and the athlete's own records together -- what the habits are read against. Every Monday from window_start to window_end is a covered week, under the same coverage rule the weekly running rows use. Null when no week is covered. Optional so a context built before the field existed still validates.",
       "anyOf": [
         {
           "type": "null"
@@ -742,7 +743,7 @@
       "$ref": "#/$defs/training_habits"
     },
     "training_notes": {
-      "description": "Notes for a period the athlete stated -- an injury or a return from one, a break, travel, a busy stretch, a standing instruction about how they train or record -- respected while they stand, or null when none is on record. Optional so a context built before the field existed still validates.",
+      "description": "Notes for a period the athlete stated -- an arrangement they plan around: a break, travel, a busy stretch, a stretch of doing less, a standing instruction about how they train or record -- respected while they stand, or null when none is on record. Optional so a context built before the field existed still validates.",
       "anyOf": [
         {
           "type": "null"
@@ -3437,7 +3438,7 @@
                 "format": "date-time"
               },
               "review_due": {
-                "description": "True when review_on is on or before this read's date, or, with no review_on, when the note was last stated before the current cycle started. A due note is one to look at with the athlete: whether it still stands.",
+                "description": "True when review_on is on or before this read's date. A note with no review_on is never due: it stands until restated or removed, and is read whenever a cycle is planned.",
                 "type": "boolean"
               }
             }
@@ -3451,105 +3452,121 @@
       "required": [
         "window_start",
         "window_end",
-        "weeks"
+        "provider_weeks_from",
+        "row_fields",
+        "rows",
+        "unmapped_rows"
       ],
       "properties": {
         "window_start": {
+          "description": "The Monday of the oldest covered week.",
           "type": "string",
           "format": "date"
         },
         "window_end": {
+          "description": "The last day counted; the current week is counted through it.",
           "type": "string",
           "format": "date"
         },
-        "weeks": {
-          "description": "Natural Monday-to-Sunday weeks, newest first, up to eight.",
+        "provider_weeks_from": {
+          "description": "Weeks starting on or after this Monday are covered by the provider read: a sport with no row in one of them had no session of it recorded. Earlier weeks are covered only by the athlete's own records, which state what they hold and nothing more.",
+          "type": "string",
+          "format": "date"
+        },
+        "row_fields": {
+          "description": "The columns of every row below: the week's Monday, the sport, how many sessions, total minutes over the sessions that stated a duration (null when none did), and how many sessions stated none.",
+          "const": [
+            "week_start",
+            "sport",
+            "sessions",
+            "minutes",
+            "sessions_missing_minutes"
+          ]
+        },
+        "rows": {
+          "description": "One row per sport per covered week that holds a session of it, newest week first.",
           "type": "array",
-          "minItems": 1,
-          "maxItems": 8,
           "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "week_start",
-              "through",
-              "sources",
-              "sports"
-            ],
-            "properties": {
-              "week_start": {
+            "type": "array",
+            "minItems": 5,
+            "maxItems": 5,
+            "prefixItems": [
+              {
                 "type": "string",
                 "format": "date"
               },
-              "through": {
-                "description": "The last day counted; the current week is counted through today.",
-                "type": "string",
-                "format": "date"
+              {
+                "description": "The sport.",
+                "enum": [
+                  "cycling",
+                  "hiking",
+                  "mobility",
+                  "recovery",
+                  "rowing",
+                  "running",
+                  "strength",
+                  "swimming"
+                ]
               },
-              "sources": {
-                "description": "The sources that cover this week. When the provider is among them, a sport absent from sports was not trained that week; when only the athlete's own records cover it, a sport absent from sports is unknown.",
+              {
+                "type": "integer",
+                "minimum": 1
+              },
+              {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              {
+                "type": "integer",
+                "minimum": 0
+              }
+            ]
+          }
+        },
+        "unmapped_rows": {
+          "description": "The same columns for the provider's own activity types no sport here maps, each under its own type name, over the provider-covered weeks. Null when this source does not report such types.",
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "array",
+              "items": {
                 "type": "array",
-                "minItems": 1,
-                "items": {
-                  "type": "string",
-                  "minLength": 1
-                }
-              },
-              "sports": {
-                "description": "Sessions and minutes per sport, keyed by sport.",
-                "type": "object",
-                "propertyNames": {
-                  "enum": [
-                    "cycling",
-                    "hiking",
-                    "mobility",
-                    "recovery",
-                    "rowing",
-                    "running",
-                    "strength",
-                    "swimming"
-                  ]
-                },
-                "additionalProperties": {
-                  "$ref": "#/$defs/weekly_training_tally"
-                }
-              },
-              "unmapped_types": {
-                "description": "Sessions and minutes for activities of a type no sport here maps, keyed by the provider's own type name, from the provider's read. Absent when the week holds none.",
-                "type": "object",
-                "additionalProperties": {
-                  "$ref": "#/$defs/weekly_training_tally"
-                }
+                "minItems": 5,
+                "maxItems": 5,
+                "prefixItems": [
+                  {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  {
+                    "description": "The provider's own activity type.",
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 0
+                  },
+                  {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                ]
               }
             }
-          }
-        }
-      }
-    },
-    "weekly_training_tally": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "sessions",
-        "minutes"
-      ],
-      "properties": {
-        "sessions": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "minutes": {
-          "description": "Total over the sessions that stated a duration; null when none did.",
-          "type": [
-            "integer",
-            "null"
-          ],
-          "minimum": 0
-        },
-        "sessions_missing_minutes": {
-          "description": "How many sessions stated no duration and are left out of minutes. Absent when none.",
-          "type": "integer",
-          "minimum": 1
+          ]
         }
       }
     },

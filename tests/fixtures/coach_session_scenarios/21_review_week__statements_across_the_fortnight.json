@@ -858,68 +858,31 @@
         "goal_context.measurement: this cycle names no reference session and no measurement week, so nothing in it is scheduled to be read as its comparison; a first plan could not name one -- declaring one is a goal change: declare cycle scope, which may include the week changes"
       ],
       "weekly_training": {
-        "weeks": [
-          {
-            "sources": [
-              "provider_actual"
-            ],
-            "sports": {},
-            "through": "2026-08-17",
-            "week_start": "2026-08-17"
-          },
-          {
-            "sources": [
-              "provider_actual",
-              "athlete_reported",
-              "athlete_imported"
-            ],
-            "sports": {
-              "running": {
-                "minutes": 95,
-                "sessions": 3
-              },
-              "strength": {
-                "minutes": null,
-                "sessions": 1,
-                "sessions_missing_minutes": 1
-              }
-            },
-            "through": "2026-08-16",
-            "week_start": "2026-08-10"
-          },
-          {
-            "sources": [
-              "provider_actual"
-            ],
-            "sports": {},
-            "through": "2026-08-09",
-            "week_start": "2026-08-03"
-          },
-          {
-            "sources": [
-              "provider_actual"
-            ],
-            "sports": {},
-            "through": "2026-08-02",
-            "week_start": "2026-07-27"
-          },
-          {
-            "sources": [
-              "provider_actual"
-            ],
-            "sports": {},
-            "through": "2026-07-26",
-            "week_start": "2026-07-20"
-          },
-          {
-            "sources": [
-              "provider_actual"
-            ],
-            "sports": {},
-            "through": "2026-07-19",
-            "week_start": "2026-07-13"
-          }
+        "provider_weeks_from": "2026-07-13",
+        "row_fields": [
+          "week_start",
+          "sport",
+          "sessions",
+          "minutes",
+          "sessions_missing_minutes"
         ],
+        "rows": [
+          [
+            "2026-08-10",
+            "running",
+            3,
+            95,
+            0
+          ],
+          [
+            "2026-08-10",
+            "strength",
+            1,
+            null,
+            1
+          ]
+        ],
+        "unmapped_rows": [],
         "window_end": "2026-08-17",
         "window_start": "2026-07-13"
       }

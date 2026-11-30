@@ -153,7 +153,7 @@
           "$ref": "#/$defs/training_habits"
         },
         "training_notes": {
-          "description": "Notes for a period the athlete stated, newest first, or null when none is on record. No cycle exists yet, so a note with no review day is not due.",
+          "description": "Notes for a period the athlete stated, newest first, or null when none is on record.",
           "anyOf": [
             {
               "type": "null"
@@ -842,7 +842,7 @@
                 "format": "date-time"
               },
               "review_due": {
-                "description": "True when review_on is on or before this read's date, or, with no review_on, when the note was last stated before the current cycle started. A due note is one to look at with the athlete: whether it still stands.",
+                "description": "True when review_on is on or before this read's date. A note with no review_on is never due: it stands until restated or removed, and is read whenever a cycle is planned.",
                 "type": "boolean"
               }
             }

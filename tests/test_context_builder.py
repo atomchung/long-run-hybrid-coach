@@ -2884,7 +2884,7 @@ class AthleteEvidenceInContextTests(unittest.TestCase):
 
     def test_a_stored_week_answers_a_request_that_states_no_days(self):
         self._record_availability(
-            recurring={"available_days": ["mon", "wed", "fri"]},
+            recurring={"basis": "athlete_stated", "available_days": ["mon", "wed", "fri"]},
             week={"week_start": "2026-01-05", "only_days": ["tue", "thu", "sat"]},
         )
 
@@ -2906,7 +2906,7 @@ class AthleteEvidenceInContextTests(unittest.TestCase):
         With Mon/Wed/Fri standing, it has to reach the coach as Mon/Fri -- not as an
         empty week that sends the coach back to ask about days the athlete never raised.
         """
-        self._record_availability(recurring={"available_days": ["mon", "wed", "fri"]})
+        self._record_availability(recurring={"basis": "athlete_stated", "available_days": ["mon", "wed", "fri"]})
         self._record_availability(week={"unavailable_days": ["wed"]})
 
         report = self._build_without_local_health_db(available_days=[])
@@ -2918,7 +2918,7 @@ class AthleteEvidenceInContextTests(unittest.TestCase):
         self.assertNotIn("available_days_not_confirmed", report["context"]["unknowns"])
 
     def test_this_turns_request_outranks_the_stored_statement(self):
-        self._record_availability(recurring={"available_days": ["mon", "wed", "fri"]})
+        self._record_availability(recurring={"basis": "athlete_stated", "available_days": ["mon", "wed", "fri"]})
 
         report = self._build_without_local_health_db(available_days=["tue", "sat"])
 
@@ -3489,7 +3489,7 @@ class StandingStatementContextTests(unittest.TestCase):
             self.state_dir, metric="體重", target="80 kg", now=NOW
         )
         athlete_evidence.record_training_preference(
-            self.state_dir, topic="膝蓋", statement="右膝術後，跑量慢慢加", now=NOW
+            self.state_dir, topic="減量", statement="這陣子少練一點，跑量慢慢加", now=NOW
         )
 
         context = self._context()
@@ -3499,7 +3499,7 @@ class StandingStatementContextTests(unittest.TestCase):
             {goal["metric"]: goal["target"] for goal in context["long_term_goals"]["goals"]},
         )
         self.assertEqual(
-            [{"topic": "膝蓋", "statement": "右膝術後，跑量慢慢加",
+            [{"topic": "減量", "statement": "這陣子少練一點，跑量慢慢加",
               "starts_on": "2026-01-08", "review_on": None,
               "recorded_at": context["training_notes"]["notes"][0]["recorded_at"],
               "review_due": False}],
@@ -3509,7 +3509,7 @@ class StandingStatementContextTests(unittest.TestCase):
     def test_the_habit_slots_reach_the_coach_with_their_basis(self):
         athlete_evidence.record_availability(
             self.state_dir,
-            recurring={"available_days": ["mon", "wed", "fri", "sat"], "sports": ["running", "strength"]},
+            recurring={"basis": "athlete_stated", "available_days": ["mon", "wed", "fri", "sat"], "sports": ["running", "strength"]},
             now=NOW,
         )
         athlete_evidence.record_availability(
@@ -3529,10 +3529,31 @@ class StandingStatementContextTests(unittest.TestCase):
         self.assertEqual({"low": 5, "high": 6}, habits["weekly_hours"]["value"])
         self.assertEqual("observed_from_training", habits["weekly_hours"]["basis"])
 
-    def test_a_note_is_due_for_review_by_its_day_or_by_the_cycle(self):
-        """Three cases: a review day reached, a review day ahead, and no review day.
+    def test_days_read_from_training_are_not_shown_as_the_athletes_word(self):
+        athlete_evidence.record_availability(
+            self.state_dir,
+            recurring={"basis": "observed_from_training", "available_days": ["tue", "sat"]},
+            now=NOW,
+        )
 
-        The cycle in this fixture started 2026-01-05 and the read is 2026-01-08.
+        context = _build(
+            db_path=self.db_path, state_dir=self.state_dir, available_days=[]
+        )["context"]
+
+        self.assertEqual(["tue", "sat"], context["constraints"]["available_days"])
+        self.assertEqual(
+            "observed_from_training", context["constraints"]["availability_source"]
+        )
+        self.assertEqual(
+            "observed_from_training", context["training_habits"]["days"]["basis"]
+        )
+
+    def test_a_note_is_due_for_review_on_its_own_day_only(self):
+        """A review day reached, a review day ahead, and no review day at all.
+
+        The cycle in this fixture started 2026-01-05 and the read is 2026-01-08. A note
+        with no review day is never due, however long ago it was recorded: it stands
+        until restated or removed and is read whenever a cycle is planned.
         """
         before_cycle = dt.datetime(2026, 1, 1, 12, 0, tzinfo=dt.timezone.utc)
         athlete_evidence.record_training_preference(
@@ -3540,7 +3561,7 @@ class StandingStatementContextTests(unittest.TestCase):
             review_on="2026-01-08", now=NOW,
         )
         athlete_evidence.record_training_preference(
-            self.state_dir, topic="膝蓋", statement="右膝術後",
+            self.state_dir, topic="減量", statement="這陣子少練一點",
             review_on="2026-01-20", now=NOW,
         )
         athlete_evidence.record_training_preference(
@@ -3557,7 +3578,7 @@ class StandingStatementContextTests(unittest.TestCase):
         }
 
         self.assertEqual(
-            {"出差": True, "膝蓋": False, "紀錄方式": True, "工作": False}, due
+            {"出差": True, "減量": False, "紀錄方式": False, "工作": False}, due
         )
 
     def test_a_note_stored_before_notes_had_dates_reads_with_no_review_day(self):
@@ -3575,16 +3596,15 @@ class StandingStatementContextTests(unittest.TestCase):
         # Taipei is eight hours ahead: the evening of the 20th UTC is the 21st there.
         self.assertEqual("2025-12-21", note["starts_on"])
         self.assertIsNone(note["review_on"])
-        # Recorded before this cycle started, so it is looked at when this one is read.
-        self.assertTrue(note["review_due"])
+        self.assertFalse(note["review_due"])
 
     def test_this_weeks_constraint_reaches_constraints_and_not_the_notes(self):
         athlete_evidence.record_training_preference(
-            self.state_dir, topic="膝蓋", statement="右膝術後，跑量慢慢加", now=NOW
+            self.state_dir, topic="減量", statement="這陣子少練一點，跑量慢慢加", now=NOW
         )
         athlete_evidence.record_availability(
             self.state_dir,
-            recurring={"available_days": ["mon", "wed", "fri", "sun"]},
+            recurring={"basis": "athlete_stated", "available_days": ["mon", "wed", "fri", "sun"]},
             now=NOW,
         )
         athlete_evidence.record_availability(
@@ -3598,7 +3618,7 @@ class StandingStatementContextTests(unittest.TestCase):
         self.assertEqual(["出差，只有飯店啞鈴"], context["constraints"]["week_constraints"])
         # The standing note and the standing days are untouched by the week.
         self.assertEqual(
-            "右膝術後，跑量慢慢加", context["training_notes"]["notes"][0]["statement"]
+            "這陣子少練一點，跑量慢慢加", context["training_notes"]["notes"][0]["statement"]
         )
         self.assertEqual(
             ["mon", "wed", "fri", "sun"],
@@ -3636,7 +3656,7 @@ class StandingStatementContextTests(unittest.TestCase):
     def test_a_habit_and_the_weeks_beside_it_carry_no_verdict(self):
         """Weekly sessions sit beside the habit; which side is right is the coach's."""
         athlete_evidence.record_availability(
-            self.state_dir, recurring={"weekly_hours": {"low": 6}}, now=NOW
+            self.state_dir, recurring={"basis": "athlete_stated", "weekly_hours": {"low": 6}}, now=NOW
         )
         self._health_db(
             [

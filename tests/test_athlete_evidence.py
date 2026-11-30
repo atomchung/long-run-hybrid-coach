@@ -130,7 +130,7 @@ class EvidenceFileTests(unittest.TestCase):
                         "source": ATHLETE_REPORTED_SOURCE,
                     },
                     "availability": {
-                        "recurring": {
+                        "recurring": {"basis": "athlete_stated",
                             "available_days": ["mon", "wed", "fri"],
                             "unavailable_days": [],
                             "recorded_at": "2026-08-01T00:00:00Z",
@@ -203,7 +203,7 @@ class EvidenceFileTests(unittest.TestCase):
     def test_one_recurring_statement_round_trips_with_its_provenance(self):
         record_availability(
             self.state_dir,
-            recurring={"available_days": ["mon", "wed", "fri"]},
+            recurring={"basis": "athlete_stated", "available_days": ["mon", "wed", "fri"]},
             timezone_name=TIMEZONE,
             now=NOW,
         )
@@ -325,7 +325,7 @@ class ProfileTests(unittest.TestCase):
     def test_the_profile_sits_beside_the_other_statements_without_disturbing_them(self):
         record_availability(
             self.state_dir,
-            recurring={"available_days": ["mon", "wed", "fri"]},
+            recurring={"basis": "athlete_stated", "available_days": ["mon", "wed", "fri"]},
             timezone_name=TIMEZONE,
             now=NOW,
         )
@@ -389,7 +389,7 @@ class RecurringAvailabilityTests(unittest.TestCase):
     def test_the_latest_recurring_statement_replaces_the_previous_one(self):
         record_availability(
             self.state_dir,
-            recurring={"available_days": ["mon", "wed", "fri"]},
+            recurring={"basis": "athlete_stated", "available_days": ["mon", "wed", "fri"]},
             timezone_name=TIMEZONE,
             now=NOW,
         )
@@ -397,7 +397,7 @@ class RecurringAvailabilityTests(unittest.TestCase):
 
         result = record_availability(
             self.state_dir,
-            recurring={"available_days": ["tue", "thu"]},
+            recurring={"basis": "athlete_stated", "available_days": ["tue", "thu"]},
             timezone_name=TIMEZONE,
             now=later,
         )
@@ -413,7 +413,7 @@ class RecurringAvailabilityTests(unittest.TestCase):
     def test_the_same_recurring_week_sent_twice_leaves_the_file_untouched(self):
         record_availability(
             self.state_dir,
-            recurring={"available_days": ["mon", "wed", "fri"]},
+            recurring={"basis": "athlete_stated", "available_days": ["mon", "wed", "fri"]},
             timezone_name=TIMEZONE,
             now=NOW,
         )
@@ -421,7 +421,7 @@ class RecurringAvailabilityTests(unittest.TestCase):
 
         result = record_availability(
             self.state_dir,
-            recurring={"available_days": ["mon", "wed", "fri"]},
+            recurring={"basis": "athlete_stated", "available_days": ["mon", "wed", "fri"]},
             timezone_name=TIMEZONE,
             now=NOW + dt.timedelta(days=1),
         )
@@ -437,20 +437,20 @@ class RecurringAvailabilityTests(unittest.TestCase):
     def test_a_changed_recurring_week_still_overwrites_after_a_replay(self):
         record_availability(
             self.state_dir,
-            recurring={"available_days": ["mon", "wed", "fri"]},
+            recurring={"basis": "athlete_stated", "available_days": ["mon", "wed", "fri"]},
             timezone_name=TIMEZONE,
             now=NOW,
         )
         record_availability(
             self.state_dir,
-            recurring={"available_days": ["mon", "wed", "fri"]},
+            recurring={"basis": "athlete_stated", "available_days": ["mon", "wed", "fri"]},
             timezone_name=TIMEZONE,
             now=NOW + dt.timedelta(days=1),
         )
 
         result = record_availability(
             self.state_dir,
-            recurring={"available_days": ["tue", "thu"]},
+            recurring={"basis": "athlete_stated", "available_days": ["tue", "thu"]},
             timezone_name=TIMEZONE,
             now=NOW + dt.timedelta(days=2),
         )
@@ -467,7 +467,7 @@ class RecurringAvailabilityTests(unittest.TestCase):
     def test_unavailable_days_are_stored_beside_available_ones(self):
         result = record_availability(
             self.state_dir,
-            recurring={"available_days": ["mon", "tue"], "unavailable_days": ["wed"]},
+            recurring={"basis": "athlete_stated", "available_days": ["mon", "tue"], "unavailable_days": ["wed"]},
             timezone_name=TIMEZONE,
             now=NOW,
         )
@@ -478,7 +478,7 @@ class RecurringAvailabilityTests(unittest.TestCase):
     def test_full_weekday_names_are_accepted_and_normalized(self):
         result = record_availability(
             self.state_dir,
-            recurring={"available_days": ["Monday", " THURSDAY "]},
+            recurring={"basis": "athlete_stated", "available_days": ["Monday", " THURSDAY "]},
             timezone_name=TIMEZONE,
             now=NOW,
         )
@@ -489,7 +489,7 @@ class RecurringAvailabilityTests(unittest.TestCase):
         with self.assertRaises(AthleteEvidenceError) as caught:
             record_availability(
                 self.state_dir,
-                recurring={"available_days": ["mon", "wed"], "unavailable_days": ["wed"]},
+                recurring={"basis": "athlete_stated", "available_days": ["mon", "wed"], "unavailable_days": ["wed"]},
                 timezone_name=TIMEZONE,
                 now=NOW,
             )
@@ -501,7 +501,7 @@ class RecurringAvailabilityTests(unittest.TestCase):
         with self.assertRaises(AthleteEvidenceError):
             record_availability(
                 self.state_dir,
-                recurring={"available_days": [], "unavailable_days": []},
+                recurring={"basis": "athlete_stated", "available_days": [], "unavailable_days": []},
                 timezone_name=TIMEZONE,
                 now=NOW,
             )
@@ -510,7 +510,7 @@ class RecurringAvailabilityTests(unittest.TestCase):
         with self.assertRaises(AthleteEvidenceError) as caught:
             record_availability(
                 self.state_dir,
-                recurring={"available_days": ["mon", "someday"]},
+                recurring={"basis": "athlete_stated", "available_days": ["mon", "someday"]},
                 timezone_name=TIMEZONE,
                 now=NOW,
             )
@@ -525,7 +525,7 @@ class RecurringAvailabilityTests(unittest.TestCase):
         with self.assertRaises(AthleteEvidenceError) as caught:
             record_availability(
                 self.state_dir,
-                recurring={"available_days": ["mon"]},
+                recurring={"basis": "athlete_stated", "available_days": ["mon"]},
                 timezone_name="Mars/Olympus",
                 now=NOW,
             )
@@ -581,7 +581,7 @@ class InitializationAvailabilitySettlementTests(unittest.TestCase):
     def test_a_moved_container_is_settled_without_overwriting(self):
         record_availability(
             self.state_dir,
-            recurring={"available_days": ["tue", "thu"]},
+            recurring={"basis": "athlete_stated", "available_days": ["tue", "thu"]},
             timezone_name=TIMEZONE,
             now=NOW,
         )
@@ -615,7 +615,7 @@ class InitializationAvailabilitySettlementTests(unittest.TestCase):
         self.settle()
         record_availability(
             self.state_dir,
-            recurring={"available_days": ["tue", "thu"]},
+            recurring={"basis": "athlete_stated", "available_days": ["tue", "thu"]},
             timezone_name=TIMEZONE,
             now=NOW + dt.timedelta(days=1),
         )
@@ -646,7 +646,7 @@ class WeekStatementTests(unittest.TestCase):
         self.state_dir = Path(self._tmp.name) / "owner"
         record_availability(
             self.state_dir,
-            recurring={"available_days": ["mon", "wed", "fri"]},
+            recurring={"basis": "athlete_stated", "available_days": ["mon", "wed", "fri"]},
             timezone_name=TIMEZONE,
             now=NOW,
         )
@@ -819,7 +819,7 @@ class WeekStatementTests(unittest.TestCase):
         )
         result = record_availability(
             self.state_dir,
-            recurring={"available_days": ["tue", "thu"]},
+            recurring={"basis": "athlete_stated", "available_days": ["tue", "thu"]},
             week={"week_start": THIS_WEEK, "note": "出差"},
             timezone_name=TIMEZONE,
             now=NOW + dt.timedelta(minutes=5),
@@ -836,7 +836,7 @@ class WeekStatementTests(unittest.TestCase):
         result = record_availability(
             self.state_dir,
             # The same Mon/Wed/Fri setUp already stored, so this half is a replay.
-            recurring={"available_days": ["mon", "wed", "fri"]},
+            recurring={"basis": "athlete_stated", "available_days": ["mon", "wed", "fri"]},
             week={"week_start": THIS_WEEK, "unavailable_days": ["wed"]},
             timezone_name=TIMEZONE,
             now=NOW + dt.timedelta(minutes=5),
@@ -1309,7 +1309,7 @@ class BeforeAnyPlanTests(unittest.TestCase):
     def test_a_plan_still_initializes_after_availability_was_stated(self):
         record_availability(
             self.state_dir,
-            recurring={"available_days": ["mon", "wed", "fri"]},
+            recurring={"basis": "athlete_stated", "available_days": ["mon", "wed", "fri"]},
             timezone_name=TIMEZONE,
             now=NOW,
         )
@@ -1340,7 +1340,7 @@ class OwnerIsolationTests(unittest.TestCase):
 
             record_availability(
                 first,
-                recurring={"available_days": ["mon", "wed"]},
+                recurring={"basis": "athlete_stated", "available_days": ["mon", "wed"]},
                 timezone_name=TIMEZONE,
                 now=NOW,
             )
@@ -1355,7 +1355,7 @@ class OwnerIsolationTests(unittest.TestCase):
             )
             record_availability(
                 second,
-                recurring={"available_days": ["tue", "thu"]},
+                recurring={"basis": "athlete_stated", "available_days": ["tue", "thu"]},
                 timezone_name=TIMEZONE,
                 now=NOW,
             )
@@ -2503,13 +2503,13 @@ class TrainingNoteTests(unittest.TestCase):
 
     def test_a_note_is_stored_in_the_athletes_own_words_from_today(self):
         result = record_training_preference(
-            self.state_dir, topic="膝蓋", statement="右膝術後，跑量慢慢加",
+            self.state_dir, topic="出差", statement="下週出差，只有飯店健身房",
             timezone_name=TIMEZONE, now=NOW,
         )
 
         note = result["note"]
-        self.assertEqual("膝蓋", note["topic"])
-        self.assertEqual("右膝術後，跑量慢慢加", note["statement"])
+        self.assertEqual("出差", note["topic"])
+        self.assertEqual("下週出差，只有飯店健身房", note["statement"])
         self.assertEqual(ATHLETE_REPORTED_SOURCE, note["source"])
         # Today in the athlete's timezone, and no review day unless one was given.
         self.assertEqual("2026-08-13", note["starts_on"])
@@ -2518,6 +2518,9 @@ class TrainingNoteTests(unittest.TestCase):
             {"topic", "statement", "starts_on", "review_on", "recorded_at", "source"},
             set(note),
         )
+        # The record tool answers with every note in the shape a read carries them.
+        self.assertEqual(["出差"], [row["topic"] for row in result["training_notes"]["notes"]])
+        self.assertIn("review_due", result["training_notes"]["notes"][0])
 
     def test_a_note_carries_the_days_it_was_given(self):
         note = record_training_preference(
@@ -2532,40 +2535,68 @@ class TrainingNoteTests(unittest.TestCase):
             with self.subTest(field=field):
                 with self.assertRaises(AthleteEvidenceError):
                     record_training_preference(
-                        self.state_dir, topic="膝蓋", statement="術後", now=NOW,
+                        self.state_dir, topic="減量", statement="這陣子少練一點", now=NOW,
                         **{field: "next week"},
                     )
         self.assertEqual([], load_evidence(self.state_dir)["training_preferences"])
 
-    def test_restating_a_topic_replaces_the_whole_note(self):
+    def test_restating_a_topic_replaces_the_note_and_keeps_its_start(self):
         record_training_preference(
-            self.state_dir, topic="膝蓋", statement="術後", review_on="2026-09-01", now=NOW
+            self.state_dir, topic="減量", statement="這陣子少練一點",
+            starts_on="2026-08-03", review_on="2026-09-01", now=NOW,
         )
 
         result = record_training_preference(
-            self.state_dir, topic="膝蓋", statement="醫生說可以恢復正常", now=NOW
+            self.state_dir, topic="減量", statement="再少練兩週", now=NOW
         )
 
-        self.assertEqual(1, len(result["training_notes"]))
-        self.assertEqual("術後", result["replaced"]["statement"])
+        self.assertEqual(1, len(result["training_notes"]["notes"]))
+        self.assertEqual("這陣子少練一點", result["replaced"]["statement"])
         self.assertIsNone(result["note"]["review_on"])
+        self.assertEqual("2026-08-03", result["note"]["starts_on"])
+
+    def test_a_retry_after_the_athletes_midnight_writes_the_same_note(self):
+        """The idempotent annotation holds across a day boundary."""
+        first = record_training_preference(
+            self.state_dir, topic="出差", statement="出差一週", timezone_name=TIMEZONE, now=NOW
+        )["note"]
+        next_day = NOW + dt.timedelta(days=1)
+
+        retried = record_training_preference(
+            self.state_dir, topic="出差", statement="出差一週", timezone_name=TIMEZONE,
+            now=next_day,
+        )["note"]
+
+        self.assertEqual(
+            {key: first[key] for key in ("topic", "statement", "starts_on", "review_on")},
+            {key: retried[key] for key in ("topic", "statement", "starts_on", "review_on")},
+        )
+
+    def test_restating_an_old_preference_keeps_the_day_it_was_recorded_as_its_start(self):
+        _write_evidence(self.state_dir, {"training_preferences": [
+            {"topic": "長跑日", "statement": "習慣週日長跑",
+             "recorded_at": "2026-07-01T20:00:00Z", "source": ATHLETE_REPORTED_SOURCE}
+        ]})
+
+        note = record_training_preference(
+            self.state_dir, topic="長跑日", statement="改週六長跑", timezone_name=TIMEZONE,
+            now=NOW,
+        )["note"]
+
+        self.assertEqual("2026-07-02", note["starts_on"])
 
     def test_a_note_is_dropped_by_being_dropped(self):
         record_training_preference(
-            self.state_dir, topic="膝蓋", statement="術後", now=NOW
+            self.state_dir, topic="出差", statement="出差一週", now=NOW
         )
 
-        result = retract_training_preference(self.state_dir, topic="膝蓋")
+        result = retract_training_preference(self.state_dir, topic="出差")
 
-        self.assertEqual("術後", result["removed"]["statement"])
+        self.assertEqual("出差一週", result["removed"]["statement"])
         self.assertEqual([], result["training_preferences"])
 
     def test_the_context_group_is_none_until_something_is_stated(self):
-        self.assertIsNone(
-            training_notes(
-                load_evidence(self.state_dir), as_of=NOW.date(), cycle_start=None
-            )
-        )
+        self.assertIsNone(training_notes(load_evidence(self.state_dir), as_of=NOW.date()))
 
     def test_an_old_preference_reads_as_a_note_with_no_review_day(self):
         """No migration: a record written before notes existed carries no dates."""
@@ -2575,18 +2606,14 @@ class TrainingNoteTests(unittest.TestCase):
              "recorded_at": "2026-07-01T20:00:00Z", "source": ATHLETE_REPORTED_SOURCE}
         ]
 
-        [note] = training_notes(
-            evidence, as_of=NOW.date(), cycle_start=dt.date(2026, 8, 10),
-            timezone_name=TIMEZONE,
-        )["notes"]
+        [note] = training_notes(evidence, as_of=NOW.date(), timezone_name=TIMEZONE)["notes"]
 
         self.assertEqual("2026-07-02", note["starts_on"])
         self.assertIsNone(note["review_on"])
-        self.assertTrue(note["review_due"])
+        self.assertFalse(note["review_due"])
 
-    def test_review_due_in_each_of_its_three_cases(self):
+    def test_review_due_is_its_own_review_day_and_nothing_else(self):
         as_of = dt.date(2026, 8, 13)
-        cycle_start = dt.date(2026, 8, 10)
         evidence = {"training_preferences": [
             # A review day reached.
             {"topic": "a", "statement": "x", "starts_on": "2026-08-01",
@@ -2594,27 +2621,22 @@ class TrainingNoteTests(unittest.TestCase):
             # A review day ahead.
             {"topic": "b", "statement": "x", "starts_on": "2026-08-01",
              "review_on": "2026-08-14", "recorded_at": "2026-08-01T00:00:00Z"},
-            # No review day, last recorded before the cycle started.
-            {"topic": "c", "statement": "x", "starts_on": "2026-08-01",
-             "review_on": None, "recorded_at": "2026-07-31T00:00:00Z"},
-            # No review day, recorded inside the cycle.
+            # No review day, recorded long ago: it stands until restated or removed.
+            {"topic": "c", "statement": "x", "starts_on": "2026-01-01",
+             "review_on": None, "recorded_at": "2026-01-01T00:00:00Z"},
+            # No review day, recorded yesterday.
             {"topic": "d", "statement": "x", "starts_on": "2026-08-11",
              "review_on": None, "recorded_at": "2026-08-11T00:00:00Z"},
         ]}
 
-        notes = training_notes(
-            evidence, as_of=as_of, cycle_start=cycle_start, timezone_name=TIMEZONE
-        )["notes"]
+        notes = training_notes(evidence, as_of=as_of, timezone_name=TIMEZONE)["notes"]
 
         self.assertEqual(
-            {"a": True, "b": False, "c": True, "d": False},
+            {"a": True, "b": False, "c": False, "d": False},
             {note["topic"]: note["review_due"] for note in notes},
         )
         # Newest first, by when each was last recorded.
         self.assertEqual(["a", "d", "b", "c"], [note["topic"] for note in notes])
-        # With no current cycle, a note with no review day is not due.
-        no_cycle = training_notes(evidence, as_of=as_of, cycle_start=None)["notes"]
-        self.assertFalse({note["topic"]: note["review_due"] for note in no_cycle}["c"])
 
     def test_nothing_in_this_module_edits_a_note_from_what_was_trained(self):
         record_training_preference(
@@ -2632,6 +2654,28 @@ class TrainingNoteTests(unittest.TestCase):
 
         notes = load_evidence(self.state_dir)["training_preferences"]
         self.assertEqual(["重訓只記部位"], [note["statement"] for note in notes])
+
+
+def _write_evidence(state_dir: Path, extra: dict[str, Any]) -> None:
+    """An evidence file holding ``extra`` on top of the empty shape, written by hand."""
+    evidence = load_evidence(state_dir)
+    evidence.update(extra)
+    state_dir.mkdir(parents=True, exist_ok=True)
+    evidence_path(state_dir).write_text(json.dumps(evidence, ensure_ascii=False), encoding="utf-8")
+
+
+def _production_effective_days(evidence: dict[str, Any]) -> tuple[bool, list[str], list[str]]:
+    """The 1.4.14 build's reading of the standing week (55a253d, effective_availability).
+
+    It treats any recurring object as a standing week and reads its day lists from it.
+    Kept as the earlier build's own two lines so a rollback is tested against what that
+    build actually does.
+    """
+    recurring = (evidence.get("availability") or {}).get("recurring")
+    has_recurring = isinstance(recurring, dict)
+    available = list(recurring.get("available_days") or []) if has_recurring else []
+    unavailable = list(recurring.get("unavailable_days") or []) if has_recurring else []
+    return has_recurring, available, unavailable
 
 
 class HabitSlotTests(unittest.TestCase):
@@ -2655,6 +2699,7 @@ class HabitSlotTests(unittest.TestCase):
 
     def test_one_slot_sent_leaves_the_other_two_untouched(self):
         self._record({
+            "basis": "athlete_stated",
             "available_days": ["mon", "wed", "fri"],
             "weekly_hours": {"low": 5, "high": 7},
             "sports": ["running", "strength"],
@@ -2662,7 +2707,10 @@ class HabitSlotTests(unittest.TestCase):
         before = training_habits(load_evidence(self.state_dir))
 
         later = NOW + dt.timedelta(days=3)
-        result = self._record({"sports": ["running", "strength", "swimming"]}, now=later)
+        result = self._record(
+            {"basis": "athlete_stated", "sports": ["running", "strength", "swimming"]},
+            now=later,
+        )
 
         habits = result["training_habits"]
         self.assertEqual(before["days"], habits["days"])
@@ -2672,8 +2720,12 @@ class HabitSlotTests(unittest.TestCase):
         # The standing week the context and constraints read did not move.
         self.assertEqual(["mon", "wed", "fri"], result["recurring"]["available_days"])
 
-    def test_basis_is_stored_per_slot(self):
-        self._record({"available_days": ["mon", "thu"]})
+    def test_basis_is_required_and_stored_per_slot(self):
+        with self.assertRaises(AthleteEvidenceError):
+            self._record({"available_days": ["mon", "thu"]})
+        self.assertIsNone(load_evidence(self.state_dir)["availability"]["recurring"])
+
+        self._record({"basis": "athlete_stated", "available_days": ["mon", "thu"]})
         result = self._record(
             {"weekly_hours": {"low": 4}, "basis": "observed_from_training"}
         )
@@ -2684,11 +2736,23 @@ class HabitSlotTests(unittest.TestCase):
         self.assertEqual({"low": 4, "high": None}, habits["weekly_hours"]["value"])
         self.assertIsNone(habits["sports"])
 
+    def test_days_read_from_training_never_carry_the_athletes_provenance(self):
+        result = self._record(
+            {"basis": "observed_from_training", "available_days": ["tue", "sat"]}
+        )
+
+        self.assertEqual("observed_from_training", result["recurring"]["source"])
+        self.assertEqual("observed_from_training", result["effective_this_week"]["source"])
+        stored = load_evidence(self.state_dir)["availability"]["recurring"]
+        self.assertNotEqual(ATHLETE_REPORTED_SOURCE, stored["source"])
+
     def test_the_same_slot_restated_keeps_its_date_and_a_new_basis_moves_it(self):
-        self._record({"weekly_hours": {"low": 4, "high": 5}})
+        self._record({"basis": "athlete_stated", "weekly_hours": {"low": 4, "high": 5}})
         later = NOW + dt.timedelta(days=1)
 
-        replay = self._record({"weekly_hours": {"low": 4, "high": 5}}, now=later)
+        replay = self._record(
+            {"basis": "athlete_stated", "weekly_hours": {"low": 4, "high": 5}}, now=later
+        )
         self.assertTrue(replay["idempotent_replay"])
         self.assertEqual(
             "2026-08-13T04:00:00Z", replay["training_habits"]["weekly_hours"]["recorded_at"]
@@ -2703,14 +2767,51 @@ class HabitSlotTests(unittest.TestCase):
             "observed_from_training", moved["training_habits"]["weekly_hours"]["basis"]
         )
 
-    def test_weekly_time_or_sports_alone_leave_the_standing_week_unstated(self):
-        self._record({"sports": ["running"]})
-        evidence = load_evidence(self.state_dir)
+    def test_a_slot_is_cleared_by_naming_it(self):
+        self._record({
+            "basis": "athlete_stated",
+            "available_days": ["mon", "thu"],
+            "weekly_hours": {"low": 4},
+            "sports": ["running"],
+        })
 
+        result = self._record({"basis": "athlete_stated", "clear": ["sports", "days"]})
+
+        habits = result["training_habits"]
+        self.assertIsNone(habits["sports"])
+        self.assertIsNone(habits["days"])
+        self.assertEqual({"low": 4, "high": None}, habits["weekly_hours"]["value"])
+        self.assertIsNone(load_evidence(self.state_dir)["availability"]["recurring"])
+        with self.assertRaises(AthleteEvidenceError):
+            self._record(
+                {"basis": "athlete_stated", "sports": ["running"], "clear": ["sports"]}
+            )
+
+    def test_weekly_time_and_sports_are_stored_outside_the_standing_week(self):
+        """A rollback to the earlier build must never read a standing week with no days.
+
+        That build reads any recurring object as the standing week (``has_recurring =
+        isinstance(recurring, dict)``), so a weekly time or a sports slot stored inside
+        it would read there as a week with no training day.
+        """
+        self._record({
+            "basis": "athlete_stated", "weekly_hours": {"low": 6}, "sports": ["running"],
+        })
+        evidence = json.loads(evidence_path(self.state_dir).read_text(encoding="utf-8"))
+
+        self.assertIsNone(evidence["availability"]["recurring"])
+        self.assertEqual((False, [], []), _production_effective_days(evidence))
         self.assertIsNone(
             effective_availability(evidence, week_start=week_start_for(NOW.date()))
         )
-        self.assertIsNone(training_habits(evidence)["days"])
+
+        self._record({"basis": "athlete_stated", "available_days": ["mon", "thu"]})
+        evidence = json.loads(evidence_path(self.state_dir).read_text(encoding="utf-8"))
+        self.assertEqual((True, ["mon", "thu"], []), _production_effective_days(evidence))
+        self.assertEqual(
+            {"available_days", "unavailable_days", "recorded_at", "source", "basis"},
+            set(evidence["availability"]["recurring"]),
+        )
 
     def test_a_record_from_before_bases_reads_as_the_athletes_word(self):
         evidence = load_evidence(self.state_dir)
@@ -2725,23 +2826,26 @@ class HabitSlotTests(unittest.TestCase):
         for recurring in (
             {},
             {"basis": "observed_from_training"},
-            {"weekly_hours": {"low": 0}},
-            {"weekly_hours": {"low": 6, "high": 4}},
-            {"weekly_hours": {"low": 200}},
-            {"weekly_hours": {"low": "five"}},
-            {"sports": []},
-            {"sports": ["rest"]},
+            {"basis": "athlete_stated", "weekly_hours": {"low": 0}},
+            {"basis": "athlete_stated", "weekly_hours": {"low": 6, "high": 4}},
+            {"basis": "athlete_stated", "weekly_hours": {"low": 200}},
+            {"basis": "athlete_stated", "weekly_hours": {"low": "five"}},
+            {"basis": "athlete_stated", "sports": []},
+            {"basis": "athlete_stated", "sports": ["rest"]},
             {"sports": ["running"], "basis": "guessed"},
-            {"sports": ["running"], "frequency": 3},
+            {"basis": "athlete_stated", "sports": ["running"], "frequency": 3},
+            {"basis": "athlete_stated", "clear": ["frequency"]},
         ):
             with self.subTest(recurring=recurring):
                 with self.assertRaises(AthleteEvidenceError):
                     self._record(recurring)
-        self.assertIsNone(load_evidence(self.state_dir)["availability"]["recurring"])
+        evidence = load_evidence(self.state_dir)
+        self.assertIsNone(evidence["availability"]["recurring"])
+        self.assertEqual({}, evidence["training_habits"])
 
     def test_the_first_plan_days_keep_the_other_slots(self):
         """Settling a first plan's days writes the days slot and nothing else."""
-        self._record({"weekly_hours": {"low": 5}, "sports": ["running"]})
+        self._record({"basis": "athlete_stated", "weekly_hours": {"low": 5}, "sports": ["running"]})
         before = availability_fingerprint(self.state_dir)
         result = settle_initialization_availability(
             self.state_dir, plan_hash="sha256:plan", days=["mon", "thu"],
@@ -2753,6 +2857,24 @@ class HabitSlotTests(unittest.TestCase):
         self.assertEqual(["mon", "thu"], habits["days"]["value"]["available_days"])
         self.assertEqual({"low": 5, "high": None}, habits["weekly_hours"]["value"])
         self.assertEqual(["running"], habits["sports"]["value"])
+
+    def test_a_sports_or_hours_write_before_settlement_does_not_supersede_the_days(self):
+        """The fingerprint is the days and the week statements, nothing else."""
+        before = availability_fingerprint(self.state_dir)
+        self._record({"basis": "athlete_stated", "sports": ["running", "strength"]})
+        self._record({"basis": "observed_from_training", "weekly_hours": {"low": 6}})
+
+        result = settle_initialization_availability(
+            self.state_dir, plan_hash="sha256:plan", days=["tue", "sat"],
+            before_hash=before, now=NOW,
+        )
+
+        self.assertTrue(result["applied"])
+        self.assertFalse(result["superseded"])
+        self.assertEqual(
+            ["tue", "sat"],
+            training_habits(load_evidence(self.state_dir))["days"]["value"]["available_days"],
+        )
 
 
 class SubjectiveStateTests(unittest.TestCase):
@@ -3011,7 +3133,7 @@ class WeekNoteTests(unittest.TestCase):
     def test_a_note_rides_a_lost_day_and_reaches_this_week(self):
         record_availability(
             self.state_dir,
-            recurring={"available_days": ["mon", "wed", "fri", "sun"]},
+            recurring={"basis": "athlete_stated", "available_days": ["mon", "wed", "fri", "sun"]},
             timezone_name=TIMEZONE,
             now=NOW,
         )
@@ -3030,7 +3152,7 @@ class WeekNoteTests(unittest.TestCase):
     def test_a_note_can_stand_alone_without_costing_a_day(self):
         record_availability(
             self.state_dir,
-            recurring={"available_days": ["mon", "wed", "fri"]},
+            recurring={"basis": "athlete_stated", "available_days": ["mon", "wed", "fri"]},
             timezone_name=TIMEZONE,
             now=NOW,
         )
@@ -3051,7 +3173,7 @@ class WeekNoteTests(unittest.TestCase):
     def test_next_week_is_back_to_the_standing_days_with_no_constraint_left(self):
         record_availability(
             self.state_dir,
-            recurring={"available_days": ["mon", "wed", "fri", "sun"]},
+            recurring={"basis": "athlete_stated", "available_days": ["mon", "wed", "fri", "sun"]},
             timezone_name=TIMEZONE,
             now=NOW,
         )

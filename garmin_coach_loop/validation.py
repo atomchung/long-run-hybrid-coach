@@ -2325,12 +2325,16 @@ def validate_coach_context(context: dict[str, Any]) -> dict[str, Any]:
             "context.constraints names "
             f"{', '.join(contradictory)} as both available and unavailable"
         )
-    # Which of the two authors spoke: this turn's request, the athlete's stored evidence,
-    # or neither. Null is not "unknown provenance" -- it is the absence of any statement,
-    # and it is the only value that may sit beside an empty available_days.
-    if constraints.get("availability_source") not in ("request", "athlete_evidence", None):
+    # Where the days came from: this turn's request, the athlete's stored evidence, days
+    # the coach read from recent training, or nothing. Null is not "unknown provenance" --
+    # it is the absence of any statement, and the only value beside an empty
+    # available_days.
+    if constraints.get("availability_source") not in (
+        "request", "athlete_evidence", "observed_from_training", None
+    ):
         errors.append(
-            "context.constraints.availability_source must be request, athlete_evidence, or null"
+            "context.constraints.availability_source must be request, athlete_evidence, "
+            "observed_from_training, or null"
         )
     if constraints.get("session_minutes") is not None:
         _integer(constraints.get("session_minutes"), "context.constraints.session_minutes", errors, minimum=1)

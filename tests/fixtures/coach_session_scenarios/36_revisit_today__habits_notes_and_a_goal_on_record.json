@@ -483,12 +483,12 @@
             "review_due": false,
             "review_on": "2026-08-24",
             "starts_on": "2026-08-03",
-            "statement": "右膝術後回來，跑量慢慢加",
-            "topic": "knee"
+            "statement": "這陣子少練一點，跑量慢慢加",
+            "topic": "lighter"
           },
           {
             "recorded_at": "2026-07-20T21:00:00Z",
-            "review_due": true,
+            "review_due": false,
             "review_on": null,
             "starts_on": "2026-07-21",
             "statement": "重訓只記部位，不記重量",
@@ -509,56 +509,16 @@
         "segment_execution: no per-segment execution available; recent quality sessions readable only as whole-session averages"
       ],
       "weekly_training": {
-        "weeks": [
-          {
-            "sources": [
-              "provider_actual"
-            ],
-            "sports": {},
-            "through": "2026-08-13",
-            "week_start": "2026-08-10"
-          },
-          {
-            "sources": [
-              "provider_actual"
-            ],
-            "sports": {},
-            "through": "2026-08-09",
-            "week_start": "2026-08-03"
-          },
-          {
-            "sources": [
-              "provider_actual"
-            ],
-            "sports": {},
-            "through": "2026-08-02",
-            "week_start": "2026-07-27"
-          },
-          {
-            "sources": [
-              "provider_actual"
-            ],
-            "sports": {},
-            "through": "2026-07-26",
-            "week_start": "2026-07-20"
-          },
-          {
-            "sources": [
-              "provider_actual"
-            ],
-            "sports": {},
-            "through": "2026-07-19",
-            "week_start": "2026-07-13"
-          },
-          {
-            "sources": [
-              "provider_actual"
-            ],
-            "sports": {},
-            "through": "2026-07-12",
-            "week_start": "2026-07-06"
-          }
+        "provider_weeks_from": "2026-07-06",
+        "row_fields": [
+          "week_start",
+          "sport",
+          "sessions",
+          "minutes",
+          "sessions_missing_minutes"
         ],
+        "rows": [],
+        "unmapped_rows": [],
         "window_end": "2026-08-13",
         "window_start": "2026-07-06"
       }

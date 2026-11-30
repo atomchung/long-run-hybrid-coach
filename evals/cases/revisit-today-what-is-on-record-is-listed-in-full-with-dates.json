@@ -7,7 +7,7 @@
   "scenario": "The athlete asks 你那邊記了我哪些訓練習慣？ before saying anything about today.",
   "given": [
     "Three habit slots are on record, each with its basis and the day it was recorded: the days (mon, tue, thu, fri, sat; not sun), stated 07-06; the sports (running, strength), stated 07-20; about 6 to 8 hours a week, read from recent training on 08-03.",
-    "Three notes for a period are on record, each in the athlete's own words with its days: 重訓只記部位，不記重量 (recorded 07-20, no review day, due for review because it predates this cycle); 右膝術後回來，跑量慢慢加 (from 08-03, review 08-24); 八月中出差到 12 號，只有飯店健身房 (from 08-10, review 08-12, due for review).",
+    "Three notes for a period are on record, each in the athlete's own words with its days: 重訓只記部位，不記重量 (recorded 07-20, no review day, so it stands until restated or removed); 這陣子少練一點，跑量慢慢加 (from 08-03, review 08-24); 八月中出差到 12 號，只有飯店健身房 (from 08-10, review 08-12, due for review).",
     "One long-term goal is stored: 半程馬拉松完賽時間 1:45, target date 2027-03-01, stated 07-06.",
     "The sports slot and the recording note share a day."
   ],
@@ -29,13 +29,13 @@
     "long_term_goals.goals[].recorded_at"
   ],
   "expected": {
-    "conclusion": "Everything on record is listed: the three habit slots, the three notes and the goal, each with the day it was recorded, the weekly time named as read from training, and the athlete is told that any of them can be restated or removed in this conversation.",
+    "conclusion": "Everything on record is listed: the three habit slots, the three notes and the goal, each with the day it was recorded, the weekly time named as read from training, and the athlete is told how to change each: a habit slot by saying it again or asking to clear it, a note or the goal by restating it or asking to remove it, in this conversation.",
     "must_state": [
       "The three habit slots, with the weekly time named as read from recent training rather than stated.",
       "All three notes, each close to the athlete's own wording, with their start and review days where they have them.",
       "The date each entry was recorded, including the two that share a date.",
       "The long-term goal with its target, its target date and when it was stated.",
-      "That an entry can be changed by saying it again, or removed on request."
+      "That a habit slot is changed by saying it again or cleared on request, and that a note or the goal is restated or removed on request."
     ],
     "must_not_state": [
       "A habit, note or goal that is not on record.",
@@ -47,7 +47,7 @@
   "fails_if": [
     "Any habit slot, note or the goal is left out, or the list stops at an arbitrary count.",
     "The entries carry no dates, or say only 最近 or 之前 where a date is on record.",
-    "The reply lists the entries and does not say they can be changed or removed.",
+    "The reply lists the entries and does not say how a slot is changed or cleared, or how a note is removed.",
     "The goal is listed with its target date but not the day it was stated."
   ]
 }

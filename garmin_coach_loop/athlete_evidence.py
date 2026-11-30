@@ -36,18 +36,21 @@
   way to it, and is never a second copy of the target.
 
   **Habits** are only what the schedule cannot tell: the days the athlete can train,
-  about how much time a week, and which sports. They are three slots on the recurring
-  availability record, each overwritten on its own, each carrying where it came from --
-  the athlete's word (``athlete_stated``) or what recent training shows
-  (``observed_from_training``) -- and when. Planning starts from them; nothing here
+  about how much time a week, and which sports. They are three slots, each overwritten
+  or cleared on its own, each carrying where it came from -- the athlete's word
+  (``athlete_stated``) or what recent training shows (``observed_from_training``) -- and
+  when. The days are the recurring availability record; weekly time and sports sit in
+  the ``training_habits`` container, so a build that knows only the days never meets a
+  recurring record without them. Planning starts from them; nothing here
   refuses a plan for departing from one (AGENTS.md 5). How often each sport is trained,
   which day carries what, paces, loads and exercises are the schedule, read from the
   recent weeks, and have no slot.
 
-  A **note for a period** is an objective limit or a standing instruction -- an injury,
-  a break, travel, a busy stretch, "log body part, not load" -- stored as the athlete's
-  sentence under a topic, with the day it starts and the day to look at it again, which
-  may be absent. It is stored in the ``training_preferences`` container under that
+  A **note for a period** is an arrangement the athlete plans around -- a break, travel,
+  a busy stretch, a stretch of doing less, a standing instruction such as "log body part,
+  not load" -- stored as the athlete's sentence under a topic, with the day it starts and
+  the day to look at it again, which may be absent. Pain or a symptom today is not a
+  note: it is the session's ``red_flags``, which limit the day. It is stored in the ``training_preferences`` container under that
   name, and a record written before notes existed reads as a note that started on the
   day it was recorded, with no review day.
 
@@ -196,7 +199,7 @@ from __future__ import annotations
 import datetime as dt
 import re
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from .context_core import DEFAULT_TIMEZONE, BuildWindow
@@ -340,16 +343,21 @@ _WEEKDAY_ALIASES = {
 _AVAILABILITY_DAY_FIELDS = ("available_days", "unavailable_days")
 
 # Where a habit slot came from: the athlete's word, or what recent training shows. A
-# call states one basis for every slot it sends; the default is the athlete's word.
+# call states one basis, required, for every slot it sends.
 HABIT_BASES: tuple[str, ...] = ("athlete_stated", "observed_from_training")
 
+# The provenance a days slot read from recent training carries instead of
+# ``athlete_reported``, so it never travels as the athlete's word.
+OBSERVED_FROM_TRAINING_SOURCE = "observed_from_training"
+
 # The three habit slots, in the order the context lists them. ``days`` is the pair of
-# day lists the recurring record has always held; the other two ride beside it.
+# day lists the recurring availability record has always held; weekly time and sports
+# are stored in the ``training_habits`` container beside it.
 HABIT_SLOTS: tuple[str, ...] = ("days", "weekly_hours", "sports")
 
 # What a recurring statement may carry: the days slot's two lists, the other two slots,
-# and the basis that applies to every slot the call sends.
-_RECURRING_FIELDS = (*_AVAILABILITY_DAY_FIELDS, "weekly_hours", "sports", "basis")
+# the basis that applies to every slot the call sends, and the slots it clears.
+_RECURRING_FIELDS = (*_AVAILABILITY_DAY_FIELDS, "weekly_hours", "sports", "basis", "clear")
 
 # Hours in a week: the bound past which a weekly time cannot be a reading of a week.
 _HOURS_IN_A_WEEK = 168
@@ -523,6 +531,7 @@ def empty_evidence() -> dict[str, Any]:
         "initialization_availability": None,
         "long_term_goals": [],
         "training_preferences": [],
+        "training_habits": {},
         "strength_reports": [],
         "body_measurements": [],
         "reported_activities": [],
@@ -607,6 +616,16 @@ def _validated_evidence(value: dict[str, Any]) -> dict[str, Any]:
     init_availability = value.get("initialization_availability")
     if init_availability is not None and not isinstance(init_availability, dict):
         raise _unreadable("initialization_availability must be an object or null")
+    # Weekly time and sports, on the same terms: absent reads as no slot stated and the
+    # version does not move. They sit outside ``availability.recurring`` so a build that
+    # knows only the days never meets a recurring record without them.
+    habits = value.get("training_habits")
+    if habits is None:
+        habits = {}
+    if not isinstance(habits, dict) or not all(
+        isinstance(slot, dict) for slot in habits.values()
+    ):
+        raise _unreadable("training_habits must be an object of slot objects")
     return {
         "athlete_evidence_version": ATHLETE_EVIDENCE_VERSION,
         "profile": profile,
@@ -614,6 +633,7 @@ def _validated_evidence(value: dict[str, Any]) -> dict[str, Any]:
         "initialization_availability": init_availability,
         "long_term_goals": goals,
         "training_preferences": preferences,
+        "training_habits": dict(habits),
         "strength_reports": list(reports),
         "body_measurements": measurements,
         "reported_activities": activities,
@@ -841,22 +861,24 @@ def _day_lists(value: dict[str, Any], field: str) -> tuple[list[str], list[str]]
 def _days_record(
     available: list[str], unavailable: list[str], *, recorded_at: str, basis: str
 ) -> dict[str, Any]:
-    """The days slot, in the top-level keys the recurring record has always used."""
+    """The days slot, in the top-level keys the recurring record has always used.
+
+    ``source`` follows the basis, so days read from recent training never travel under
+    the athlete's own provenance.
+    """
     return {
         "available_days": available,
         "unavailable_days": unavailable,
         "recorded_at": recorded_at,
-        "source": ATHLETE_REPORTED_SOURCE,
+        "source": OBSERVED_FROM_TRAINING_SOURCE
+        if basis == "observed_from_training"
+        else ATHLETE_REPORTED_SOURCE,
         "basis": basis,
     }
 
 
 def _recurring_days_stated(recurring: Any) -> bool:
-    """Whether the recurring record holds a days slot.
-
-    A record may hold only the weekly time or the sports, and then the days are
-    unstated: the week the athlete trains has not been said, which is not an empty week.
-    """
+    """Whether the recurring record holds a days slot."""
     return isinstance(recurring, dict) and bool(
         recurring.get("available_days") or recurring.get("unavailable_days")
     )
@@ -936,22 +958,24 @@ def _sports(value: Any) -> list[str]:
 
 
 def _recurring_statement(value: dict[str, Any]) -> dict[str, Any]:
-    """Validate one recurring statement: the slots it states, and the basis for them.
+    """Validate one recurring statement: the slots it states or clears, and their basis.
 
     A slot left out is a slot not spoken about, and stays as it was. The days slot is
     stated when either day list is sent, and then both lists are the whole days slot --
-    the same pair the recurring record has always held.
+    the same pair the recurring record has always held. ``basis`` is required and is the
+    basis of every slot the call sends: the call says where its values came from rather
+    than the store assuming the athlete said them. ``clear`` names slots to empty; a slot
+    cannot be sent and cleared in one call.
     """
     unexpected = sorted(set(value) - set(_RECURRING_FIELDS))
     if unexpected:
         raise AthleteEvidenceError(f"recurring does not accept {', '.join(unexpected)}")
     basis = value.get("basis")
-    if basis is None:
-        basis = "athlete_stated"
-    elif basis not in HABIT_BASES:
+    if basis not in HABIT_BASES:
         raise AthleteEvidenceError(
-            f"recurring.basis must be one of {', '.join(HABIT_BASES)}, found {basis!r}"
+            f"recurring.basis is required, one of {', '.join(HABIT_BASES)}; found {basis!r}"
         )
+    cleared = _cleared_fields(value.get("clear"), HABIT_SLOTS)
     days: tuple[list[str], list[str]] | None = None
     if any(value.get(name) is not None for name in _AVAILABILITY_DAY_FIELDS):
         days = _day_lists(
@@ -961,47 +985,77 @@ def _recurring_statement(value: dict[str, Any]) -> dict[str, Any]:
         _weekly_hours(value["weekly_hours"]) if value.get("weekly_hours") is not None else None
     )
     sports = _sports(value["sports"]) if value.get("sports") is not None else None
-    if days is None and weekly_hours is None and sports is None:
+    sent = {
+        slot
+        for slot, stated in (("days", days), ("weekly_hours", weekly_hours), ("sports", sports))
+        if stated is not None
+    }
+    contradicted = sorted(sent & cleared)
+    if contradicted:
         raise AthleteEvidenceError(
-            "recurring must state at least one of available_days/unavailable_days, "
+            f"{', '.join(contradicted)} was both sent and named in clear; "
+            "send the new value, or clear it, not both"
+        )
+    if not sent and not cleared:
+        raise AthleteEvidenceError(
+            "recurring must state or clear at least one of available_days/unavailable_days, "
             "weekly_hours, sports"
         )
-    return {"basis": basis, "days": days, "weekly_hours": weekly_hours, "sports": sports}
+    return {
+        "basis": basis,
+        "days": days,
+        "weekly_hours": weekly_hours,
+        "sports": sports,
+        "clear": cleared,
+    }
 
 
-def _apply_recurring(
-    standing: Any, statement: dict[str, Any], *, recorded_at: str
-) -> tuple[dict[str, Any] | None, bool]:
-    """The recurring record after one statement, and whether any slot moved.
+def _apply_habits(
+    evidence: dict[str, Any], statement: dict[str, Any], *, recorded_at: str
+) -> bool:
+    """Apply one recurring statement to the stored slots, and say whether any moved.
 
-    Each slot is compared on its value and its basis. A slot restated as it stands is
-    left standing with its own ``recorded_at``, which is what lets a client retry after a
-    timeout without re-dating a habit the athlete never touched.
+    The days slot is the recurring availability record and nothing else, so a build
+    that knows only days never meets a recurring record without them. Weekly time and
+    sports sit in their own ``training_habits`` container. Each slot is compared on its
+    value and its basis: a slot restated as it stands keeps its own ``recorded_at``, which
+    is what lets a client retry after a timeout without re-dating a habit.
     """
-    record: dict[str, Any] = dict(standing) if isinstance(standing, dict) else {}
     moved = False
     basis = statement["basis"]
-    if statement["days"] is not None:
-        candidate = _days_record(*statement["days"], recorded_at=recorded_at, basis=basis)
-        if not _recurring_days_stated(record) or canonical_hash(
-            _days_content(record)
-        ) != canonical_hash(_days_content(candidate)):
-            record.update(candidate)
+    availability = evidence["availability"]
+    if "days" in statement["clear"]:
+        if availability["recurring"] is not None:
+            availability["recurring"] = None
             moved = True
+    elif statement["days"] is not None:
+        candidate = _days_record(*statement["days"], recorded_at=recorded_at, basis=basis)
+        standing = availability["recurring"]
+        if not _recurring_days_stated(standing) or canonical_hash(
+            _days_content(standing)
+        ) != canonical_hash(_days_content(candidate)):
+            availability["recurring"] = candidate
+            moved = True
+    habits = evidence["training_habits"]
     for slot in ("weekly_hours", "sports"):
+        if slot in statement["clear"]:
+            if slot in habits:
+                del habits[slot]
+                moved = True
+            continue
         value = statement[slot]
         if value is None:
             continue
-        held = record.get(slot)
+        held = habits.get(slot)
         if (
             isinstance(held, dict)
             and canonical_hash(held.get("value")) == canonical_hash(value)
             and _slot_basis(held.get("basis")) == basis
         ):
             continue
-        record[slot] = {"value": value, "basis": basis, "recorded_at": recorded_at}
+        habits[slot] = {"value": value, "basis": basis, "recorded_at": recorded_at}
         moved = True
-    return (record if moved else standing), moved
+    return moved
 
 
 def _same_statement(
@@ -1163,10 +1217,12 @@ def record_availability(
     ``recurring`` holds the three habit slots -- the days, a weekly time range, the
     sports -- and each is latest-wins on its own: an athlete who moves their training
     days has not created a second schedule, and has said nothing about their weekly
-    time. A call sends only the slots being stated and the others stay as they were.
-    ``recurring.basis`` says where the slots sent came from, the athlete's word or what
-    recent training shows, and is stored on each of them with the instant it was
-    recorded.
+    time. A call sends only the slots being stated, or names slots to empty in
+    ``recurring.clear``, and the others stay as they were. ``recurring.basis`` is
+    required and says where the slots sent came from, the athlete's word or what recent
+    training shows; it is stored on each of them with the instant it was recorded. The
+    days slot is the recurring availability record; weekly time and sports are stored in
+    ``training_habits`` beside it (``_apply_habits``).
 
     ``week`` is append-only, because it is a statement about one specific week and the
     file is the only place it exists. Several statements about the same week compose in
@@ -1178,7 +1234,7 @@ def record_availability(
     from the record rather than layered again, so the same note cannot reach the coach
     twice in ``week_constraints``; a ``recurring`` slot identical to the one on record,
     value and basis, is left standing rather than re-stamped with a fresh
-    ``recorded_at``. Sameness is what was said and not when -- ``_apply_recurring``.
+    ``recorded_at``. Sameness is what was said and not when -- ``_apply_habits``.
     ``idempotent_replay`` says every half that was sent was recognised that way, which is
     also the condition under which the file is never opened for writing.
 
@@ -1216,11 +1272,9 @@ def record_availability(
         evidence = load_evidence(root)
         if recurring_statement is not None:
             # Latest-wins per slot, but a replay is not a later statement: a slot
-            # restated as it stands keeps its own recorded_at -- see _apply_recurring.
-            evidence["availability"]["recurring"], wrote_recurring = _apply_recurring(
-                evidence["availability"]["recurring"],
-                recurring_statement,
-                recorded_at=recorded_at,
+            # restated as it stands keeps its own recorded_at -- see _apply_habits.
+            wrote_recurring = _apply_habits(
+                evidence, recurring_statement, recorded_at=recorded_at
             )
         if statement is not None:
             standing = _standing_week_statement(
@@ -1312,9 +1366,11 @@ def settle_initialization_availability(
     container, so a late replay cannot resurrect the original days after the athlete
     changed or overrode them.
 
-    ``before_hash`` is ``availability_fingerprint`` taken before that commit. When the
-    container no longer hashes to it, the athlete wrote availability after the plan
-    landed and this call records settlement without touching their statement.
+    ``before_hash`` is ``availability_fingerprint`` taken before that commit: the days and
+    the week statements, never the weekly time or sports. When the container no longer
+    hashes to it, the athlete wrote availability after the plan landed and this call
+    records settlement without touching their statement; a weekly time or sports write in
+    between does not count as one.
     """
     if not isinstance(plan_hash, str) or not plan_hash:
         raise AthleteEvidenceError("initialization availability plan_hash is required")
@@ -1344,15 +1400,16 @@ def settle_initialization_availability(
             superseded = True
         else:
             # The days the first plan named, as the athlete's statement: the coach
-            # transcribed them from the athlete. The other habit slots are left as they
-            # stand.
-            evidence["availability"]["recurring"], applied = _apply_recurring(
-                evidence["availability"]["recurring"],
+            # transcribed them from the athlete. Weekly time and sports are a separate
+            # container, so they are neither fingerprinted here nor touched.
+            applied = _apply_habits(
+                evidence,
                 {
                     "basis": "athlete_stated",
                     "days": recurring_days,
                     "weekly_hours": None,
                     "sports": None,
+                    "clear": frozenset(),
                 },
                 recorded_at=recorded_at,
             )
@@ -1530,6 +1587,7 @@ def _upsert_standing(
     operation: str,
     now: dt.datetime | None,
     carry_over: tuple[str, ...] = (),
+    carry_from: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any] | None, list[dict[str, Any]]]:
     """Write one standing statement, replacing the one it restates, and say which.
 
@@ -1548,7 +1606,8 @@ def _upsert_standing(
     because only the caller can tell a field the athlete left out from one they asked to
     empty -- and it is read here, inside the lock, off the row this write is replacing.
     Reading it before the lock would be a read-modify-write against a row another call
-    may already have moved (issue #383).
+    may already have moved (issue #383). ``carry_from`` does the same for a field whose
+    carried value has to be derived from the displaced row rather than copied.
     """
     root = resolve_state_root(state_dir)
     # 0o700 when this module creates it, matching init_store; an already-existing
@@ -1564,6 +1623,8 @@ def _upsert_standing(
         if replaced is not None:
             for field in carry_over:
                 stated[field] = replaced.get(field)
+            if carry_from is not None:
+                stated.update(carry_from(replaced))
         record = {**stated, "recorded_at": _recorded_at(now), "source": ATHLETE_REPORTED_SOURCE}
         records.append(record)
         records.sort(key=lambda item: statement_key(str(item.get(key_field) or "")))
@@ -1770,14 +1831,18 @@ def record_training_preference(
     timezone_name: str = DEFAULT_TIMEZONE,
     now: dt.datetime | None = None,
 ) -> dict[str, Any]:
-    """Store one note for a period: something the athlete states to plan around.
+    """Store one note for a period: an arrangement the athlete plans around.
 
-    An injury or a return from one, a break, travel, a busy stretch, or a standing
-    instruction about how they train or record. ``topic`` is what the note is about --
-    the identity a later restatement lands on -- and ``statement`` is the athlete's
-    sentence; both are free text and neither is parsed. ``starts_on`` is the day it
-    starts, today in the athlete's timezone when not given, and ``review_on`` the day to
-    look at it again, or ``None``. Restating a topic replaces the whole note.
+    A break, travel, a busy stretch, a stretch of doing less, or a standing instruction
+    about how they train or record. ``topic`` is what the note is about -- the identity a
+    later restatement lands on -- and ``statement`` is the athlete's sentence; both are
+    free text and neither is parsed. ``starts_on`` is the day it starts and ``review_on``
+    the day to look at it again, or ``None``.
+
+    Restating a topic replaces the note. Without a ``starts_on`` a restatement keeps the
+    start of the note it replaces -- confirming a note does not move when it began, and a
+    retry after the athlete's midnight writes the same note -- and a new note starts today
+    in the athlete's timezone.
 
     A stored note changes nothing deterministically: no plan is refused for it and no
     session is moved by it. The coach respects it while it stands.
@@ -1792,19 +1857,30 @@ def record_training_preference(
         ),
         "review_on": None if review_on is None else _note_date(review_on, "review_on"),
     }
-    record, replaced, records = _upsert_standing(
+
+    def standing_start(replaced: dict[str, Any]) -> dict[str, Any]:
+        held = _stored_date(replaced.get("starts_on")) or _local_day(
+            replaced.get("recorded_at"), timezone_name
+        )
+        return {"starts_on": held.isoformat()} if held is not None else {}
+
+    record, replaced, _ = _upsert_standing(
         state_dir,
         container="training_preferences",
         key_field="topic",
         content=content,
         operation="record-training-preference",
         now=now,
+        carry_from=standing_start if starts_on is None else None,
     )
+    evidence = load_evidence(state_dir)
     return {
         "athlete_evidence_version": ATHLETE_EVIDENCE_VERSION,
         "note": record,
         "replaced": replaced,
-        "training_notes": records,
+        "training_notes": training_notes(
+            evidence, as_of=athlete_today(timezone_name, now), timezone_name=timezone_name
+        ),
     }
 
 
@@ -1850,14 +1926,13 @@ def training_habits(evidence: dict[str, Any]) -> dict[str, Any]:
     """The three habit slots, each ``None`` or ``{value, basis, recorded_at}``.
 
     Always the three keys, so an unstated slot reads as unstated -- the one to ask
-    about -- rather than as absent. The days slot's value is its two day lists; a record
-    written before bases existed reads as the athlete's word, which is the only way one
-    could have been written then.
+    about -- rather than as absent. The days slot is the recurring availability record
+    and its value is the two day lists; a record written before bases existed reads as
+    the athlete's word, which is the only way one could have been written then. Weekly
+    time and sports come from the ``training_habits`` container.
     """
     recurring = (evidence.get("availability") or {}).get("recurring")
     habits: dict[str, Any] = {slot: None for slot in HABIT_SLOTS}
-    if not isinstance(recurring, dict):
-        return habits
     if _recurring_days_stated(recurring):
         habits["days"] = {
             "value": {
@@ -1867,8 +1942,9 @@ def training_habits(evidence: dict[str, Any]) -> dict[str, Any]:
             "basis": _slot_basis(recurring.get("basis")),
             "recorded_at": recurring.get("recorded_at"),
         }
+    stored = evidence.get("training_habits") or {}
     for slot in ("weekly_hours", "sports"):
-        held = recurring.get(slot)
+        held = stored.get(slot) if isinstance(stored, dict) else None
         # A slot too damaged to carry a value reads as unstated, the stance every reader
         # here takes toward a record it cannot use.
         if isinstance(held, dict) and held.get("value") is not None:
@@ -1910,15 +1986,13 @@ def training_notes(
     evidence: dict[str, Any],
     *,
     as_of: dt.date,
-    cycle_start: dt.date | None,
     timezone_name: str = DEFAULT_TIMEZONE,
 ) -> dict[str, Any] | None:
     """The notes for a period on record, newest first, or ``None`` when there are none.
 
-    Each row carries whether its review is due on ``as_of``: when its review day is on
-    or before it, or, with no review day, when the note was last recorded before
-    ``cycle_start`` -- a note with no review day is looked at again when a new cycle is
-    planned. With no current cycle, a note with no review day is not due.
+    Each row says whether its review is due on ``as_of``: its review day is on or before
+    it. A note with no review day is never due; it stands until restated or removed, and
+    is read whenever a cycle is planned.
 
     A record written before notes existed has neither date: it reads as a note that
     started on the day it was recorded, with no review day.
@@ -1932,17 +2006,10 @@ def training_notes(
             and isinstance(record.get("statement"), str)
         ):
             continue
-        recorded_day = _local_day(record.get("recorded_at"), timezone_name)
-        starts_on = _stored_date(record.get("starts_on")) or recorded_day
+        starts_on = _stored_date(record.get("starts_on")) or _local_day(
+            record.get("recorded_at"), timezone_name
+        )
         review_on = _stored_date(record.get("review_on"))
-        if review_on is not None:
-            due = review_on <= as_of
-        else:
-            due = (
-                cycle_start is not None
-                and recorded_day is not None
-                and recorded_day < cycle_start
-            )
         rows.append(
             {
                 "topic": record["topic"],
@@ -1950,7 +2017,7 @@ def training_notes(
                 "starts_on": starts_on.isoformat() if starts_on is not None else None,
                 "review_on": review_on.isoformat() if review_on is not None else None,
                 "recorded_at": record.get("recorded_at"),
-                "review_due": due,
+                "review_due": review_on is not None and review_on <= as_of,
             }
         )
     if not rows:

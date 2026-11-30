@@ -204,7 +204,7 @@ class LiveNoPlanReadTests(GatewayTestCase):
 
     def test_a_read_holding_every_kind_of_evidence_matches_the_contract(self):
         for kind, body in (
-            ("availability_record", {"recurring": {"available_days": ["mon", "wed", "fri"]}}),
+            ("availability_record", {"recurring": {"basis": "athlete_stated", "available_days": ["mon", "wed", "fri"]}}),
             (
                 "availability_record",
                 {"recurring": {"weekly_hours": {"low": 5, "high": 7},
@@ -240,7 +240,7 @@ class LiveNoPlanReadTests(GatewayTestCase):
             ),
             (
                 "training_preference_record",
-                {"topic": "膝蓋", "statement": "右膝術後", "review_on": "2026-09-01"},
+                {"topic": "出差", "statement": "九月初出差", "review_on": "2026-09-01"},
             ),
             ("subjective_state_record", {"note": "最近睡不好"}),
             (

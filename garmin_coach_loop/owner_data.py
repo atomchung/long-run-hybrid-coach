@@ -253,8 +253,11 @@ def deletion_preview(
             # not only the sessions -- otherwise a deletion preview reads as leaving the
             # record of what they handed over behind.
             "imported_uploads": len(evidence["imports"]),
+            # The standing days, the week statements, and the weekly-time and sports
+            # habit slots stored beside them.
             "reported_availability": evidence["availability"]["recurring"] is not None
-            or bool(evidence["availability"]["week_overrides"]),
+            or bool(evidence["availability"]["week_overrides"])
+            or bool(evidence["training_habits"]),
             "stored_profile": evidence["profile"] is not None,
             # Counted here rather than left to the store directory going away with
             # everything else: these are the longest-lived things the athlete ever

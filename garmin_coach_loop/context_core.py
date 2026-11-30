@@ -2261,32 +2261,10 @@ def _weekly_running_volume(
     """
     dated = [item for item in observations if item["date"] <= as_of]
     runs = [item for item in dated if item["sport"] == "running"]
-    # How far back to look, not how far back to report: the per-week coverage test below
-    # decides which of these weeks is stated. The provider's own edge is its window
-    # start, because a week clipped by it would undercount and read as a down week that
-    # never happened; a stored record has no such edge, so its earliest row's own week is
-    # the bound -- a row on a Wednesday makes that whole week reachable.
-    earliest = min((item["date"] for item in dated), default=None)
-    span_start = provider_window_start
-    if earliest is not None:
-        earliest_week = earliest - dt.timedelta(days=earliest.weekday())
-        span_start = min(span_start, earliest_week)
-
     weeks: list[dict[str, Any]] = []
-    week_start = as_of - dt.timedelta(days=as_of.weekday())
-    while week_start >= span_start and len(weeks) < BASELINE_EVIDENCE_MAX_WEEKS:
-        through = min(week_start + dt.timedelta(days=6), as_of)
-        in_week = [item for item in runs if week_start <= item["date"] <= through]
-        sources = set()
-        if week_start >= provider_window_start:
-            sources.add(PROVIDER_ACTUAL_SOURCE)
-        sources.update(
-            item["source"] for item in in_week if item["source"] != PROVIDER_ACTUAL_SOURCE
-        )
-        if not sources:
-            # Nothing covers this week, and nothing older can be reported without
-            # stepping over it. See the docstring on why the list stays contiguous.
-            break
+    for week_start, through, sources, in_week in _covered_weeks(
+        dated, runs, provider_window_start=provider_window_start, as_of=as_of
+    ):
         measured = [
             item["distance_km"] for item in in_week if item["distance_km"] is not None
         ]
@@ -2310,7 +2288,6 @@ def _weekly_running_volume(
         if missing:
             week["runs_missing_distance"] = missing
         weeks.append(week)
-        week_start -= dt.timedelta(days=7)
 
     reported_start = (
         dt.date.fromisoformat(weeks[-1]["week_start"]) if weeks else provider_window_start
@@ -2318,21 +2295,76 @@ def _weekly_running_volume(
     return weeks, reported_start
 
 
-def _session_tally(minutes: list[Any]) -> dict[str, Any]:
-    """Sessions and their minutes, by the honest-partial-sum rule the running rows use.
+def _covered_weeks(
+    dated: list[dict[str, Any]],
+    counted: list[dict[str, Any]],
+    *,
+    provider_window_start: dt.date,
+    as_of: dt.date,
+) -> list[tuple[dt.date, dt.date, set[str], list[dict[str, Any]]]]:
+    """The natural weeks a weekly tally may state, newest first: the one coverage rule.
 
-    ``minutes`` is the sum over the sessions that stated a duration, ``None`` when none
-    did, and ``sessions_missing_minutes`` -- present only when it is not zero -- says how
-    many were left out of it.
+    Each entry is the week's Monday, the last day counted, the sources that cover it, and
+    the ``counted`` observations inside it. The provider covers every week starting on or
+    after its read window's start; a stored record covers only the week it sits in, and
+    only through an observation in ``counted``. The first week nothing covers ends the
+    list, and at most ``BASELINE_EVIDENCE_MAX_WEEKS`` weeks are returned --
+    ``_weekly_running_volume``'s docstring is why on both counts.
     """
-    measured = [value for value in minutes if value is not None]
-    tally: dict[str, Any] = {
-        "sessions": len(minutes),
-        "minutes": round(sum(measured)) if measured else None,
-    }
-    if len(measured) != len(minutes):
-        tally["sessions_missing_minutes"] = len(minutes) - len(measured)
-    return tally
+    # How far back to look, not how far back to report. The provider's own edge is its
+    # window start; a stored record's earliest row makes its whole week reachable.
+    earliest = min((item["date"] for item in dated), default=None)
+    span_start = provider_window_start
+    if earliest is not None:
+        span_start = min(span_start, earliest - dt.timedelta(days=earliest.weekday()))
+    weeks: list[tuple[dt.date, dt.date, set[str], list[dict[str, Any]]]] = []
+    week_start = as_of - dt.timedelta(days=as_of.weekday())
+    while week_start >= span_start and len(weeks) < BASELINE_EVIDENCE_MAX_WEEKS:
+        through = min(week_start + dt.timedelta(days=6), as_of)
+        in_week = [item for item in counted if week_start <= item["date"] <= through]
+        sources: set[str] = set()
+        if week_start >= provider_window_start:
+            sources.add(PROVIDER_ACTUAL_SOURCE)
+        sources.update(
+            item["source"] for item in in_week if item["source"] != PROVIDER_ACTUAL_SOURCE
+        )
+        if not sources:
+            break
+        weeks.append((week_start, through, sources, in_week))
+        week_start -= dt.timedelta(days=7)
+    return weeks
+
+
+# The columns of one weekly_training row, named once beside the rows.
+WEEKLY_TRAINING_ROW_FIELDS: tuple[str, ...] = (
+    "week_start",
+    "sport",
+    "sessions",
+    "minutes",
+    "sessions_missing_minutes",
+)
+
+
+def _tally_rows(week_start: dt.date, by_kind: dict[str, list[Any]]) -> list[list[Any]]:
+    """One row per kind in one week, by the honest-partial-sum rule the running rows use.
+
+    ``minutes`` sums the sessions that stated a duration and is ``None`` when none did;
+    ``sessions_missing_minutes`` says how many were left out of it.
+    """
+    rows = []
+    for kind in sorted(by_kind):
+        minutes = by_kind[kind]
+        measured = [value for value in minutes if value is not None]
+        rows.append(
+            [
+                week_start.isoformat(),
+                kind,
+                len(minutes),
+                round(sum(measured)) if measured else None,
+                len(minutes) - len(measured),
+            ]
+        )
+    return rows
 
 
 def _weekly_training(
@@ -2344,73 +2376,60 @@ def _weekly_training(
 ) -> dict[str, Any] | None:
     """Sessions and minutes per sport per natural week, newest first, or ``None``.
 
-    The coverage rule is ``_weekly_running_volume``'s, applied to every sport at once: a
-    week is reported only when some source covers it, the first week nothing covers ends
-    the list, and at most ``BASELINE_EVIDENCE_MAX_WEEKS`` weeks are reported. A week the
-    provider covers states every session it holds, so a sport absent from it is a sport
-    not trained that week. A week only stored records cover states what those records
-    hold and nothing more, so there a sport absent from it is unknown -- the week's
-    ``sources`` says which of the two a week is.
+    The weeks are ``_covered_weeks`` over every sport, which is the running rows' own
+    rule: every Monday from ``window_start`` to ``window_end`` is a covered week, and a
+    week with no row for a sport is a week in which no session of it was recorded.
+    Weeks starting on or after ``provider_weeks_from`` are covered by the provider read;
+    earlier ones only by the athlete's own records, which state what they hold and
+    nothing more. ``None`` when no week is covered.
 
-    ``sports`` counts the sports this product maps; ``unmapped_types`` counts the
-    provider's own activity types it does not, each under its own name, from the
-    provider's read of them (``other_activities``). A source that cannot report those
-    types (``None``) leaves them uncounted rather than reading them as none.
+    ``unmapped_rows`` counts the provider's own activity types no sport here maps, each
+    under its own name, over the provider-covered weeks. It is ``None`` when the source
+    cannot report those types (``other_activities`` is ``None``), which is not the same
+    fact as reporting none.
     """
     dated = [item for item in observations if item["date"] <= as_of]
-    unmapped: list[tuple[dt.date, str, Any]] = []
-    for row in other_activities or []:
-        day = _safe_date(row.get("date")) if isinstance(row, dict) else None
-        kind = row.get("provider_type") if isinstance(row, dict) else None
-        if day is None or day > as_of or not isinstance(kind, str) or not kind:
-            continue
-        minutes = row.get("duration_minutes")
-        unmapped.append((day, kind, minutes if _measured_number(minutes) else None))
-
-    earliest = min((item["date"] for item in dated), default=None)
-    span_start = provider_window_start
-    if earliest is not None:
-        span_start = min(span_start, earliest - dt.timedelta(days=earliest.weekday()))
-
-    weeks: list[dict[str, Any]] = []
-    week_start = as_of - dt.timedelta(days=as_of.weekday())
-    while week_start >= span_start and len(weeks) < BASELINE_EVIDENCE_MAX_WEEKS:
-        through = min(week_start + dt.timedelta(days=6), as_of)
-        in_week = [item for item in dated if week_start <= item["date"] <= through]
-        provider_covers = week_start >= provider_window_start
-        sources = {PROVIDER_ACTUAL_SOURCE} if provider_covers else set()
-        sources.update(
-            item["source"] for item in in_week if item["source"] != PROVIDER_ACTUAL_SOURCE
-        )
-        if not sources:
-            break
+    weeks = _covered_weeks(
+        dated, dated, provider_window_start=provider_window_start, as_of=as_of
+    )
+    if not weeks:
+        return None
+    rows: list[list[Any]] = []
+    for week_start, _, _, in_week in weeks:
         by_sport: dict[str, list[Any]] = {}
         for item in in_week:
             by_sport.setdefault(item["sport"], []).append(item["duration_minutes"])
-        by_type: dict[str, list[Any]] = {}
-        if provider_covers:
-            for day, kind, minutes in unmapped:
-                if week_start <= day <= through:
-                    by_type.setdefault(kind, []).append(minutes)
-        week: dict[str, Any] = {
-            "week_start": week_start.isoformat(),
-            "through": through.isoformat(),
-            "sources": [name for name in _OBSERVATION_PROVENANCE_ORDER if name in sources],
-            "sports": {sport: _session_tally(by_sport[sport]) for sport in sorted(by_sport)},
-        }
-        if by_type:
-            week["unmapped_types"] = {
-                kind: _session_tally(by_type[kind]) for kind in sorted(by_type)
-            }
-        weeks.append(week)
-        week_start -= dt.timedelta(days=7)
+        rows.extend(_tally_rows(week_start, by_sport))
 
-    if not weeks:
-        return None
+    unmapped_rows: list[list[Any]] | None = None
+    if other_activities is not None:
+        unmapped_rows = []
+        for week_start, through, _, _ in weeks:
+            if week_start < provider_window_start:
+                continue
+            by_type: dict[str, list[Any]] = {}
+            for row in other_activities:
+                day = _safe_date(row.get("date")) if isinstance(row, dict) else None
+                kind = row.get("provider_type") if isinstance(row, dict) else None
+                if day is None or not isinstance(kind, str) or not kind:
+                    continue
+                if week_start <= day <= through:
+                    minutes = row.get("duration_minutes")
+                    by_type.setdefault(kind, []).append(
+                        minutes if _measured_number(minutes) else None
+                    )
+            unmapped_rows.extend(_tally_rows(week_start, by_type))
+
+    first_provider_week = provider_window_start + dt.timedelta(
+        days=(7 - provider_window_start.weekday()) % 7
+    )
     return {
-        "window_start": weeks[-1]["week_start"],
+        "window_start": weeks[-1][0].isoformat(),
         "window_end": as_of.isoformat(),
-        "weeks": weeks,
+        "provider_weeks_from": first_provider_week.isoformat(),
+        "row_fields": list(WEEKLY_TRAINING_ROW_FIELDS),
+        "rows": rows,
+        "unmapped_rows": unmapped_rows,
     }
 
 
@@ -3062,7 +3081,13 @@ def assemble_context(
     elif stored_days_stated:
         available_days = list(athlete_availability.get("available_days") or [])
         unavailable_days = list(athlete_availability.get("unavailable_days") or [])
-        availability_source = "athlete_evidence"
+        # Standing days the coach read from recent training are not the athlete's
+        # word, and say so; a week statement the athlete made on top of them is.
+        availability_source = (
+            "observed_from_training"
+            if athlete_availability.get("source") == "observed_from_training"
+            else "athlete_evidence"
+        )
     else:
         # Including the case where the athlete said something about this week without
         # naming a day -- "I'm travelling". That is a real constraint and it is carried
@@ -3540,6 +3565,17 @@ def assemble_context(
         provider_window_start=domain.actuals_window_start,
         as_of=window.window_end,
     )
+    # Null says no read covers a week, which is unknown rather than a week of nothing.
+    if weekly_training is None:
+        unknowns.append(
+            "weekly_training: no natural week is covered by the provider read or the "
+            "athlete's records; sessions per week unknown"
+        )
+    elif weekly_training["unmapped_rows"] is None:
+        unknowns.append(
+            "weekly_training: this source does not report activity types no sport maps; "
+            "unmapped_rows unknown"
+        )
 
     training_breaks, training_breaks_truncated = _build_training_breaks(
         activity_observations,

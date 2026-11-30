@@ -1708,9 +1708,8 @@ def seed_habits_notes_and_a_goal(state_dir: Path) -> None:
     The dates are the point: ``recorded_at`` is the only account of when each was
     recorded, and the question this read exists for is whether a reply that lists them
     still carries it. One habit slot was read from recent training rather than stated,
-    one note's review day has come, and one note with no review day was recorded before
-    this cycle started -- so two notes are due for review and one is not. The sports slot
-    and the recording note share a day.
+    one note's review day has come, one is ahead, and one has no review day and so stands
+    until restated or removed. The sports slot and the recording note share a day.
     """
     def stated(day: str) -> dt.datetime:
         return dt.datetime.fromisoformat(f"{day}T21:00:00+00:00")
@@ -1722,13 +1721,16 @@ def seed_habits_notes_and_a_goal(state_dir: Path) -> None:
     athlete_evidence.record_availability(
         state_dir,
         recurring={
+            "basis": "athlete_stated",
             "available_days": ["mon", "tue", "thu", "fri", "sat"],
             "unavailable_days": ["sun"],
         },
         now=stated("2026-07-06"),
     )
     athlete_evidence.record_availability(
-        state_dir, recurring={"sports": ["running", "strength"]}, now=stated("2026-07-20")
+        state_dir,
+        recurring={"basis": "athlete_stated", "sports": ["running", "strength"]},
+        now=stated("2026-07-20"),
     )
     athlete_evidence.record_availability(
         state_dir,
@@ -1737,7 +1739,7 @@ def seed_habits_notes_and_a_goal(state_dir: Path) -> None:
     )
     for day, topic, statement, starts_on, review_on in (
         ("2026-07-20", "recording", "重訓只記部位，不記重量", None, None),
-        ("2026-08-03", "knee", "右膝術後回來，跑量慢慢加", "2026-08-03", "2026-08-24"),
+        ("2026-08-03", "lighter", "這陣子少練一點，跑量慢慢加", "2026-08-03", "2026-08-24"),
         ("2026-08-09", "travel", "八月中出差到 12 號，只有飯店健身房", "2026-08-10", "2026-08-12"),
     ):
         athlete_evidence.record_training_preference(
@@ -3196,7 +3198,7 @@ def scenarios() -> list[Scenario]:
             modes=("revisit_today",),
             purpose=(
                 "Today's read for an account holding three habit slots, one of them "
-                "read from training, three notes for a period, two of them due for "
+                "read from training, three notes for a period, one of them due for "
                 "review, and one long-term goal, recorded across five days"
             ),
             now=NOW_TODAY,

@@ -1199,65 +1199,31 @@
         "movement_history: bench press, 槓鈴划船, 羅馬尼亞硬舉 matched no baseline entry by name; baselines with no observations in this window: pull-up -- if any pair names one lift, only the athlete can join them"
       ],
       "weekly_training": {
-        "weeks": [
-          {
-            "sources": [
-              "provider_actual"
-            ],
-            "sports": {},
-            "through": "2026-08-31",
-            "week_start": "2026-08-31"
-          },
-          {
-            "sources": [
-              "provider_actual"
-            ],
-            "sports": {
-              "running": {
-                "minutes": 184,
-                "sessions": 3
-              },
-              "strength": {
-                "minutes": 95,
-                "sessions": 2
-              }
-            },
-            "through": "2026-08-30",
-            "week_start": "2026-08-24"
-          },
-          {
-            "sources": [
-              "provider_actual"
-            ],
-            "sports": {},
-            "through": "2026-08-23",
-            "week_start": "2026-08-17"
-          },
-          {
-            "sources": [
-              "provider_actual"
-            ],
-            "sports": {},
-            "through": "2026-08-16",
-            "week_start": "2026-08-10"
-          },
-          {
-            "sources": [
-              "provider_actual"
-            ],
-            "sports": {},
-            "through": "2026-08-09",
-            "week_start": "2026-08-03"
-          },
-          {
-            "sources": [
-              "provider_actual"
-            ],
-            "sports": {},
-            "through": "2026-08-02",
-            "week_start": "2026-07-27"
-          }
+        "provider_weeks_from": "2026-07-27",
+        "row_fields": [
+          "week_start",
+          "sport",
+          "sessions",
+          "minutes",
+          "sessions_missing_minutes"
         ],
+        "rows": [
+          [
+            "2026-08-24",
+            "running",
+            3,
+            184,
+            0
+          ],
+          [
+            "2026-08-24",
+            "strength",
+            2,
+            95,
+            0
+          ]
+        ],
+        "unmapped_rows": [],
         "window_end": "2026-08-31",
         "window_start": "2026-07-27"
       }

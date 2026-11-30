@@ -952,63 +952,24 @@
         "movement_history: 輔助引體 matched no baseline entry by name; baselines with no observations in this window: pull-up -- if any pair names one lift, only the athlete can join them"
       ],
       "weekly_training": {
-        "weeks": [
-          {
-            "sources": [
-              "provider_actual"
-            ],
-            "sports": {},
-            "through": "2026-09-04",
-            "week_start": "2026-08-31"
-          },
-          {
-            "sources": [
-              "provider_actual"
-            ],
-            "sports": {},
-            "through": "2026-08-30",
-            "week_start": "2026-08-24"
-          },
-          {
-            "sources": [
-              "provider_actual"
-            ],
-            "sports": {},
-            "through": "2026-08-23",
-            "week_start": "2026-08-17"
-          },
-          {
-            "sources": [
-              "provider_actual",
-              "athlete_reported"
-            ],
-            "sports": {
-              "strength": {
-                "minutes": null,
-                "sessions": 3,
-                "sessions_missing_minutes": 3
-              }
-            },
-            "through": "2026-08-16",
-            "week_start": "2026-08-10"
-          },
-          {
-            "sources": [
-              "provider_actual"
-            ],
-            "sports": {},
-            "through": "2026-08-09",
-            "week_start": "2026-08-03"
-          },
-          {
-            "sources": [
-              "provider_actual"
-            ],
-            "sports": {},
-            "through": "2026-08-02",
-            "week_start": "2026-07-27"
-          }
+        "provider_weeks_from": "2026-07-27",
+        "row_fields": [
+          "week_start",
+          "sport",
+          "sessions",
+          "minutes",
+          "sessions_missing_minutes"
         ],
+        "rows": [
+          [
+            "2026-08-10",
+            "strength",
+            3,
+            null,
+            3
+          ]
+        ],
+        "unmapped_rows": [],
         "window_end": "2026-09-04",
         "window_start": "2026-07-27"
       }

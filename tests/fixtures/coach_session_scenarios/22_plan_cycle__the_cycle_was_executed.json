@@ -1228,92 +1228,73 @@
         "segment_execution: no per-segment execution available; recent quality sessions readable only as whole-session averages"
       ],
       "weekly_training": {
-        "weeks": [
-          {
-            "sources": [
-              "provider_actual"
-            ],
-            "sports": {
-              "running": {
-                "minutes": 89,
-                "sessions": 2
-              },
-              "strength": {
-                "minutes": 50,
-                "sessions": 1
-              }
-            },
-            "through": "2026-09-04",
-            "week_start": "2026-08-31"
-          },
-          {
-            "sources": [
-              "provider_actual"
-            ],
-            "sports": {
-              "running": {
-                "minutes": 199,
-                "sessions": 3
-              },
-              "strength": {
-                "minutes": 96,
-                "sessions": 2
-              }
-            },
-            "through": "2026-08-30",
-            "week_start": "2026-08-24"
-          },
-          {
-            "sources": [
-              "provider_actual"
-            ],
-            "sports": {
-              "running": {
-                "minutes": 195,
-                "sessions": 3
-              },
-              "strength": {
-                "minutes": 97,
-                "sessions": 2
-              }
-            },
-            "through": "2026-08-23",
-            "week_start": "2026-08-17"
-          },
-          {
-            "sources": [
-              "provider_actual"
-            ],
-            "sports": {
-              "running": {
-                "minutes": 183,
-                "sessions": 3
-              },
-              "strength": {
-                "minutes": 96,
-                "sessions": 2
-              }
-            },
-            "through": "2026-08-16",
-            "week_start": "2026-08-10"
-          },
-          {
-            "sources": [
-              "provider_actual"
-            ],
-            "sports": {},
-            "through": "2026-08-09",
-            "week_start": "2026-08-03"
-          },
-          {
-            "sources": [
-              "provider_actual"
-            ],
-            "sports": {},
-            "through": "2026-08-02",
-            "week_start": "2026-07-27"
-          }
+        "provider_weeks_from": "2026-07-27",
+        "row_fields": [
+          "week_start",
+          "sport",
+          "sessions",
+          "minutes",
+          "sessions_missing_minutes"
         ],
+        "rows": [
+          [
+            "2026-08-31",
+            "running",
+            2,
+            89,
+            0
+          ],
+          [
+            "2026-08-31",
+            "strength",
+            1,
+            50,
+            0
+          ],
+          [
+            "2026-08-24",
+            "running",
+            3,
+            199,
+            0
+          ],
+          [
+            "2026-08-24",
+            "strength",
+            2,
+            96,
+            0
+          ],
+          [
+            "2026-08-17",
+            "running",
+            3,
+            195,
+            0
+          ],
+          [
+            "2026-08-17",
+            "strength",
+            2,
+            97,
+            0
+          ],
+          [
+            "2026-08-10",
+            "running",
+            3,
+            183,
+            0
+          ],
+          [
+            "2026-08-10",
+            "strength",
+            2,
+            96,
+            0
+          ]
+        ],
+        "unmapped_rows": [],
         "window_end": "2026-09-04",
         "window_start": "2026-07-27"
       }

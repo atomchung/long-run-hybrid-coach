@@ -1,9 +1,10 @@
 """weekly_training: sessions and minutes per sport per natural week (issue #575).
 
 What a habit on record -- the days, the weekly time, the sports -- is read against. The
-coverage rule is the weekly running rows' own: a week is stated only where a source
-covers it, the first uncovered week ends the list, and a zero is a zero only under the
-provider's coverage. An activity type no sport maps is counted under its own name.
+weeks are the weekly running rows' own (`_covered_weeks`): a week is stated only where a
+source covers it, the first uncovered week ends the list, and a sport with no row in a
+provider-covered week had no session of it recorded. An activity type no sport maps is
+counted under its own name, and is unknown, not none, when the source cannot report it.
 """
 
 from __future__ import annotations
@@ -11,32 +12,45 @@ from __future__ import annotations
 import datetime as dt
 import unittest
 
-from garmin_coach_loop.context_core import _activity_observations, _weekly_training
+from garmin_coach_loop.context_core import (
+    WEEKLY_TRAINING_ROW_FIELDS,
+    _activity_observations,
+    _weekly_running_volume,
+    _weekly_training,
+)
 
 
 AS_OF = dt.date(2026, 8, 13)  # a Thursday
 PROVIDER_START = dt.date(2026, 7, 27)  # a Monday: the provider covers three weeks
 
 
-def _actual(date, sport, minutes):
-    return {"date": date, "sport": sport, "duration_minutes": minutes, "distance_km": None}
+def _actual(date, sport, minutes, distance_km=None):
+    return {"date": date, "sport": sport, "duration_minutes": minutes, "distance_km": distance_km}
 
 
 def _stored(date, sport, minutes, source="athlete_imported"):
     return {"date": date, "sport": sport, "duration_minutes": minutes, "source": source}
 
 
-def _weekly(actuals=(), stored=(), strength_reports=(), other=None):
+def _observations(actuals=(), stored=(), strength_reports=()):
+    return _activity_observations(list(actuals), list(stored), list(strength_reports))
+
+
+def _weekly(actuals=(), stored=(), strength_reports=(), other=(), start=PROVIDER_START):
     return _weekly_training(
-        _activity_observations(list(actuals), list(stored), list(strength_reports)),
-        other,
-        provider_window_start=PROVIDER_START,
+        _observations(actuals, stored, strength_reports),
+        None if other is None else list(other),
+        provider_window_start=start,
         as_of=AS_OF,
     )
 
 
+def _rows(weekly, key="rows"):
+    return [dict(zip(WEEKLY_TRAINING_ROW_FIELDS, row)) for row in weekly[key]]
+
+
 class WeeklyTrainingTests(unittest.TestCase):
-    def test_sessions_and_minutes_per_sport_per_natural_week_newest_first(self):
+    def test_one_row_per_sport_per_week_newest_first_with_columns_named_once(self):
         weekly = _weekly(
             actuals=[
                 _actual("2026-08-10", "running", 40),
@@ -46,43 +60,72 @@ class WeeklyTrainingTests(unittest.TestCase):
             ]
         )
 
-        this_week, last_week, before = weekly["weeks"]
-        self.assertEqual(("2026-08-10", "2026-08-13"), (this_week["week_start"], this_week["through"]))
+        self.assertEqual(list(WEEKLY_TRAINING_ROW_FIELDS), weekly["row_fields"])
         self.assertEqual(
-            {"running": {"sessions": 2, "minutes": 90},
-             "strength": {"sessions": 1, "minutes": 60}},
-            this_week["sports"],
+            [
+                ["2026-08-10", "running", 2, 90, 0],
+                ["2026-08-10", "strength", 1, 60, 0],
+                ["2026-08-03", "cycling", 1, 90, 0],
+            ],
+            weekly["rows"],
         )
-        self.assertEqual({"cycling": {"sessions": 1, "minutes": 90}}, last_week["sports"])
-        # Covered by the provider and empty: an observed week with nothing in it.
-        self.assertEqual({}, before["sports"])
-        self.assertEqual(["provider_actual"], before["sources"])
+        # Three covered weeks; the oldest holds no session of any sport.
         self.assertEqual(("2026-07-27", "2026-08-13"), (weekly["window_start"], weekly["window_end"]))
+        self.assertEqual("2026-07-27", weekly["provider_weeks_from"])
 
-    def test_a_week_only_stored_records_cover_is_listed_as_theirs_and_states_no_zero(self):
+    def test_the_weeks_are_exactly_the_running_rows_weeks(self):
+        """One coverage rule: the same evidence gives the same weeks to both fields."""
+        cases = (
+            dict(actuals=[_actual("2026-08-11", "running", 45, 8.0)]),
+            dict(stored=[_stored("2026-07-22", "running", 30)]),
+            dict(stored=[_stored("2026-07-08", "running", 30)]),
+            dict(actuals=[_actual("2026-07-30", "running", 40, 7.0)], start=dt.date(2026, 7, 29)),
+        )
+        for case in cases:
+            with self.subTest(case=case):
+                start = case.get("start", PROVIDER_START)
+                observations = _observations(case.get("actuals", ()), case.get("stored", ()))
+                running, _ = _weekly_running_volume(
+                    observations, provider_window_start=start, as_of=AS_OF
+                )
+                weekly = _weekly_training(
+                    observations, [], provider_window_start=start, as_of=AS_OF
+                )
+                self.assertEqual(
+                    running[-1]["week_start"] if running else None,
+                    weekly["window_start"] if weekly else None,
+                )
+
+    def test_a_week_only_stored_records_cover_states_what_they_hold(self):
         """Unknown is not zero: before the provider's read, only what was stored is known."""
         weekly = _weekly(stored=[_stored("2026-07-22", "running", 30)])
 
-        oldest = weekly["weeks"][-1]
-        self.assertEqual("2026-07-20", oldest["week_start"])
-        self.assertEqual(["athlete_imported"], oldest["sources"])
-        self.assertNotIn("provider_actual", oldest["sources"])
-        # The run that was stored is counted; strength is absent, not zero -- the week's
-        # sources say nothing covered it.
-        self.assertEqual({"running": {"sessions": 1, "minutes": 30}}, oldest["sports"])
+        self.assertEqual("2026-07-20", weekly["window_start"])
+        # The record-only week is older than the first provider week.
+        self.assertLess(weekly["window_start"], weekly["provider_weeks_from"])
+        self.assertEqual(
+            [{"week_start": "2026-07-20", "sport": "running", "sessions": 1, "minutes": 30,
+              "sessions_missing_minutes": 0}],
+            [row for row in _rows(weekly) if row["week_start"] == "2026-07-20"],
+        )
+
+    def test_a_week_the_provider_window_starts_inside_is_not_a_provider_week(self):
+        start = dt.date(2026, 7, 29)  # a Wednesday
+        weekly = _weekly(actuals=[_actual("2026-08-11", "running", 45)], start=start)
+
+        self.assertEqual("2026-08-03", weekly["provider_weeks_from"])
+        self.assertEqual("2026-08-03", weekly["window_start"])
 
     def test_an_uncovered_week_ends_the_list(self):
         weekly = _weekly(stored=[_stored("2026-07-08", "running", 30)])
 
         # Weeks of 07-20 and 07-13 are covered by nothing, so 07-06 is not reached.
-        self.assertEqual(
-            ["2026-08-10", "2026-08-03", "2026-07-27"],
-            [week["week_start"] for week in weekly["weeks"]],
-        )
+        self.assertEqual("2026-07-27", weekly["window_start"])
+        self.assertNotIn("2026-07-06", {row["week_start"] for row in _rows(weekly)})
 
     def test_no_covered_week_is_null(self):
         weekly = _weekly_training(
-            [], None, provider_window_start=dt.date(2026, 8, 12), as_of=AS_OF
+            [], [], provider_window_start=dt.date(2026, 8, 12), as_of=AS_OF
         )
 
         self.assertIsNone(weekly)
@@ -98,13 +141,15 @@ class WeeklyTrainingTests(unittest.TestCase):
             ],
         )
 
-        this_week = weekly["weeks"][0]
-        self.assertEqual({"running": {"sessions": 1, "minutes": 45}}, this_week["sports"])
+        self.assertEqual([["2026-08-10", "running", 1, 45, 0]], weekly["rows"])
         self.assertEqual(
-            {"Walk": {"sessions": 1, "minutes": None, "sessions_missing_minutes": 1},
-             "Workout": {"sessions": 1, "minutes": 105}},
-            this_week["unmapped_types"],
+            [["2026-08-10", "Walk", 1, None, 1], ["2026-08-10", "Workout", 1, 105, 0]],
+            weekly["unmapped_rows"],
         )
+
+    def test_unmapped_types_a_source_cannot_report_are_unknown_not_none(self):
+        self.assertIsNone(_weekly(actuals=[_actual("2026-08-11", "running", 45)], other=None)["unmapped_rows"])
+        self.assertEqual([], _weekly(actuals=[_actual("2026-08-11", "running", 45)], other=[])["unmapped_rows"])
 
     def test_minutes_are_an_honest_partial_sum(self):
         """A strength report states no duration, and is counted without inventing one."""
@@ -115,10 +160,7 @@ class WeeklyTrainingTests(unittest.TestCase):
             ],
         )
 
-        self.assertEqual(
-            {"sessions": 2, "minutes": 55, "sessions_missing_minutes": 1},
-            weekly["weeks"][0]["sports"]["strength"],
-        )
+        self.assertEqual([["2026-08-10", "strength", 2, 55, 1]], weekly["rows"])
 
     def test_at_most_eight_weeks(self):
         stored = [
@@ -126,7 +168,8 @@ class WeeklyTrainingTests(unittest.TestCase):
             for offset in range(12)
         ]
 
-        self.assertEqual(8, len(_weekly(stored=stored)["weeks"]))
+        weeks = {row[0] for row in _weekly(stored=stored)["rows"]}
+        self.assertEqual(8, len(weeks))
 
 
 if __name__ == "__main__":

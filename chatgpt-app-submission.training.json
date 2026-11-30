@@ -101,7 +101,7 @@
       "justifications": {
         "read_only_justification": "Stores the athlete’s standing training days, weekly time and sports, and dated availability, in private product state.",
         "open_world_justification": "Operates on private product state or reads the connected provider without publishing or changing third-party state.",
-        "destructive_justification": "Restating a standing slot or dated availability replaces its previous value."
+        "destructive_justification": "Restating or clearing a standing slot replaces or removes its previous value; a statement about one week is added on top of the earlier ones for that week."
       }
     },
     "recordLongTermGoal": {

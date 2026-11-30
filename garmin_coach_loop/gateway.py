@@ -5580,13 +5580,11 @@ class CoachGateway:
                 # about to write is a milestone toward it. Re-asking for what the athlete
                 # already said is exactly what this view exists to stop (issue #164).
                 "long_term_goals": list(goals),
-                # The same two fields a session context carries. No cycle exists yet, so
-                # a note with no review day is not due here.
+                # The same two fields a session context carries.
                 "training_habits": athlete_evidence.training_habits(evidence),
                 "training_notes": athlete_evidence.training_notes(
                     evidence,
                     as_of=window.as_of.date(),
-                    cycle_start=None,
                     timezone_name=athlete_evidence.resolve_settings(state_dir)[0],
                 ),
                 # "最近睡不好" is as likely a first sentence as any of the above, and it is

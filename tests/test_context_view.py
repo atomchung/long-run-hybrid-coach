@@ -77,15 +77,15 @@ READ_CEILINGS: dict[tuple[str, ...], int] = {
     # and every cycle_sessions row names its cycle. The default read pays the three once.
     #
     # Raised again for the second stage of issue #575, measured on this fixture: `week`
-    # and `cycle` carry `weekly_training` (2,147 -- eight weeks of sessions and minutes
-    # per sport, what a habit is read against), and the core carries the three habit
-    # slots and the notes for a period in place of the preferences (+442). Default read
-    # 40,467 -> 43,088; today 25,701 -> 26,156; week 22,152 -> 24,773; cycle 26,545 ->
-    # 29,166.
-    DEFAULT_READ: 43_300,
+    # and `cycle` carry `weekly_training` (1,079 -- eight weeks of sessions and minutes
+    # per sport as positional rows, what a habit is read against), and the core carries
+    # the three habit slots and the notes for a period in place of the preferences
+    # (+442). Default read 40,467 -> 42,020; today 25,701 -> 26,156; week 22,152 ->
+    # 23,705; cycle 26,545 -> 28,098.
+    DEFAULT_READ: 42_200,
     ("today",): 26_400,
-    ("week",): 25_000,
-    ("cycle",): 29_400,
+    ("week",): 23_900,
+    ("cycle",): 28_300,
     ("strength",): 15_000,
     # The same field. Lower than before it: the sessions read by step are no longer
     # repeated in segment_execution beside it (measured 9,994). Raised by the core's

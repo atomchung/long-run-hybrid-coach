@@ -631,61 +631,24 @@
         "training_history: no long-range athlete-reported training history recorded; a multi-month or year-over-year trend is not observable -- do not infer one from the last six weeks alone"
       ],
       "weekly_training": {
-        "weeks": [
-          {
-            "sources": [
-              "provider_actual"
-            ],
-            "sports": {
-              "running": {
-                "minutes": 44,
-                "sessions": 1
-              }
-            },
-            "through": "2026-08-13",
-            "week_start": "2026-08-10"
-          },
-          {
-            "sources": [
-              "provider_actual"
-            ],
-            "sports": {},
-            "through": "2026-08-09",
-            "week_start": "2026-08-03"
-          },
-          {
-            "sources": [
-              "provider_actual"
-            ],
-            "sports": {},
-            "through": "2026-08-02",
-            "week_start": "2026-07-27"
-          },
-          {
-            "sources": [
-              "provider_actual"
-            ],
-            "sports": {},
-            "through": "2026-07-26",
-            "week_start": "2026-07-20"
-          },
-          {
-            "sources": [
-              "provider_actual"
-            ],
-            "sports": {},
-            "through": "2026-07-19",
-            "week_start": "2026-07-13"
-          },
-          {
-            "sources": [
-              "provider_actual"
-            ],
-            "sports": {},
-            "through": "2026-07-12",
-            "week_start": "2026-07-06"
-          }
+        "provider_weeks_from": "2026-07-06",
+        "row_fields": [
+          "week_start",
+          "sport",
+          "sessions",
+          "minutes",
+          "sessions_missing_minutes"
         ],
+        "rows": [
+          [
+            "2026-08-10",
+            "running",
+            1,
+            44,
+            0
+          ]
+        ],
+        "unmapped_rows": [],
         "window_end": "2026-08-13",
         "window_start": "2026-07-06"
       }
