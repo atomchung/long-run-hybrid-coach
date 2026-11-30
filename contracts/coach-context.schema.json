@@ -639,6 +639,16 @@
         }
       ]
     },
+    "repetition_execution": {
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "$ref": "#/$defs/repetition_execution"
+        }
+      ]
+    },
     "run_drift": {
       "anyOf": [
         {
@@ -3723,6 +3733,111 @@
         "efforts": {
           "description": "One positional row per distance the window reached, shortest first, columns in effort_fields' order; empty when the read found no run that long.",
           "type": "array",
+          "items": {
+            "type": "array"
+          }
+        }
+      }
+    },
+    "repetition_execution": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The latest structured run of the last seven days, one row per repetition, for each step of each repeat block its plan prescribed. Read from the watch's original file, where each lap carries the workout step it was recorded under, and aligned to the step list the product delivered for that session; laps the watch split inside one step (an auto-lap) are summed into one repetition. Recoveries are listed beside the work, because which step is the work is the coach's reading. A block with fewer rows than its repetitions stopped early; a step with no rows was never reached. Warm-up, cool-down and anything run after the workout ended are not here; segment_execution holds this session and the older ones as the provider grouped them. Null when no structured run was read; unknowns names why when one existed but could not be read.",
+      "required": [
+        "source",
+        "activity_id",
+        "date",
+        "planned_session_id",
+        "recorded_indoors",
+        "rep_fields",
+        "repeats"
+      ],
+      "properties": {
+        "source": {
+          "type": "string",
+          "minLength": 1
+        },
+        "activity_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "date": {
+          "type": "string",
+          "format": "date"
+        },
+        "planned_session_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The plan session whose steps the laps were aligned to."
+        },
+        "recorded_indoors": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "The recording device's own indoor flag; a treadmill's distance and pace are the machine's reading."
+        },
+        "rep_fields": {
+          "description": "The column declaration every row in reps is read in: exactly rep, timer_sec, distance_m, pace_sec_per_km, average_hr, max_hr, in that order.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "repeats": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/repetition_block"
+          }
+        }
+      }
+    },
+    "repetition_block": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "repetitions",
+        "steps"
+      ],
+      "properties": {
+        "repetitions": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "How many times the plan prescribed this block."
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/repetition_step"
+          }
+        }
+      }
+    },
+    "repetition_step": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "duration",
+        "target",
+        "reps"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "duration": {
+          "type": "object",
+          "description": "The prescribed duration, as the plan states it."
+        },
+        "target": {
+          "type": "object",
+          "description": "The prescribed target, as the plan states it."
+        },
+        "reps": {
+          "type": "array",
+          "description": "One row per repetition, in rep_fields order: which pass through the block, the watch's timer seconds and metres, the pace the watch's own average speed gives, and average and max heart rate. Pace and heart rate are null when the laps carried none.",
           "items": {
             "type": "array"
           }

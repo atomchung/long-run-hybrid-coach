@@ -344,6 +344,18 @@ def _build_cases() -> list[Case]:
         validation.SET_STRUCTURE_ACTIVITY_FIELDS[5:],
         CD["set_structure_activity"], {"SET_STRUCTURE_ACTIVITY_FIELDS"},
     )
+    add(
+        "REPETITION_EXECUTION_FIELDS", validation.REPETITION_EXECUTION_FIELDS, (),
+        CD["repetition_execution"], {"REPETITION_EXECUTION_FIELDS"},
+    )
+    add(
+        "REPETITION_BLOCK_FIELDS", validation.REPETITION_BLOCK_FIELDS, (),
+        CD["repetition_block"], {"REPETITION_BLOCK_FIELDS"},
+    )
+    add(
+        "REPETITION_STEP_FIELDS", validation.REPETITION_STEP_FIELDS, (),
+        CD["repetition_step"], {"REPETITION_STEP_FIELDS"},
+    )
 
     # -- the standalone conversational/reported evidence groups --
     add(
@@ -508,6 +520,12 @@ DELIBERATE_EXCEPTIONS: dict[str, str] = {
         "effort_fields). The contract states the same five columns and their order in "
         "effort_fields' description; a positional row has no properties/required pair "
         "for this sweep to compare (issue #563)."
+    ),
+    "REPETITION_ROW_FIELDS": (
+        "The declared column order for one repetition_step.reps row "
+        "(_validate_repetition_execution checks it positionally), documented in "
+        "repetition_execution's rep_fields prose. Positional, so there is no "
+        "properties/required pair to compare -- the same standing as SEGMENT_ROW_FIELDS."
     ),
 }
 

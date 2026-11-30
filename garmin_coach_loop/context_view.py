@@ -5,7 +5,7 @@ proposal binds its bytes, and the retained copy a confirmation names is the same
 it always was. What changed is that the *response* no longer has to be that object.
 
 **What this buys, measured rather than assumed.** A heavy account's whole
-CoachContext is 64,909 characters. A day-and-week read is 35,989, a day read 24,155 and
+CoachContext is 65,911 characters. A day-and-week read is 36,991, a day read 25,157 and
 a stored-record correction 11,192. That peak is the thing that has actually broken:
 issue #233 recorded a 77,166-character result past a client's own per-result limit, and
 #355 a 38.2 KB context the model could not echo back to author against. Neither failure
@@ -102,6 +102,11 @@ EVIDENCE_GROUPS: dict[str, tuple[str, ...]] = {
     # the athlete has been sleeping and feeling, and whether recent runs held together.
     "today": (
         "recent_actuals",
+        # The latest structured run's repetitions. Here rather than only in
+        # session_detail because the question that needs them is usually asked the day
+        # after -- "what today" -- and nothing in that question prompts a second read
+        # (issue #562). One session, so it costs at most a few hundred characters.
+        "repetition_execution",
         "current_calendar",
         "run_drift",
         "subjective_states",
@@ -146,7 +151,7 @@ EVIDENCE_GROUPS: dict[str, tuple[str, ...]] = {
     "strength": ("strength_execution", "movement_history", "set_structure"),
     # Why comparable sessions went the way they did: per-rep execution against what was
     # prescribed, and whether the run drifted inside itself.
-    "session_detail": ("segment_execution", "run_drift"),
+    "session_detail": ("segment_execution", "repetition_execution", "run_drift"),
     # Sleep, HRV and resting heart rate, from the provider and from the athlete.
     "recovery": ("recovery_signals", "reported_recovery", "subjective_states"),
     # Months rather than weeks: the long evidence issue #222 asks for, delivered through

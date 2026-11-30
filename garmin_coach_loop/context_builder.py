@@ -41,6 +41,7 @@ from .context_core import (
     parse_available_days,
     parse_optional_bool,
     parse_red_flag_overrides,
+    prescribed_repeat_runs,
     prescribed_reps_dates,
     review_horizon_start,
 )
@@ -488,6 +489,11 @@ def build_context_with_domain(
     structured_dates = prescribed_reps_dates(
         list(plan.get("week", {}).get("sessions") or []) + list(cycle_sessions)
     )
+    # The same sessions again, with their steps: a run's repetitions are aligned to the
+    # step list the product delivered for that day (issue #562).
+    structured_runs = prescribed_repeat_runs(
+        list(plan.get("week", {}).get("sessions") or []) + list(cycle_sessions)
+    )
     # The earliest day a review still reads session by session. Stated once here and
     # handed to every group that carries per-session rows, so two groups cannot end up
     # windowed differently for no reason a reader of either could see.
@@ -515,6 +521,7 @@ def build_context_with_domain(
                 window,
                 threshold_sec_per_km=threshold_sec_per_km,
                 structured_dates=structured_dates,
+                structured_runs=structured_runs,
                 # The plan's own max HR decides whether the provider's Run sport settings
                 # are worth a request at all, because disagreeing with this figure is the
                 # only thing that value ever does. Handed over rather than tested here, so

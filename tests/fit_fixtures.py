@@ -50,6 +50,44 @@ def fit_file_with_sets(sets: list[tuple[int, int]]) -> bytes:
     return header + body + struct.pack("<H", 0)
 
 
+# A lap recorded after the workout ended, or under no workout step at all.
+NO_STEP = 0xFFFF
+
+
+def fit_file_with_laps(laps: list[tuple[int, int, int, int | None, int | None]]) -> bytes:
+    """A FIT file carrying one ``lap`` message per ``(step, seconds, metres, hr, max_hr)``.
+
+    ``step`` is the workout step index the watch recorded the lap under (field 71), or
+    ``NO_STEP``. The lap's average speed is written from its distance and time, the way
+    the watch states it; ``None`` heart rates are written as the field's invalid marker.
+    Built here rather than committed as a captured file, because a run's file carries
+    GPS (AGENTS.md 2).
+    """
+    # Fields: 71 wkt_step_index (uint16), 8 total_timer_time (uint32 ms), 9 total_distance
+    # (uint32 cm), 110 enhanced_avg_speed (uint32 mm/s), 15 avg_heart_rate (uint8),
+    # 16 max_heart_rate (uint8).
+    definition = (
+        bytes([0x40, 0x00, 0x00])
+        + struct.pack("<H", 19)
+        + bytes([6, 71, 2, 0x84, 8, 4, 0x86, 9, 4, 0x86, 110, 4, 0x86, 15, 1, 0x02, 16, 1, 0x02])
+    )
+    records = b"".join(
+        bytes([0x00])
+        + struct.pack(
+            "<HIII",
+            step,
+            seconds * 1000,
+            metres * 100,
+            round(metres / seconds * 1000) if seconds else 0xFFFFFFFF,
+        )
+        + bytes([0xFF if hr is None else hr, 0xFF if max_hr is None else max_hr])
+        for step, seconds, metres, hr, max_hr in laps
+    )
+    body = definition + records
+    header = struct.pack("<BBHI4sH", 14, 0x20, 2140, len(body), b".FIT", 0)
+    return header + body + struct.pack("<H", 0)
+
+
 def hr_stream(samples: list[int]) -> list[dict]:
     return [{"type": "heartrate", "data": samples}]
 

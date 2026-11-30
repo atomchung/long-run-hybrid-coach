@@ -104,6 +104,13 @@ def _walk(node: Any, key: str, into: set[str]) -> None:
             node.get("effort_fields"), list
         ):
             _walk_segment_rows(node["effort_fields"], node["efforts"], into)
+        # `repetition_execution` declares its columns once, at the top, for rows that
+        # sit two levels down -- one list per step of each repeat block (issue #562).
+        if isinstance(node.get("rep_fields"), list) and isinstance(node.get("repeats"), list):
+            for block in node["repeats"]:
+                for step in (block.get("steps") or []) if isinstance(block, dict) else []:
+                    if isinstance(step, dict) and isinstance(step.get("reps"), list):
+                        _walk_segment_rows(node["rep_fields"], step["reps"], into)
         return
     if isinstance(node, list):
         for value in node:

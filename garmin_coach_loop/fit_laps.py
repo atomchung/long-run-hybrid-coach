@@ -33,6 +33,7 @@ from __future__ import annotations
 from typing import Any
 
 from .fit_sets import FitParseError, iter_messages
+from .validation import REPETITION_ROW_FIELDS
 
 LAP_MESSAGE = 19
 
@@ -50,11 +51,9 @@ WORKOUT_ENDED_STEP_INDEX = 0xFFFF
 
 _INVALID = {1: 0xFF, 2: 0xFFFF, 4: 0xFFFFFFFF}
 
-# The order every repetition row is read in. One row per occurrence of a step inside
-# a repeat block; ``rep`` is which pass through the block it was.
-REPETITION_ROW_FIELDS = (
-    "rep", "timer_sec", "distance_m", "pace_sec_per_km", "average_hr", "max_hr",
-)
+# One row per occurrence of a step inside a repeat block, in the order the contract
+# declares (``validation.REPETITION_ROW_FIELDS``); ``rep`` is which pass through the
+# block it was.
 
 
 class StepIndexMismatch(ValueError):

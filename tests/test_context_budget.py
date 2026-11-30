@@ -150,6 +150,10 @@ FIELD_BUDGETS: dict[str, int] = {
     # -- not from a fixture that happens to read fewer.
     "run_drift": 1_200,
     "set_structure": 1_100,
+    # One session, the latest structured run of the week, so it does not grow with how
+    # much the athlete trains -- only with how many repetitions that session held. Set
+    # from a twenty-segment session's eighteen rows, measured at 1,002 (issue #562).
+    "repetition_execution": 1_100,
     # The weekly running rows are the half of this field that grows, and issue #101's
     # merge widened them twice over: every week now names the sources it rests on (413
     # characters across the eight this fixture holds), and the weeks reach back as far as
@@ -211,7 +215,14 @@ FIELD_BUDGETS: dict[str, int] = {
 # The fixture is a maximal athlete -- six weeks at ten sessions a week, a year of
 # imported history, an interval session of twenty segments, every optional group present
 # -- so the gap between the two is headroom, not slack.
-MAX_CONTEXT_CHARACTERS = 66_000
+#
+# Raised by 1,000 for `repetition_execution` (issue #562), measured at 1,002 on this
+# fixture with 17 left before it (`best_efforts`, issue #563, had taken 336 of the 353):
+# nothing already here could pay for it without losing evidence a coach reads, and the
+# owner accepted the cost on every `today` read the field lands in. ``MAX_CLIENT_RESULT_CHARACTERS`` stays at 66,000: a client read over
+# it is refused with the pointer to a narrower read, the path the quality-cadence
+# fixture below already takes.
+MAX_CONTEXT_CHARACTERS = 67_000
 
 # What one row of `cycle_sessions` costs in *keys*: every key the builder can emit
 # present at once, with the one provider-supplied free-text field held at a fixed
@@ -544,6 +555,37 @@ def _domain() -> context_core.SourceDomain:
                     for offset in (14, 17, 21, 24)
                 ),
             ],
+        },
+        # The same interval session as the full-detail one above, read by the watch's
+        # step index: twenty segments are a warm-up, nine passes of a repetition and its
+        # recovery, and a cool-down, so eighteen rows (issue #562).
+        repetition_execution={
+            "source": "intervals-icu-api",
+            "activity_id": "intervals:i300008",
+            "date": "2026-01-08",
+            "planned_session_id": "run-2026-01-08-quality",
+            "recorded_indoors": False,
+            "rep_fields": list(validation.REPETITION_ROW_FIELDS),
+            "repeats": [{
+                "repetitions": 9,
+                "steps": [
+                    {
+                        "name": "1公里",
+                        "duration": {"kind": "distance", "meters": 1000},
+                        "target": {
+                            "kind": "pace", "unit": "sec_per_km",
+                            "low_seconds_per_km": 300, "high_seconds_per_km": 310,
+                        },
+                        "reps": [[rep, 305, 1000, 305, 168, 176] for rep in range(1, 10)],
+                    },
+                    {
+                        "name": "慢跑恢復",
+                        "duration": {"kind": "time", "seconds": 120},
+                        "target": {"kind": "open"},
+                        "reps": [[rep, 120, 250, 480, 150, 160] for rep in range(1, 10)],
+                    },
+                ],
+            }],
         },
         run_drift={
             "source": "intervals-icu-api",

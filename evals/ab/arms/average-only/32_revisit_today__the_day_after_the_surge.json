@@ -1,0 +1,24 @@
+{
+  "arm": "average-only",
+  "captured_at_head": "3acec93c62e7a0dad890bd4cd882a56ea7b82d9e",
+  "commit": null,
+  "note": "Built from this checkout with the scenario fixture serving no segments for the activity: segment_execution and unknowns are exactly what the builder emits then. Nothing else in the build differs.",
+  "overlay": {
+    "repetition_execution": null,
+    "segment_execution": null,
+    "unknowns": [
+      "available_days_not_confirmed",
+      "session_minutes_not_confirmed",
+      "red_flags_not_confirmed",
+      "sleep_data_unavailable",
+      "hrv_data_unavailable",
+      "resting_hr_unavailable",
+      "strength_execution: no local strength log configured; recent lift execution unverified",
+      "recovery_signals: the connected account holds no recovery readings for this window and none were supplied; recent recovery state unverified",
+      "training_history: no long-range athlete-reported training history recorded; a multi-month or year-over-year trend is not observable -- do not infer one from the last six weeks alone",
+      "segment_execution: no per-segment execution available; recent quality sessions readable only as whole-session averages"
+    ]
+  },
+  "scenario": "32_revisit_today__the_day_after_the_surge",
+  "untouched_sha256": "804d79dd18684919b5ecac1cdfed9f6895998c708bb172fe7df3f61ac4e2dcfd"
+}

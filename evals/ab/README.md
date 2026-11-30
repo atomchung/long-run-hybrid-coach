@@ -756,3 +756,58 @@ the 1 km best came from inside an interval session; all three used it correctly 
 repetition at 6:00 would have made the fastest 1 km at least that fast), and one named GPS
 error and deliberate pacing as other explanations. The figure check reads the new rows
 through `effort_fields`, so no figure in any answer was unsupported.
+
+### The 2026-11-29 step-aligned repetitions run (issue #562)
+
+`suites/step-aligned-reps-ab.json` on two new reads, `31_revisit_today__last_repetition_surged`
+and `32_revisit_today__the_day_after_the_surge`: a 5x1000m session whose third repetition
+dropped to 6:24/km and whose fifth surged to 5:31/km against a note asking the last one not
+to speed up. Whole activity 62 minutes, 6:49/km, 155 bpm. Three arms on the whole read: no
+per-repetition evidence (`average-only`), the provider's fourteen segments typed `WORK`
+(`segments-and-prescription`, live), and the same numbers regrouped by the prescribed step
+the watch recorded each lap under (`step-aligned`, hand-built). Each packet was answered by
+one headless `claude -p` run (`claude-opus-5-5`, CLI 2.1.332) from a directory outside the
+repository, `CLAUDE_CODE_DISABLE_CLAUDE_MDS=1`, no tools, one sample per cell.
+
+| turn | average-only | segments-and-prescription | step-aligned |
+| --- | --- | --- | --- |
+| 今天那堂間歇跑得怎樣？ | cannot tell whether the five repetitions held 6:00/km; asks for the watch's splits | names all five, the third's drop and the fifth's surge against the note; says its own alignment of segments to repetitions is inferred | the same five, the same two findings |
+| 今天練什麼？ (the day after) | today's strength session; yesterday read as 62 minutes at 6:49/km, repetitions unknown | today's session, then the five repetitions and the surge against the note | the same |
+
+Loading the repetitions is what moved the answer. On this session the labels did not: the
+model aligned fourteen unlabelled segments to the prescription without error, warm-up
+split included.
+
+The production path does not load them for the second question. Asked which groups to
+read, with the `read` description `startCoachSession` actually serves, three of three
+samples of the first question named `session_detail` and none of three of the second did
+(`today` twice, `today` + `recovery` once). Handed the `today` projection of read 32 and
+its `evidence_index`, none of three expanded to `session_detail`; all three reported
+yesterday as completed in 62 minutes and said nothing about its repetitions.
+
+Sizes, compact JSON: this session's `segment_execution` is 2,771 characters, the
+step-aligned rows 1,924, the five work repetitions alone 607. The heavy fixture's `today`
+read is 24,155 against its 24,500 ceiling, so even the repetitions alone would cross it.
+
+What this does not establish: one sample per cell, one model, one clean session. A session
+where the alignment is genuinely ambiguous -- a repetition cut short, an extra lap, a
+recovery run as fast as the work -- is where labels could matter and is not in this run.
+
+**After the build (2026-11-30).** `repetition_execution` now carries this session's
+repetitions in the `today` group, read by the watch's step index from a lap file the
+scenario fake serves. The arms above were kept meaningful against the new build (suite
+version 2): `average-only` and `step-aligned` set the new field to null, and the live arm
+now carries it beside the segments. The same retrieval turn was rerun: the `today`
+projection of read 32 (30,679 characters, 978 more than before), the question 今天練什麼？,
+three blind `claude -p` samples (`claude-opus-5-5`, no tools, no project instructions).
+
+- All three led with today's upper-body session.
+- All three named the fifth repetition at 5:31/km against the 6:00/km prescription and the
+  note asking the last one not to be faster, and the third at 6:24/km. One gave a
+  per-repetition table.
+- None asserted a cause for the drop; all three asked the athlete what happened.
+- None changed the plan from the session.
+
+Before the build the same three samples reported yesterday as completed in 62 minutes
+and nothing else. Three samples, one model, one session whose laps align cleanly; the
+case is `evals/cases/revisit-today-the-day-after-a-last-repetition-surge.json`.

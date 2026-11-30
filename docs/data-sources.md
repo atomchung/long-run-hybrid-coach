@@ -49,6 +49,23 @@ Carries, and is the only source that carries:
   done as one continuous effort is reported completely by its average pace and
   average heart rate in `recent_actuals`, and reading its auto-laps costs one
   provider request per activity for nothing further.
+- **Repetitions of the latest structured run**, carried as `repetition_execution`
+  in the default read (issue #562). The newest run of the last seven days on a day
+  the plan prescribed a repeat block is read once more, from its original upload:
+  the watch writes every lap under the workout step it was in (FIT lap field
+  `wkt_step_index`), and the product's own step list for that session says which
+  step each index was. Each step of each repeat block gets one row per repetition —
+  timer seconds, metres, the pace the watch's average speed gives, average and max
+  heart rate — and laps the watch split inside one step are summed. Recoveries are
+  listed beside the work, because which step is the work is the coach's reading.
+  Warm-up, cool-down and laps after the workout ended stay in `segment_execution`.
+  Only the original upload carries the index: the FIT file intervals.icu generates
+  on download leaves it empty, which is why this is a second request rather than a
+  reading of the segments. The file holds GPS; only lap messages are parsed, and
+  the bytes are dropped. Null when there was no such run; when there was one and it
+  could not be read, was not recorded against the delivered workout, or recorded
+  steps the plan does not have, `unknowns` says which, and the coach still has
+  `segment_execution`. Verified on Garmin watches only.
 
 An activity whose `type` the product does not plan — a generic `Workout`, a
 `Walk`, a ski day — never enters `recent_actuals`: nothing matches it to a planned

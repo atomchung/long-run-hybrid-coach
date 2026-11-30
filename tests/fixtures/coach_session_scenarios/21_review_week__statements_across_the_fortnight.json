@@ -618,6 +618,7 @@
           "status": "within_baseline"
         }
       },
+      "repetition_execution": null,
       "reported_activities": {
         "activities": [
           {

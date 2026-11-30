@@ -315,6 +315,21 @@ SEGMENT_EXECUTION_ACTIVITY_OPTIONAL_FIELDS = (
 )
 # The order every `segment_rows` row is read in, and the only order one may declare.
 SEGMENT_ROW_FIELDS = ("provider_type", "distance_m", "moving_time_sec")
+# repetition_execution (issue #562): the latest structured run's repeat blocks, one row
+# per repetition of each step, aligned by the workout step the watch recorded each lap
+# under. Exact keys, and no verdict: the validator checks the arithmetic is numbers and
+# that rows are declared in one order. Which child of a repeat is the work, and whether
+# a fast last repetition went against the session's intent, are readings (AGENTS.md 4).
+REPETITION_EXECUTION_FIELDS = (
+    "source", "activity_id", "date", "planned_session_id", "recorded_indoors",
+    "rep_fields", "repeats",
+)
+REPETITION_BLOCK_FIELDS = ("repetitions", "steps")
+REPETITION_STEP_FIELDS = ("name", "duration", "target", "reps")
+# The order every repetition row is read in, and the only order one may declare.
+REPETITION_ROW_FIELDS = (
+    "rep", "timer_sec", "distance_m", "pace_sec_per_km", "average_hr", "max_hr",
+)
 # run_drift / set_structure: one session's start read against its end, from the same
 # base source. Exact keys, same rationale as above. Neither carries a verdict: this
 # validator checks that the two ends are numbers and stops there, because whether a
@@ -1383,6 +1398,53 @@ def _validate_set_structure(value: Any, field: str, errors: list[str]) -> None:
         _validate_set_structure_activity(raw, f"{field}.activities[{index}]", errors)
 
 
+def _validate_repetition_execution(value: Any, field: str, errors: list[str]) -> None:
+    """Validate the latest structured run's repetitions.
+
+    ``null`` means there was no structured run to read in the window, or it could not
+    be read; the reader names the second case in ``unknowns``. A block with fewer rows
+    than ``repetitions`` is what a session stopped early looks like, and a step with no
+    rows is one the run never reached -- both are valid.
+    """
+    if value is None:
+        return
+    group = _mapping(value, field, errors)
+    _keys(group, field, REPETITION_EXECUTION_FIELDS, errors)
+    _nonempty(group.get("source"), f"{field}.source", errors)
+    _nonempty(group.get("activity_id"), f"{field}.activity_id", errors)
+    _date(group.get("date"), f"{field}.date", errors)
+    _nonempty(group.get("planned_session_id"), f"{field}.planned_session_id", errors)
+    _bool_or_null(group.get("recorded_indoors"), f"{field}.recorded_indoors", errors)
+    if group.get("rep_fields") != list(REPETITION_ROW_FIELDS):
+        errors.append(f"{field}.rep_fields must be {list(REPETITION_ROW_FIELDS)}")
+    for block_index, raw_block in enumerate(_list(group.get("repeats"), f"{field}.repeats", errors)):
+        where = f"{field}.repeats[{block_index}]"
+        block = _mapping(raw_block, where, errors)
+        _keys(block, where, REPETITION_BLOCK_FIELDS, errors)
+        _integer(block.get("repetitions"), f"{where}.repetitions", errors, minimum=1)
+        for step_index, raw_step in enumerate(_list(block.get("steps"), f"{where}.steps", errors)):
+            step_field = f"{where}.steps[{step_index}]"
+            step = _mapping(raw_step, step_field, errors)
+            _keys(step, step_field, REPETITION_STEP_FIELDS, errors)
+            _nonempty(step.get("name"), f"{step_field}.name", errors)
+            _mapping(step.get("duration"), f"{step_field}.duration", errors)
+            _mapping(step.get("target"), f"{step_field}.target", errors)
+            for row_index, row in enumerate(_list(step.get("reps"), f"{step_field}.reps", errors)):
+                row_field = f"{step_field}.reps[{row_index}]"
+                if not isinstance(row, list) or len(row) != len(REPETITION_ROW_FIELDS):
+                    errors.append(
+                        f"{row_field} must be an array of {len(REPETITION_ROW_FIELDS)} values"
+                    )
+                    continue
+                _integer(row[0], f"{row_field}.rep", errors, minimum=1)
+                for name, cell in zip(REPETITION_ROW_FIELDS[1:3], row[1:3]):
+                    _integer(cell, f"{row_field}.{name}", errors, minimum=0)
+                # Absent when the laps carried no speed and no distance, or no heart rate:
+                # null, never zero (AGENTS.md 3).
+                for name, cell in zip(REPETITION_ROW_FIELDS[3:], row[3:]):
+                    _integer_or_null(cell, f"{row_field}.{name}", errors, minimum=1)
+
+
 def _validate_strength_execution(value: Any, field: str, errors: list[str]) -> None:
     """Validate the standalone optional strength_execution evidence group (archived issue #37).
 
@@ -2036,6 +2098,8 @@ def validate_coach_context(context: dict[str, Any]) -> dict[str, Any]:
             # produce is a historical one.
             "run_drift",
             "set_structure",
+            # The same reason, for a field added after every context above was committed.
+            "repetition_execution",
             "body_measurements",
             "reported_activities",
             "subjective_states",
@@ -2552,6 +2616,9 @@ def validate_coach_context(context: dict[str, Any]) -> dict[str, Any]:
     )
     _validate_run_drift(context.get("run_drift"), "context.run_drift", errors)
     _validate_set_structure(context.get("set_structure"), "context.set_structure", errors)
+    _validate_repetition_execution(
+        context.get("repetition_execution"), "context.repetition_execution", errors
+    )
     _validate_segment_execution(
         context.get("segment_execution"), "context.segment_execution", errors
     )

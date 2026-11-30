@@ -159,7 +159,9 @@ class EvidenceReader(Protocol):
 
     def read_domain(self, window: BuildWindow, *, threshold_sec_per_km: int | float | None,
                     structured_dates: frozenset[dt.date], baseline_max_hr: Any,
-                    read_recovery: bool) -> SourceDomain: ...
+                    read_recovery: bool,
+                    structured_runs: dict[dt.date, list[tuple[str, list[dict[str, Any]]]]]
+                    | None = None) -> SourceDomain: ...
 
 
 @dataclass(frozen=True)
@@ -250,6 +252,13 @@ class SourceDomain:
     # "the read failed" (AGENTS.md 3).
     best_efforts: dict[str, Any] | None = None
     best_efforts_read: bool = False
+    # The latest structured run's repetitions, read by the workout step the watch
+    # recorded each lap under (issue #562), or ``None`` when there was none to read or
+    # it could not be read -- the reader names which in ``extra_unknowns``. Apart from
+    # ``segment_execution`` because it is one session aligned to its prescription
+    # rather than the provider's grouping of every recent one, which is what lets it be
+    # small enough for the default read.
+    repetition_execution: dict[str, Any] | None = None
 
 
 # --------------------------------------------------------------------------------------
@@ -977,6 +986,37 @@ def prescribed_reps_dates(sessions: list[dict[str, Any]]) -> frozenset[dt.date]:
         if day is not None:
             days.add(day)
     return frozenset(days)
+
+
+def prescribed_repeat_runs(
+    sessions: list[dict[str, Any]],
+) -> dict[dt.date, list[tuple[str, list[dict[str, Any]]]]]:
+    """Each day's running sessions whose plan holds a repeat block, with their steps.
+
+    What ``repetition_execution`` aligns a run's laps to (issue #562). The watch writes
+    each lap under the index of the workout step it was in, and that index means
+    something only against the step list the product delivered -- the activity file
+    carries no step names of its own. A day holding two such sessions keeps both, so
+    the reader can refuse to guess which one a run was.
+    """
+    runs: dict[dt.date, list[tuple[str, list[dict[str, Any]]]]] = {}
+    for session in sessions:
+        if not isinstance(session, dict) or session.get("sport") != "running":
+            continue
+        plan = session.get("plan")
+        steps = plan.get("steps") if isinstance(plan, dict) else None
+        if not isinstance(steps, list) or not any(
+            isinstance(step, dict) and step.get("kind") == "repeat" for step in steps
+        ):
+            continue
+        day = _safe_date(session.get("scheduled_date"))
+        session_id = session.get("session_id")
+        if day is None or not isinstance(session_id, str):
+            continue
+        runs.setdefault(day, [])
+        if all(existing != session_id for existing, _ in runs[day]):
+            runs[day].append((session_id, steps))
+    return runs
 
 
 def build_window(request: ContextRequest, resolved_now: dt.datetime) -> BuildWindow:
@@ -3340,6 +3380,7 @@ def assemble_context(
         "strength_execution": strength_execution,
         "recovery_signals": recovery_signals,
         "segment_execution": domain.segment_execution,
+        "repetition_execution": domain.repetition_execution,
         "run_drift": domain.run_drift,
         "set_structure": domain.set_structure,
         "movement_history": movement_history,

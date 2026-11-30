@@ -17,6 +17,7 @@
     "GET /activity/i-str-06/file",
     "GET /activity/i-str-05/file",
     "GET /pace-curves?type=Run&curves=r.2026-07-25.2026-09-04",
+    "GET /activity/i-comparison-01/file",
     "GET /sport-settings"
   ],
   "raised": null,
@@ -1139,6 +1140,7 @@
           "status": "within_baseline"
         }
       },
+      "repetition_execution": null,
       "reported_activities": null,
       "reported_recovery": null,
       "review_frame": {
@@ -1184,6 +1186,7 @@
         "session_minutes_not_confirmed",
         "red_flags_not_confirmed",
         "run_drift: 3 older run(s) in the window were not read",
+        "repetition_execution: the structured run on 2026-09-03 was not recorded against the delivered workout's steps; its repetitions are in segment_execution",
         "strength_execution: no local strength log configured; recent lift execution unverified",
         "training_history: no long-range athlete-reported training history recorded; a multi-month or year-over-year trend is not observable -- do not infer one from the last six weeks alone",
         "segment_execution: no per-segment execution available; recent quality sessions readable only as whole-session averages"
@@ -1578,6 +1581,7 @@
       "session_minutes_not_confirmed",
       "red_flags_not_confirmed",
       "run_drift: 3 older run(s) in the window were not read",
+      "repetition_execution: the structured run on 2026-09-03 was not recorded against the delivered workout's steps; its repetitions are in segment_execution",
       "strength_execution: no local strength log configured; recent lift execution unverified",
       "training_history: no long-range athlete-reported training history recorded; a multi-month or year-over-year trend is not observable -- do not infer one from the last six weeks alone",
       "segment_execution: no per-segment execution available; recent quality sessions readable only as whole-session averages"
