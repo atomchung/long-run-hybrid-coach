@@ -1211,8 +1211,13 @@
       "subjective_states": null,
       "timezone": "Asia/Taipei",
       "training_breaks": null,
+      "training_habits": {
+        "days": null,
+        "sports": null,
+        "weekly_hours": null
+      },
       "training_history": null,
-      "training_preferences": null,
+      "training_notes": null,
       "unknowns": [
         "available_days_not_confirmed",
         "session_minutes_not_confirmed",
@@ -1221,7 +1226,97 @@
         "strength_execution: no local strength log configured; recent lift execution unverified",
         "training_history: no long-range athlete-reported training history recorded; a multi-month or year-over-year trend is not observable -- do not infer one from the last six weeks alone",
         "segment_execution: no per-segment execution available; recent quality sessions readable only as whole-session averages"
-      ]
+      ],
+      "weekly_training": {
+        "weeks": [
+          {
+            "sources": [
+              "provider_actual"
+            ],
+            "sports": {
+              "running": {
+                "minutes": 89,
+                "sessions": 2
+              },
+              "strength": {
+                "minutes": 50,
+                "sessions": 1
+              }
+            },
+            "through": "2026-09-04",
+            "week_start": "2026-08-31"
+          },
+          {
+            "sources": [
+              "provider_actual"
+            ],
+            "sports": {
+              "running": {
+                "minutes": 199,
+                "sessions": 3
+              },
+              "strength": {
+                "minutes": 96,
+                "sessions": 2
+              }
+            },
+            "through": "2026-08-30",
+            "week_start": "2026-08-24"
+          },
+          {
+            "sources": [
+              "provider_actual"
+            ],
+            "sports": {
+              "running": {
+                "minutes": 195,
+                "sessions": 3
+              },
+              "strength": {
+                "minutes": 97,
+                "sessions": 2
+              }
+            },
+            "through": "2026-08-23",
+            "week_start": "2026-08-17"
+          },
+          {
+            "sources": [
+              "provider_actual"
+            ],
+            "sports": {
+              "running": {
+                "minutes": 183,
+                "sessions": 3
+              },
+              "strength": {
+                "minutes": 96,
+                "sessions": 2
+              }
+            },
+            "through": "2026-08-16",
+            "week_start": "2026-08-10"
+          },
+          {
+            "sources": [
+              "provider_actual"
+            ],
+            "sports": {},
+            "through": "2026-08-09",
+            "week_start": "2026-08-03"
+          },
+          {
+            "sources": [
+              "provider_actual"
+            ],
+            "sports": {},
+            "through": "2026-08-02",
+            "week_start": "2026-07-27"
+          }
+        ],
+        "window_end": "2026-09-04",
+        "window_start": "2026-07-27"
+      }
     },
     "context_id": "ctx-20260904-083000",
     "delivery": {

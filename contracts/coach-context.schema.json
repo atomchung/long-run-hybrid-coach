@@ -450,6 +450,17 @@
         "$ref": "#/$defs/baseline_evidence_row"
       }
     },
+    "weekly_training": {
+      "description": "Sessions and minutes per sport for each natural week, newest first, from the provider and the athlete's own records together -- what the habits are read against. A week appears only where a source covers it, and the first week none covers ends the list. Null when no week is covered. Optional so a context built before the field existed still validates.",
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "$ref": "#/$defs/weekly_training"
+        }
+      ]
+    },
     "best_efforts": {
       "description": "The fastest continuous run the provider recorded at 1, 5 and 10 km over the activity window, each with the run it came from: observations, never a threshold. null when the read was made and failed (unknowns says why), absent when the source has no such read. A best effort is the fastest the athlete happened to run, which reads slower than their ability when nothing in the window was run hard. Over a distance longer than one repetition it can come from inside an interval session and then includes the recoveries between repetitions, so read the source run before comparing it to a continuous pace. Indoor rows rest on a treadmill's distance. What an effort says about athlete_baseline.threshold_pace_sec_per_km is the coach's reading.",
       "anyOf": [
@@ -726,14 +737,18 @@
         }
       ]
     },
-    "training_preferences": {
-      "description": "How the athlete says they like to train — Friday quality runs, five strength sessions, chest-back-legs — or null when they have stated none. Optional so a context built before the field existed still validates. A starting point the coach may depart from with a reason, never a constraint: no validator reads these, and nothing here compares one against recent_actuals or cycle_sessions. A divergence between a stated habit and what was actually trained is visible from evidence already in this context and is the coach's to raise — the athlete owns whether the habit itself changes, and nothing infers that it lapsed. A pattern read out of history is not here and never becomes one: only what the athlete stated is.",
+    "training_habits": {
+      "description": "The athlete's habits: only what the schedule cannot tell -- the days they can train, about how much time a week, and which sports. Each slot is null until recorded, or holds its value, where it came from and when. Planning starts from them. How often each sport is trained, which day carries what, paces, loads and the sessions themselves are the schedule, read from weekly_training and cycle_sessions. Optional so a context built before the field existed still validates.",
+      "$ref": "#/$defs/training_habits"
+    },
+    "training_notes": {
+      "description": "Notes for a period the athlete stated -- an injury or a return from one, a break, travel, a busy stretch, a standing instruction about how they train or record -- respected while they stand, or null when none is on record. Optional so a context built before the field existed still validates.",
       "anyOf": [
         {
           "type": "null"
         },
         {
-          "$ref": "#/$defs/training_preferences"
+          "$ref": "#/$defs/training_notes"
         }
       ]
     },
@@ -3202,6 +3217,342 @@
         }
       }
     },
+    "habit_basis": {
+      "description": "Where the slot came from: athlete_stated is the athlete's word; observed_from_training is what recent training showed when it was recorded.",
+      "enum": [
+        "athlete_stated",
+        "observed_from_training"
+      ]
+    },
+    "training_habits": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "days",
+        "weekly_hours",
+        "sports"
+      ],
+      "properties": {
+        "days": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "value",
+                "basis",
+                "recorded_at"
+              ],
+              "properties": {
+                "value": {
+                  "description": "The weekdays the athlete can train, and the ones they cannot.",
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "available_days",
+                    "unavailable_days"
+                  ],
+                  "properties": {
+                    "available_days": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "coach-context.schema.json#/$defs/day"
+                      }
+                    },
+                    "unavailable_days": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "coach-context.schema.json#/$defs/day"
+                      }
+                    }
+                  }
+                },
+                "basis": {
+                  "$ref": "coach-context.schema.json#/$defs/habit_basis"
+                },
+                "recorded_at": {
+                  "description": "When the slot was last recorded.",
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            }
+          ]
+        },
+        "weekly_hours": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "value",
+                "basis",
+                "recorded_at"
+              ],
+              "properties": {
+                "value": {
+                  "description": "About how much time a week, in hours: low, and high when it is a range (null when it is one figure).",
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "low",
+                    "high"
+                  ],
+                  "properties": {
+                    "low": {
+                      "type": "number",
+                      "exclusiveMinimum": 0,
+                      "maximum": 168
+                    },
+                    "high": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "exclusiveMinimum": 0,
+                      "maximum": 168
+                    }
+                  }
+                },
+                "basis": {
+                  "$ref": "coach-context.schema.json#/$defs/habit_basis"
+                },
+                "recorded_at": {
+                  "description": "When the slot was last recorded.",
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            }
+          ]
+        },
+        "sports": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "value",
+                "basis",
+                "recorded_at"
+              ],
+              "properties": {
+                "value": {
+                  "description": "The sports the athlete trains.",
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "enum": [
+                      "cycling",
+                      "hiking",
+                      "mobility",
+                      "recovery",
+                      "rowing",
+                      "running",
+                      "strength",
+                      "swimming"
+                    ]
+                  }
+                },
+                "basis": {
+                  "$ref": "coach-context.schema.json#/$defs/habit_basis"
+                },
+                "recorded_at": {
+                  "description": "When the slot was last recorded.",
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "training_notes": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source",
+        "notes"
+      ],
+      "properties": {
+        "source": {
+          "type": "string",
+          "minLength": 1
+        },
+        "notes": {
+          "description": "Newest first.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "topic",
+              "statement",
+              "starts_on",
+              "review_on",
+              "recorded_at",
+              "review_due"
+            ],
+            "properties": {
+              "topic": {
+                "description": "What the note is about, and the identity a restatement replaces.",
+                "type": "string",
+                "minLength": 1
+              },
+              "statement": {
+                "description": "The note in the athlete's own words.",
+                "type": "string",
+                "minLength": 1
+              },
+              "starts_on": {
+                "description": "The day the note starts. A note recorded before notes carried dates starts on the day it was recorded.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date"
+              },
+              "review_on": {
+                "description": "The day to look at the note again, or null when none was given.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date"
+              },
+              "recorded_at": {
+                "description": "When the note was last stated.",
+                "type": "string",
+                "format": "date-time"
+              },
+              "review_due": {
+                "description": "True when review_on is on or before this read's date, or, with no review_on, when the note was last stated before the current cycle started. A due note is one to look at with the athlete: whether it still stands.",
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      }
+    },
+    "weekly_training": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "window_start",
+        "window_end",
+        "weeks"
+      ],
+      "properties": {
+        "window_start": {
+          "type": "string",
+          "format": "date"
+        },
+        "window_end": {
+          "type": "string",
+          "format": "date"
+        },
+        "weeks": {
+          "description": "Natural Monday-to-Sunday weeks, newest first, up to eight.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "week_start",
+              "through",
+              "sources",
+              "sports"
+            ],
+            "properties": {
+              "week_start": {
+                "type": "string",
+                "format": "date"
+              },
+              "through": {
+                "description": "The last day counted; the current week is counted through today.",
+                "type": "string",
+                "format": "date"
+              },
+              "sources": {
+                "description": "The sources that cover this week. When the provider is among them, a sport absent from sports was not trained that week; when only the athlete's own records cover it, a sport absent from sports is unknown.",
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "sports": {
+                "description": "Sessions and minutes per sport, keyed by sport.",
+                "type": "object",
+                "propertyNames": {
+                  "enum": [
+                    "cycling",
+                    "hiking",
+                    "mobility",
+                    "recovery",
+                    "rowing",
+                    "running",
+                    "strength",
+                    "swimming"
+                  ]
+                },
+                "additionalProperties": {
+                  "$ref": "#/$defs/weekly_training_tally"
+                }
+              },
+              "unmapped_types": {
+                "description": "Sessions and minutes for activities of a type no sport here maps, keyed by the provider's own type name, from the provider's read. Absent when the week holds none.",
+                "type": "object",
+                "additionalProperties": {
+                  "$ref": "#/$defs/weekly_training_tally"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "weekly_training_tally": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sessions",
+        "minutes"
+      ],
+      "properties": {
+        "sessions": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "minutes": {
+          "description": "Total over the sessions that stated a duration; null when none did.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "sessions_missing_minutes": {
+          "description": "How many sessions stated no duration and are left out of minutes. Absent when none.",
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
     "subjective_states": {
       "type": "object",
       "additionalProperties": false,
@@ -3247,49 +3598,6 @@
               },
               "recorded_at": {
                 "description": "When they said it. Age is context the coach weighs, never expiry: a statement does not stop having been made.",
-                "type": "string",
-                "format": "date-time"
-              }
-            }
-          }
-        }
-      }
-    },
-    "training_preferences": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "source",
-        "preferences"
-      ],
-      "properties": {
-        "source": {
-          "type": "string",
-          "minLength": 1
-        },
-        "preferences": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "topic",
-              "statement",
-              "recorded_at"
-            ],
-            "properties": {
-              "topic": {
-                "description": "What the habit is about, and the identity a later restatement lands on.",
-                "type": "string",
-                "minLength": 1
-              },
-              "statement": {
-                "description": "The habit, in the athlete's own words. Free text and unparsed — a machine-readable habit is one something starts checking plans against, and a preference that can fail a plan has become a constraint.",
-                "type": "string",
-                "minLength": 1
-              },
-              "recorded_at": {
-                "description": "When the athlete stated it. Only they change or drop it: a habit is not inferred to have lapsed from their having stopped doing it.",
                 "type": "string",
                 "format": "date-time"
               }

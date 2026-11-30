@@ -657,8 +657,13 @@
       "subjective_states": null,
       "timezone": "Asia/Taipei",
       "training_breaks": null,
+      "training_habits": {
+        "days": null,
+        "sports": null,
+        "weekly_hours": null
+      },
       "training_history": null,
-      "training_preferences": null,
+      "training_notes": null,
       "unknowns": [
         "available_days_not_confirmed",
         "session_minutes_not_confirmed",
@@ -669,7 +674,66 @@
         "strength_execution: no local strength log configured; recent lift execution unverified",
         "recovery_signals: the connected account holds no recovery readings for this window and none were supplied; recent recovery state unverified",
         "training_history: no long-range athlete-reported training history recorded; a multi-month or year-over-year trend is not observable -- do not infer one from the last six weeks alone"
-      ]
+      ],
+      "weekly_training": {
+        "weeks": [
+          {
+            "sources": [
+              "provider_actual"
+            ],
+            "sports": {
+              "running": {
+                "minutes": 62,
+                "sessions": 1
+              }
+            },
+            "through": "2026-08-13",
+            "week_start": "2026-08-10"
+          },
+          {
+            "sources": [
+              "provider_actual"
+            ],
+            "sports": {},
+            "through": "2026-08-09",
+            "week_start": "2026-08-03"
+          },
+          {
+            "sources": [
+              "provider_actual"
+            ],
+            "sports": {},
+            "through": "2026-08-02",
+            "week_start": "2026-07-27"
+          },
+          {
+            "sources": [
+              "provider_actual"
+            ],
+            "sports": {},
+            "through": "2026-07-26",
+            "week_start": "2026-07-20"
+          },
+          {
+            "sources": [
+              "provider_actual"
+            ],
+            "sports": {},
+            "through": "2026-07-19",
+            "week_start": "2026-07-13"
+          },
+          {
+            "sources": [
+              "provider_actual"
+            ],
+            "sports": {},
+            "through": "2026-07-12",
+            "week_start": "2026-07-06"
+          }
+        ],
+        "window_end": "2026-08-13",
+        "window_start": "2026-07-06"
+      }
     },
     "context_id": "ctx-20260813-080000",
     "delivery": {

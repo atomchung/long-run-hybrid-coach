@@ -46,11 +46,17 @@ from tests.test_gateway import (
 # cycle_sessions row naming its cycle. Measured at 27,857, 32,677, 32,223 and 54,175, each
 # over its previous ceiling. What it buys is a week planned from where the last sessions
 # of a kind left off, across the cycle boundary.
+#
+# Raised again for the second stage of issue #575: `weekly_training` in `week` and `cycle`
+# (sessions and minutes per sport for each of up to eight weeks) and the three habit
+# slots and the notes for a period in the core, in place of the preferences. Measured at
+# 28,050, 33,570, 33,081 and 55,139. What it buys is a habit -- days, weekly time,
+# sports -- read beside the weeks it is about.
 CANDIDATE_CEILINGS: dict[str, int] = {
-    "what_should_i_do_today": 28_000,
-    "correct_a_goal_then_move_thursday": 32_800,
-    "how_did_thursdays_session_go": 32_400,
-    "review_the_week_and_roll_it": 54_300,
+    "what_should_i_do_today": 28_200,
+    "correct_a_goal_then_move_thursday": 33_700,
+    "how_did_thursdays_session_go": 33_200,
+    "review_the_week_and_roll_it": 55_300,
 }
 
 # The one journey the candidate arm does not win, and by how much. A day question

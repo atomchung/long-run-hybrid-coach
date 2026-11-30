@@ -2146,7 +2146,12 @@ def validate_coach_context(context: dict[str, Any]) -> dict[str, Any]:
             "subjective_states",
             "reported_recovery",
             "long_term_goals",
+            # Carried by contexts committed before habits and notes replaced it; current
+            # builds write the two fields below instead.
             "training_preferences",
+            "training_habits",
+            "training_notes",
+            "weekly_training",
             "training_history",
             "training_breaks",
             "evidence_expectations",

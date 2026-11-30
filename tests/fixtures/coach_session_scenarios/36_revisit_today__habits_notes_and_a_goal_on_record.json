@@ -187,8 +187,14 @@
       },
       "body_measurements": null,
       "constraints": {
-        "availability_source": null,
-        "available_days": [],
+        "availability_source": "athlete_evidence",
+        "available_days": [
+          "mon",
+          "tue",
+          "thu",
+          "fri",
+          "sat"
+        ],
         "equipment_changed": null,
         "leg_fatigue": "unknown",
         "red_flags": {
@@ -201,7 +207,9 @@
         "schedule_changed": null,
         "session_minutes": null,
         "soreness": "unknown",
-        "unavailable_days": [],
+        "unavailable_days": [
+          "sun"
+        ],
         "week_constraints": []
       },
       "context_id": "ctx-20260813-080000",
@@ -425,39 +433,71 @@
       "subjective_states": null,
       "timezone": "Asia/Taipei",
       "training_breaks": null,
+      "training_habits": {
+        "days": {
+          "basis": "athlete_stated",
+          "recorded_at": "2026-07-06T21:00:00Z",
+          "value": {
+            "available_days": [
+              "mon",
+              "tue",
+              "thu",
+              "fri",
+              "sat"
+            ],
+            "unavailable_days": [
+              "sun"
+            ]
+          }
+        },
+        "sports": {
+          "basis": "athlete_stated",
+          "recorded_at": "2026-07-20T21:00:00Z",
+          "value": [
+            "running",
+            "strength"
+          ]
+        },
+        "weekly_hours": {
+          "basis": "observed_from_training",
+          "recorded_at": "2026-08-03T21:00:00Z",
+          "value": {
+            "high": 8,
+            "low": 6
+          }
+        }
+      },
       "training_history": null,
-      "training_preferences": {
-        "preferences": [
+      "training_notes": {
+        "notes": [
           {
-            "recorded_at": "2026-08-17T21:00:00Z",
-            "statement": "長跑喜歡在河濱跑，不喜歡在跑步機上跑",
-            "topic": "long_run_place"
-          },
-          {
-            "recorded_at": "2026-07-06T21:00:00Z",
-            "statement": "習慣週五品質跑",
-            "topic": "quality_day"
+            "recorded_at": "2026-08-09T21:00:00Z",
+            "review_due": true,
+            "review_on": "2026-08-12",
+            "starts_on": "2026-08-10",
+            "statement": "八月中出差到 12 號，只有飯店健身房",
+            "topic": "travel"
           },
           {
             "recorded_at": "2026-08-03T21:00:00Z",
-            "statement": "週日完全休息，不跑也不練",
-            "topic": "rest_day"
+            "review_due": false,
+            "review_on": "2026-08-24",
+            "starts_on": "2026-08-03",
+            "statement": "右膝術後回來，跑量慢慢加",
+            "topic": "knee"
           },
           {
             "recorded_at": "2026-07-20T21:00:00Z",
-            "statement": "每週重訓五次",
-            "topic": "strength_frequency"
-          },
-          {
-            "recorded_at": "2026-07-20T21:00:00Z",
-            "statement": "胸、背、腿輪流練",
-            "topic": "strength_split"
+            "review_due": true,
+            "review_on": null,
+            "starts_on": "2026-07-21",
+            "statement": "重訓只記部位，不記重量",
+            "topic": "recording"
           }
         ],
         "source": "athlete_reported"
       },
       "unknowns": [
-        "available_days_not_confirmed",
         "session_minutes_not_confirmed",
         "red_flags_not_confirmed",
         "sleep_data_unavailable",
@@ -467,7 +507,61 @@
         "recovery_signals: the connected account holds no recovery readings for this window and none were supplied; recent recovery state unverified",
         "training_history: no long-range athlete-reported training history recorded; a multi-month or year-over-year trend is not observable -- do not infer one from the last six weeks alone",
         "segment_execution: no per-segment execution available; recent quality sessions readable only as whole-session averages"
-      ]
+      ],
+      "weekly_training": {
+        "weeks": [
+          {
+            "sources": [
+              "provider_actual"
+            ],
+            "sports": {},
+            "through": "2026-08-13",
+            "week_start": "2026-08-10"
+          },
+          {
+            "sources": [
+              "provider_actual"
+            ],
+            "sports": {},
+            "through": "2026-08-09",
+            "week_start": "2026-08-03"
+          },
+          {
+            "sources": [
+              "provider_actual"
+            ],
+            "sports": {},
+            "through": "2026-08-02",
+            "week_start": "2026-07-27"
+          },
+          {
+            "sources": [
+              "provider_actual"
+            ],
+            "sports": {},
+            "through": "2026-07-26",
+            "week_start": "2026-07-20"
+          },
+          {
+            "sources": [
+              "provider_actual"
+            ],
+            "sports": {},
+            "through": "2026-07-19",
+            "week_start": "2026-07-13"
+          },
+          {
+            "sources": [
+              "provider_actual"
+            ],
+            "sports": {},
+            "through": "2026-07-12",
+            "week_start": "2026-07-06"
+          }
+        ],
+        "window_end": "2026-08-13",
+        "window_start": "2026-07-06"
+      }
     },
     "context_id": "ctx-20260813-080000",
     "delivery": {
@@ -994,7 +1088,6 @@
     },
     "status": "passed",
     "unknowns": [
-      "available_days_not_confirmed",
       "session_minutes_not_confirmed",
       "red_flags_not_confirmed",
       "sleep_data_unavailable",
@@ -1018,5 +1111,5 @@
       ]
     }
   },
-  "scenario": "36_revisit_today__five_preferences_and_a_goal_on_record"
+  "scenario": "36_revisit_today__habits_notes_and_a_goal_on_record"
 }

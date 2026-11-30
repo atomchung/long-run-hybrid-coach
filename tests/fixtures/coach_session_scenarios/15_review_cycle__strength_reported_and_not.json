@@ -882,6 +882,11 @@
       "subjective_states": null,
       "timezone": "Asia/Taipei",
       "training_breaks": null,
+      "training_habits": {
+        "days": null,
+        "sports": null,
+        "weekly_hours": null
+      },
       "training_history": {
         "earliest_observed_month": "2026-08",
         "months": [
@@ -937,7 +942,7 @@
         "source": "athlete_reported",
         "truncated": false
       },
-      "training_preferences": null,
+      "training_notes": null,
       "unknowns": [
         "available_days_not_confirmed",
         "session_minutes_not_confirmed",
@@ -945,7 +950,68 @@
         "segment_execution: no per-segment execution available; recent quality sessions readable only as whole-session averages",
         "goal_context.measurement: this cycle names no reference session and no measurement week, so nothing in it is scheduled to be read as its comparison; a first plan could not name one -- declaring one is a goal change: declare cycle scope, which may include the week changes",
         "movement_history: 輔助引體 matched no baseline entry by name; baselines with no observations in this window: pull-up -- if any pair names one lift, only the athlete can join them"
-      ]
+      ],
+      "weekly_training": {
+        "weeks": [
+          {
+            "sources": [
+              "provider_actual"
+            ],
+            "sports": {},
+            "through": "2026-09-04",
+            "week_start": "2026-08-31"
+          },
+          {
+            "sources": [
+              "provider_actual"
+            ],
+            "sports": {},
+            "through": "2026-08-30",
+            "week_start": "2026-08-24"
+          },
+          {
+            "sources": [
+              "provider_actual"
+            ],
+            "sports": {},
+            "through": "2026-08-23",
+            "week_start": "2026-08-17"
+          },
+          {
+            "sources": [
+              "provider_actual",
+              "athlete_reported"
+            ],
+            "sports": {
+              "strength": {
+                "minutes": null,
+                "sessions": 3,
+                "sessions_missing_minutes": 3
+              }
+            },
+            "through": "2026-08-16",
+            "week_start": "2026-08-10"
+          },
+          {
+            "sources": [
+              "provider_actual"
+            ],
+            "sports": {},
+            "through": "2026-08-09",
+            "week_start": "2026-08-03"
+          },
+          {
+            "sources": [
+              "provider_actual"
+            ],
+            "sports": {},
+            "through": "2026-08-02",
+            "week_start": "2026-07-27"
+          }
+        ],
+        "window_end": "2026-09-04",
+        "window_start": "2026-07-27"
+      }
     },
     "context_id": "ctx-20260904-083000",
     "delivery": {

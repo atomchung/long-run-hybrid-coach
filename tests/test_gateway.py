@@ -4854,6 +4854,10 @@ class OversizedReadRefusalTests(GatewayTestCase):
         projection, this case would pass. It must not.
         """
         context = self._align_plan(copy.deepcopy(self.heavy))
+        # The case needs a projection just under the ceiling. The heavy fixture's whole
+        # projection crossed it on its own once weekly_training landed (issue #575), so
+        # that one field is left out of this copy; the field is optional in a context.
+        context.pop("weekly_training", None)
         view, _ = context_view.project_context(context, context_view.ALL_GROUPS)
         self.assertLess(self._size(view), MAX_CLIENT_RESULT_CHARACTERS)
 
@@ -10302,22 +10306,45 @@ class AthleteEvidenceRouteTests(GatewayTestCase):
         self.assertEqual([("VO2max", "50", "2027-06-30")],
                          [(g["metric"], g["target"], g["target_date"]) for g in goals])
 
-    def test_a_stated_habit_answers_a_later_conversation_and_constrains_nothing(self):
+    def test_a_stated_note_answers_a_later_conversation_and_constrains_nothing(self):
         status, payload = self.training_preference(
-            {"topic": "重訓頻率", "statement": "每週想重訓五次"}
+            {"topic": "膝蓋", "statement": "右膝術後，跑量慢慢加", "review_on": "2026-02-01"}
         )
         self.assertEqual(200, status, payload)
+        self.assertEqual("2026-02-01", payload["note"]["review_on"])
+        # Today in the athlete's timezone when no start is given.
+        self.assertIsNotNone(payload["note"]["starts_on"])
 
         _, session = self.session()
 
         context = session["context"]
+        [note] = context["training_notes"]["notes"]
         self.assertEqual(
-            "每週想重訓五次", context["training_preferences"]["preferences"][0]["statement"]
+            ("右膝術後，跑量慢慢加", "2026-02-01"), (note["statement"], note["review_on"])
         )
-        # A habit is not availability and not a red flag: it reaches the coach as
-        # something to plan from, and nothing in constraints moved because of it.
+        # A note is not availability and not a red flag: it reaches the coach as
+        # something to plan around, and nothing in constraints moved because of it.
         self.assertEqual([], context["constraints"]["week_constraints"])
         self.assertIsNone(context["constraints"]["availability_source"])
+
+    def test_habit_slots_answer_a_later_conversation_one_slot_at_a_time(self):
+        status, payload = self.availability(
+            {"recurring": {"available_days": ["mon", "thu"], "sports": ["running"]}}
+        )
+        self.assertEqual(200, status, payload)
+        status, payload = self.availability(
+            {"recurring": {"weekly_hours": {"low": 5, "high": 6},
+                           "basis": "observed_from_training"}}
+        )
+        self.assertEqual(200, status, payload)
+        self.assertEqual(["mon", "thu"], payload["recurring"]["available_days"])
+
+        _, session = self.session()
+
+        habits = session["context"]["training_habits"]
+        self.assertEqual(["running"], habits["sports"]["value"])
+        self.assertEqual("observed_from_training", habits["weekly_hours"]["basis"])
+        self.assertEqual("athlete_stated", habits["days"]["basis"])
 
     def test_a_travel_week_constrains_this_week_and_leaves_the_habit_standing(self):
         self.training_preference({"topic": "長跑日", "statement": "習慣週日長跑"})
@@ -10336,9 +10363,9 @@ class AthleteEvidenceRouteTests(GatewayTestCase):
 
         self.assertEqual(["出差，只有飯店啞鈴"], context["constraints"]["week_constraints"])
         self.assertNotIn("fri", context["constraints"]["available_days"])
-        # The week that could not honour the habit did not edit the habit.
+        # The week that could not honour the note did not edit the note.
         self.assertEqual(
-            "習慣週日長跑", context["training_preferences"]["preferences"][0]["statement"]
+            "習慣週日長跑", context["training_notes"]["notes"][0]["statement"]
         )
 
     def test_restating_either_replaces_it_and_names_what_it_displaced(self):
@@ -10350,7 +10377,7 @@ class AthleteEvidenceRouteTests(GatewayTestCase):
         self.training_preference({"topic": "長跑日", "statement": "習慣週日長跑"})
         _, preference = self.training_preference({"topic": "長跑日", "statement": "改週六"})
         self.assertEqual("習慣週日長跑", preference["replaced"]["statement"])
-        self.assertEqual(1, len(preference["training_preferences"]))
+        self.assertEqual(1, len(preference["training_notes"]))
 
     def test_correcting_a_goal_through_the_route_keeps_what_the_correction_left_out(self):
         """Issue #383, end to end: the next conversation reads one corrected goal.
@@ -10442,7 +10469,7 @@ class AthleteEvidenceRouteTests(GatewayTestCase):
 
         _, session = self.session()
         self.assertIsNone(session["context"]["long_term_goals"])
-        self.assertIsNone(session["context"]["training_preferences"])
+        self.assertIsNone(session["context"]["training_notes"])
 
     def test_retracting_one_that_is_not_there_says_so_and_names_what_is(self):
         self.long_term_goal({"metric": "VO2max", "target": "50"})
@@ -10486,6 +10513,10 @@ class AthleteEvidenceRouteTests(GatewayTestCase):
             (
                 "training_preference_record",
                 {"topic": "重訓頻率", "statement": "五次", "sessions_per_week": 5},
+            ),
+            (
+                "training_preference_record",
+                {"topic": "膝蓋", "statement": "術後", "review_on": "in two weeks"},
             ),
         )
         for kind, body in cases:
@@ -10714,13 +10745,15 @@ class AthleteEvidenceRouteTests(GatewayTestCase):
         # true when the athlete states them as when a device does, while
         # `recent_actuals` below still holds exactly one row. A group that counts a
         # session and a group that reconciles one are different questions, and only the
-        # second is what a report must stay out of.
+        # second is what a report must stay out of. weekly_training counts the same run
+        # in its week for the same reason (issue #575).
         self.assertEqual(
             {
                 "body_measurements",
                 "reported_activities",
                 "training_history",
                 "baseline_evidence",
+                "weekly_training",
                 "evidence_expectations",
                 "unknowns",
             },
@@ -11272,8 +11305,12 @@ class PrePlanObservationTests(GatewayTestCase):
         self.assertEqual("no_plan_state", payload["status"])
         evidence = payload["pre_plan_observations"]["athlete_evidence"]
         self.assertEqual("80 kg", evidence["long_term_goals"][0]["target"])
+        [note] = evidence["training_notes"]["notes"]
+        self.assertEqual("每週想重訓五次", note["statement"])
+        # No cycle exists yet, so a note with no review day is not due.
+        self.assertFalse(note["review_due"])
         self.assertEqual(
-            "每週想重訓五次", evidence["training_preferences"][0]["statement"]
+            {"days": None, "weekly_hours": None, "sports": None}, evidence["training_habits"]
         )
 
     def test_availability_reported_before_any_plan_is_read_back_before_asking(self):

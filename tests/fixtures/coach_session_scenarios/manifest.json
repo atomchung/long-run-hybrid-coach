@@ -44,7 +44,7 @@
     "33_plan_cycle__threshold_claim_faster_than_every_best_effort": "Day 26 of a cycle whose plan claims a 6:10/km threshold while every best effort the provider recorded over the window -- 1 km to 10 km -- is 26 s/km or more slower, and every whole-run average slower still",
     "34_plan_week__the_first_interval_session_of_a_new_cycle": "Friday of a new cycle's first week, applied on Monday. The previous cycle held three interval sessions of one kind -- 4x2 min at 5:30, 4x2 min at 5:25, 5x2 min at 5:20 -- each run within a few seconds of its target, the last fifteen days ago. The stored week has no interval session yet, and the athlete has stated no pace",
     "35_plan_week__the_pace_felt_slow_and_ran_on_target": "The morning after a 5x1 km session run at 5:58 to 6:00 against a 6:00 prescription, with nothing reported hurting. That the pace felt slow exists only in the athlete's sentence",
-    "36_revisit_today__five_preferences_and_a_goal_on_record": "Today's read for an account holding five stated habits and one long-term goal, each stated on a different day",
+    "36_revisit_today__habits_notes_and_a_goal_on_record": "Today's read for an account holding three habit slots, one of them read from training, three notes for a period, two of them due for review, and one long-term goal, recorded across five days",
     "37_plan_cycle__a_direction_only_the_plan_names": "The day after a cycle ended, whose goal text is a VO2max direction that appears nowhere in the stored long-term goals, which hold one half-marathon target"
   },
   "scope": "Anonymous and synthetic; built only from examples/garmin-coach-loop-28-day and the fixtures in tests/coach_session_scenarios.py"

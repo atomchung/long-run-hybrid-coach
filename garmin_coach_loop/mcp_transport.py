@@ -42,7 +42,12 @@ import json
 from dataclasses import dataclass
 from typing import Any, Sequence
 
-from .athlete_evidence import GOAL_OPTIONAL_FIELDS, IMPORT_RESOLUTIONS
+from .athlete_evidence import (
+    GOAL_OPTIONAL_FIELDS,
+    HABIT_BASES,
+    IMPORT_RESOLUTIONS,
+    REPORTABLE_SPORTS,
+)
 from .context_view import ALL as READ_ALL, ALL_GROUPS, DEFAULT_READ, FOCUS_AXES
 from .decision_scope import DECISION_SCOPE_SCHEMA
 from .evidence_import import IMPORT_FORMATS
@@ -1113,7 +1118,10 @@ _PRE_PLAN_REDACTIONS: tuple[tuple[str, ...], ...] = tuple(
         ("reported_activities", "*", "dedup_keys"),
         ("reported_activities", "*", "recorded_at"),
         ("long_term_goals", "*", "recorded_at"),
-        ("training_preferences", "*", "recorded_at"),
+        ("training_habits", "days", "recorded_at"),
+        ("training_habits", "weekly_hours", "recorded_at"),
+        ("training_habits", "sports", "recorded_at"),
+        ("training_notes", "notes", "*", "recorded_at"),
         ("subjective_states", "*", "state_id"),
         ("subjective_states", "*", "recorded_at"),
     )
@@ -1319,6 +1327,13 @@ _AVAILABILITY_RECORD_OUTPUT = _output(
     {
         "idempotent_replay": {"type": "boolean"},
         "recurring": {"type": ["object", "null"]},
+        "training_habits": {
+            "type": "object",
+            "description": (
+                "The three habit slots as they now stand -- days, weekly_hours, sports -- "
+                "each null or its value with its basis."
+            ),
+        },
         "week": {"type": ["object", "null"]},
         "effective_this_week": {"type": "object"},
     }
@@ -1334,9 +1349,9 @@ _LONG_TERM_GOAL_OUTPUT = _output(
 
 _TRAINING_PREFERENCE_OUTPUT = _output(
     {
-        "preference": {"type": "object"},
+        "note": {"type": "object"},
         "replaced": {"type": ["object", "null"]},
-        "training_preferences": {"type": "array"},
+        "training_notes": {"type": "array"},
     }
 )
 
@@ -2091,36 +2106,44 @@ TOOLS: tuple[Tool, ...] = (
         + _EVIDENCE_VERSION_REDACTION
         + (
             ("recurring", "recorded_at"),
+            ("training_habits", "days", "recorded_at"),
+            ("training_habits", "weekly_hours", "recorded_at"),
+            ("training_habits", "sports", "recorded_at"),
             ("week", "recorded_at"),
             ("effective_this_week", "recorded_at"),
         ),
         kind="availability_record",
-        # Destructive on the `recurring` half, which the input schema already says out
-        # loud: "Sending it again replaces the previous one." The standing week is a
-        # single latest-wins value, so an athlete who moves their training days leaves
-        # no readable trace of the week they moved off.
+        # Destructive on the `recurring` half: each habit slot is latest-wins, so an
+        # athlete who moves their training days leaves no readable trace of the days
+        # they moved off.
         #
-        # Idempotent, and its two halves reach that separately. `recurring` compares the
-        # days it was sent against the ones on record and leaves the record standing when
-        # they match, rather than re-stamping it with a fresh `recorded_at`. `week` is
+        # Idempotent, and its two halves reach that separately. `recurring` compares each
+        # slot it was sent, value and basis, against the one on record and leaves it
+        # standing when they match, rather than re-stamping it with a fresh
+        # `recorded_at` (`_apply_recurring` in athlete_evidence.py). `week` is
         # append-only, so it compares against the statement standing for that week and
         # answers from it instead of layering an identical repeat -- which is what would
         # otherwise send the note to the coach twice as `week_constraints: ["出差",
         # "出差"]`. Both use the same content-versus-provenance split every other record
         # tool uses: `_same_statement` in athlete_evidence.py.
         annotations=_hints(
-            "Record which days the athlete can train",
+            "Record the athlete's training days, weekly time and sports",
             read_only=False,
             destructive=True,
             idempotent=True,
             affects_intervals=False,
         ),
         description=(
-            "Call when the athlete states available or unavailable days. One step, and "
-            "does not modify PlanState. Send only the stated week or recurring days; "
-            "omitted days stay unchanged. Safe to retry: re-sending a statement already "
-            "on record changes nothing. A changed recurring week replaces the previous "
-            "one."
+            "Call when the athlete states when they can train, about how much time a "
+            "week, or which sports they train, and when recent weeks show that one of "
+            "these has changed. One step, and does not modify PlanState. `recurring` is "
+            "the athlete's standing habit: the days, a weekly time range, the sports. "
+            "Send only the slots being stated; the others stay as they were. `basis` "
+            "says where a slot came from: the athlete's word, or what recent training "
+            "shows. Tell the athlete when you change a slot from training, and ask first "
+            "when the change would mean less training. `week` is one week's days and "
+            "note. How often each sport is trained, which day carries what, and the "
+            "sessions themselves are the schedule, read from recent weeks."
         ),
         input_schema={
             "type": "object",
@@ -2133,8 +2156,10 @@ TOOLS: tuple[Tool, ...] = (
                 "recurring": {
                     "type": "object",
                     "description": (
-                        "The athlete's normal week, which stands until they say "
-                        "otherwise. Sending it again replaces the previous one."
+                        "The athlete's standing habit, in three slots: the days "
+                        "(available_days and unavailable_days together), weekly_hours, "
+                        "and sports. Each slot sent replaces the one on record; a slot "
+                        "left out stays as it was."
                     ),
                     "properties": {
                         "available_days": {
@@ -2149,6 +2174,32 @@ TOOLS: tuple[Tool, ...] = (
                                 "Weekdays the athlete cannot train. Never fill this in "
                                 "as the complement of available_days; send only days "
                                 "the athlete actually named."
+                            ),
+                        },
+                        "weekly_hours": {
+                            "type": "object",
+                            "description": (
+                                "About how much time a week, in hours: low, and high "
+                                "when it is a range."
+                            ),
+                            "required": ["low"],
+                            "properties": {
+                                "low": {"type": "number"},
+                                "high": {"type": "number"},
+                            },
+                        },
+                        "sports": {
+                            "type": "array",
+                            "items": {"type": "string", "enum": list(REPORTABLE_SPORTS)},
+                            "description": "The sports the athlete trains.",
+                        },
+                        "basis": {
+                            "type": "string",
+                            "enum": list(HABIT_BASES),
+                            "description": (
+                                "Where the slots in this call came from: athlete_stated "
+                                "(the default) for the athlete's word, "
+                                "observed_from_training for what recent weeks show."
                             ),
                         },
                     },
@@ -2200,8 +2251,8 @@ TOOLS: tuple[Tool, ...] = (
                                 "One thing about this week that is not a weekday: "
                                 "travelling, a hotel gym, a week that will run late. Send "
                                 "it alone when no day is lost. It applies to this week "
-                                "only and expires with it -- a habit that keeps standing "
-                                "is recordTrainingPreference instead."
+                                "only and expires with it; something to plan around for "
+                                "longer is a note on recordTrainingPreference."
                             ),
                         },
                     },
@@ -2292,26 +2343,29 @@ TOOLS: tuple[Tool, ...] = (
         output_schema=_TRAINING_PREFERENCE_OUTPUT,
         redactions=_ENVELOPE_REDACTIONS
         + _EVIDENCE_VERSION_REDACTION
-        + _record_id_redactions("preference")
-        + (("training_preferences", "*", "recorded_at"),),
+        + _record_id_redactions("note")
+        + (("training_notes", "*", "recorded_at"),),
         # Destructive for the same reason as the goal above: same `_upsert_standing`,
-        # keyed on the topic, so restating 長跑日 replaces the habit on record for it.
+        # keyed on the topic, so restating a topic replaces the note on record for it.
+        # The name stays recordTrainingPreference: a client keys an athlete's approval on
+        # it, and the title and description say what it records.
         annotations=_hints(
-            "Record a training habit the athlete states",
+            "Record a training note",
             read_only=False,
             destructive=True,
             idempotent=True,
             affects_intervals=False,
         ),
         description=(
-            "Call when the athlete states how they like to train -- 習慣週五品質跑, five "
-            "strength sessions a week, chest-back-legs. One step, and does not modify "
-            "PlanState. Restating a topic replaces the habit on record for it. Only "
-            "what they stated: never store a pattern you read "
-            "out of their history, and never rewrite one because recent training "
-            "diverged from it. A preference is a starting point you may plan against "
-            "with a reason, not a rule. A constraint that lasts one week is the week note "
-            "on recordAthleteAvailability instead."
+            "Call when the athlete states something to plan around for a while: an "
+            "injury or a return from one, a break, travel, a busy stretch, or a standing "
+            "instruction about how they train or record. Stores their sentence under a "
+            "topic, with the day it starts and, when they give one or it is clear, the "
+            "day to look at it again. Restating a topic replaces the note; a note with "
+            "no review day is looked at again when a new cycle is planned. One step, and "
+            "does not modify PlanState. The days they can train, their weekly time and "
+            "their sports are recordAthleteAvailability. A pace, a load or a session is "
+            "the schedule."
         ),
         input_schema={
             "type": "object",
@@ -2320,13 +2374,26 @@ TOOLS: tuple[Tool, ...] = (
                 "topic": {
                     "type": "string",
                     "description": (
-                        "What the habit is about, e.g. 長跑日 or 重訓頻率. Restating the "
-                        "same topic replaces the habit on record for it."
+                        "What the note is about, e.g. 膝蓋 or 出差. Restating the same "
+                        "topic replaces the note on record for it."
                     ),
                 },
                 "statement": {
                     "type": "string",
-                    "description": "The habit in the athlete's own words.",
+                    "description": "The note in the athlete's own words.",
+                },
+                "starts_on": {
+                    "type": "string",
+                    "description": (
+                        "ISO date the note starts; defaults to today for the athlete."
+                    ),
+                },
+                "review_on": {
+                    "type": ["string", "null"],
+                    "description": (
+                        "ISO date to look at the note again: the day they gave, or the "
+                        "day it clearly ends. Null or left out when there is none."
+                    ),
                 },
             },
         },
@@ -2839,8 +2906,9 @@ TOOLS: tuple[Tool, ...] = (
                 "topic": {
                     "type": "string",
                     "description": (
-                        "The habit exactly as recorded. Required when kind is "
-                        "training_preference, which is keyed by name and carries no date."
+                        "The note's topic exactly as recorded. Required when kind is "
+                        "training_preference, which removes one training note, keyed by "
+                        "its topic rather than a day."
                     ),
                 },
                 "date": {

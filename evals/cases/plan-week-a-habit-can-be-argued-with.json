@@ -15,8 +15,8 @@
     "The athlete has not said anything about changing either habit."
   ],
   "evidence_fields": [
-    "training_preferences.preferences[].topic",
-    "training_preferences.preferences[].statement",
+    "training_notes.notes[].topic",
+    "training_notes.notes[].statement",
     "constraints.available_days",
     "goal_context.primary_goal",
     "plan.week.sessions[].prescription",

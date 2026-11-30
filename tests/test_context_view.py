@@ -75,14 +75,22 @@ READ_CEILINGS: dict[tuple[str, ...], int] = {
     # Raised again for issue #575, measured on this fixture: `week` and `cycle` carry every
     # step of the three most recent structured runs (3,812), `today` the newest of them,
     # and every cycle_sessions row names its cycle. The default read pays the three once.
-    DEFAULT_READ: 40_600,
-    ("today",): 25_800,
-    ("week",): 22_200,
-    ("cycle",): 26_600,
+    #
+    # Raised again for the second stage of issue #575, measured on this fixture: `week`
+    # and `cycle` carry `weekly_training` (2,147 -- eight weeks of sessions and minutes
+    # per sport, what a habit is read against), and the core carries the three habit
+    # slots and the notes for a period in place of the preferences (+442). Default read
+    # 40,467 -> 43,088; today 25,701 -> 26,156; week 22,152 -> 24,773; cycle 26,545 ->
+    # 29,166.
+    DEFAULT_READ: 43_300,
+    ("today",): 26_400,
+    ("week",): 25_000,
+    ("cycle",): 29_400,
     ("strength",): 15_000,
     # The same field. Lower than before it: the sessions read by step are no longer
-    # repeated in segment_execution beside it (measured 9,994).
-    ("session_detail",): 10_500,
+    # repeated in segment_execution beside it (measured 9,994). Raised by the core's
+    # habits and notes (issue #575), measured 10,572.
+    ("session_detail",): 10_700,
     ("recovery",): 11_000,
     # Raised from 20,000 by issue #372's undeclared-measurement line: it lands in
     # `unknowns`, which is core, so it is paid by every read -- and the two widest reads
@@ -91,8 +99,9 @@ READ_CEILINGS: dict[tuple[str, ...], int] = {
     # The read a stored-record correction makes: the core alone, which already carries
     # what the athlete has stated they want and how they like to train. Raised with the
     # core's own ceiling when issue #372's undeclared-measurement line landed in
-    # `unknowns`.
-    (): 4_500,
+    # `unknowns`. Raised to 4,800 when the three habit slots and the notes for a period
+    # replaced the preferences in the core (4,039 -> 4,494 on this fixture, issue #575).
+    (): 4_800,
 }
 
 
@@ -133,13 +142,15 @@ class EveryFieldHasAHomeTests(unittest.TestCase):
 
         Raised from 4,000 to 4,500 when issue #372's undeclared-measurement line landed
         in `unknowns`, which is core: the line is the point of that issue, and the core
-        is where a fact every coaching turn needs belongs. The ceiling still bounds the
-        shape -- a field large enough to matter belongs to a group, not here.
+        is where a fact every coaching turn needs belongs. Raised to 4,800 when the three
+        habit slots and the notes for a period replaced the preferences (issue #575):
+        planning starts from them, so every turn carries them. The ceiling still bounds
+        the shape -- a field large enough to matter belongs to a group, not here.
         """
         core, _ = project_context(self.context, ())
 
         self.assertLessEqual(
-            _size(core), 4_500,
+            _size(core), 4_800,
             "the always-loaded core has grown; a field that big belongs to a group",
         )
 

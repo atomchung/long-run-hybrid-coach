@@ -55,7 +55,8 @@ from garmin_coach_loop.athlete_evidence import (
     retract_training_preference,
     settle_initialization_availability,
     stated_long_term_goals,
-    stated_training_preferences,
+    training_habits,
+    training_notes,
     statement_key,
     stored_profile,
     week_start_for,
@@ -2492,59 +2493,132 @@ class LongTermGoalTests(unittest.TestCase):
         )
 
 
-class TrainingPreferenceTests(unittest.TestCase):
-    """Issue #164: a habit is where the coach starts, not a rule it has to obey."""
+class TrainingNoteTests(unittest.TestCase):
+    """Issue #575: a note for a period -- a sentence under a topic, a start, a review day."""
 
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
         self.state_dir = Path(self._tmp.name) / "owner"
 
-    def test_a_habit_is_stored_in_the_athletes_own_words(self):
+    def test_a_note_is_stored_in_the_athletes_own_words_from_today(self):
         result = record_training_preference(
-            self.state_dir, topic="重訓頻率", statement="每週想重訓五次", now=NOW
+            self.state_dir, topic="膝蓋", statement="右膝術後，跑量慢慢加",
+            timezone_name=TIMEZONE, now=NOW,
         )
 
-        preference = result["preference"]
-        self.assertEqual("重訓頻率", preference["topic"])
-        self.assertEqual("每週想重訓五次", preference["statement"])
-        self.assertEqual(ATHLETE_REPORTED_SOURCE, preference["source"])
-        # Nothing parsed it. There is no frequency field, no weekday field, and no count:
-        # a machine-readable habit is one something starts checking plans against.
-        self.assertEqual({"topic", "statement", "recorded_at", "source"}, set(preference))
+        note = result["note"]
+        self.assertEqual("膝蓋", note["topic"])
+        self.assertEqual("右膝術後，跑量慢慢加", note["statement"])
+        self.assertEqual(ATHLETE_REPORTED_SOURCE, note["source"])
+        # Today in the athlete's timezone, and no review day unless one was given.
+        self.assertEqual("2026-08-13", note["starts_on"])
+        self.assertIsNone(note["review_on"])
+        self.assertEqual(
+            {"topic", "statement", "starts_on", "review_on", "recorded_at", "source"},
+            set(note),
+        )
 
-    def test_restating_a_topic_replaces_the_habit_on_record_for_it(self):
+    def test_a_note_carries_the_days_it_was_given(self):
+        note = record_training_preference(
+            self.state_dir, topic="出差", statement="下週出差，只有飯店健身房",
+            starts_on="2026-08-17", review_on="2026-08-23", now=NOW,
+        )["note"]
+
+        self.assertEqual(("2026-08-17", "2026-08-23"), (note["starts_on"], note["review_on"]))
+
+    def test_a_date_that_is_not_one_is_refused(self):
+        for field in ("starts_on", "review_on"):
+            with self.subTest(field=field):
+                with self.assertRaises(AthleteEvidenceError):
+                    record_training_preference(
+                        self.state_dir, topic="膝蓋", statement="術後", now=NOW,
+                        **{field: "next week"},
+                    )
+        self.assertEqual([], load_evidence(self.state_dir)["training_preferences"])
+
+    def test_restating_a_topic_replaces_the_whole_note(self):
         record_training_preference(
-            self.state_dir, topic="長跑日", statement="習慣週日長跑", now=NOW
+            self.state_dir, topic="膝蓋", statement="術後", review_on="2026-09-01", now=NOW
         )
 
         result = record_training_preference(
-            self.state_dir, topic="長跑日", statement="改成週六長跑", now=NOW
+            self.state_dir, topic="膝蓋", statement="醫生說可以恢復正常", now=NOW
         )
 
-        self.assertEqual(1, len(result["training_preferences"]))
-        self.assertEqual("習慣週日長跑", result["replaced"]["statement"])
+        self.assertEqual(1, len(result["training_notes"]))
+        self.assertEqual("術後", result["replaced"]["statement"])
+        self.assertIsNone(result["note"]["review_on"])
 
-    def test_a_habit_is_dropped_only_by_being_dropped(self):
+    def test_a_note_is_dropped_by_being_dropped(self):
         record_training_preference(
-            self.state_dir, topic="重訓頻率", statement="每週想重訓五次", now=NOW
+            self.state_dir, topic="膝蓋", statement="術後", now=NOW
         )
 
-        result = retract_training_preference(self.state_dir, topic="重訓頻率")
+        result = retract_training_preference(self.state_dir, topic="膝蓋")
 
-        self.assertEqual("每週想重訓五次", result["removed"]["statement"])
+        self.assertEqual("術後", result["removed"]["statement"])
         self.assertEqual([], result["training_preferences"])
 
-    def test_nothing_in_this_module_edits_a_habit_from_what_was_trained(self):
-        """The failure #164 names: three weeks of three against a stated five.
+    def test_the_context_group_is_none_until_something_is_stated(self):
+        self.assertIsNone(
+            training_notes(
+                load_evidence(self.state_dir), as_of=NOW.date(), cycle_start=None
+            )
+        )
 
-        The store holds no path from an actual to a preference at all -- recording the
-        divergent sessions leaves the stated five exactly where it was, which is what
-        makes the gap something the coach raises rather than something the product
-        silently resolves.
-        """
+    def test_an_old_preference_reads_as_a_note_with_no_review_day(self):
+        """No migration: a record written before notes existed carries no dates."""
+        evidence = load_evidence(self.state_dir)
+        evidence["training_preferences"] = [
+            {"topic": "長跑日", "statement": "習慣週日長跑",
+             "recorded_at": "2026-07-01T20:00:00Z", "source": ATHLETE_REPORTED_SOURCE}
+        ]
+
+        [note] = training_notes(
+            evidence, as_of=NOW.date(), cycle_start=dt.date(2026, 8, 10),
+            timezone_name=TIMEZONE,
+        )["notes"]
+
+        self.assertEqual("2026-07-02", note["starts_on"])
+        self.assertIsNone(note["review_on"])
+        self.assertTrue(note["review_due"])
+
+    def test_review_due_in_each_of_its_three_cases(self):
+        as_of = dt.date(2026, 8, 13)
+        cycle_start = dt.date(2026, 8, 10)
+        evidence = {"training_preferences": [
+            # A review day reached.
+            {"topic": "a", "statement": "x", "starts_on": "2026-08-01",
+             "review_on": "2026-08-13", "recorded_at": "2026-08-12T00:00:00Z"},
+            # A review day ahead.
+            {"topic": "b", "statement": "x", "starts_on": "2026-08-01",
+             "review_on": "2026-08-14", "recorded_at": "2026-08-01T00:00:00Z"},
+            # No review day, last recorded before the cycle started.
+            {"topic": "c", "statement": "x", "starts_on": "2026-08-01",
+             "review_on": None, "recorded_at": "2026-07-31T00:00:00Z"},
+            # No review day, recorded inside the cycle.
+            {"topic": "d", "statement": "x", "starts_on": "2026-08-11",
+             "review_on": None, "recorded_at": "2026-08-11T00:00:00Z"},
+        ]}
+
+        notes = training_notes(
+            evidence, as_of=as_of, cycle_start=cycle_start, timezone_name=TIMEZONE
+        )["notes"]
+
+        self.assertEqual(
+            {"a": True, "b": False, "c": True, "d": False},
+            {note["topic"]: note["review_due"] for note in notes},
+        )
+        # Newest first, by when each was last recorded.
+        self.assertEqual(["a", "d", "b", "c"], [note["topic"] for note in notes])
+        # With no current cycle, a note with no review day is not due.
+        no_cycle = training_notes(evidence, as_of=as_of, cycle_start=None)["notes"]
+        self.assertFalse({note["topic"]: note["review_due"] for note in no_cycle}["c"])
+
+    def test_nothing_in_this_module_edits_a_note_from_what_was_trained(self):
         record_training_preference(
-            self.state_dir, topic="重訓頻率", statement="每週想重訓五次", now=NOW
+            self.state_dir, topic="紀錄方式", statement="重訓只記部位", now=NOW
         )
         for day, exercise in (("2026-08-10", "bench press"), ("2026-08-12", "squat")):
             record_strength_report(
@@ -2556,11 +2630,129 @@ class TrainingPreferenceTests(unittest.TestCase):
                 now=NOW,
             )
 
-        preferences = load_evidence(self.state_dir)["training_preferences"]
-        self.assertEqual(["每週想重訓五次"], [p["statement"] for p in preferences])
+        notes = load_evidence(self.state_dir)["training_preferences"]
+        self.assertEqual(["重訓只記部位"], [note["statement"] for note in notes])
 
-    def test_the_context_group_is_none_until_something_is_stated(self):
-        self.assertIsNone(stated_training_preferences(load_evidence(self.state_dir)))
+
+class HabitSlotTests(unittest.TestCase):
+    """Issue #575: three habit slots that overwrite one at a time, each with its basis."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.state_dir = Path(self._tmp.name) / "owner"
+
+    def _record(self, recurring, now=NOW):
+        return record_availability(
+            self.state_dir, recurring=recurring, timezone_name=TIMEZONE, now=now
+        )
+
+    def test_nothing_stated_is_three_empty_slots(self):
+        self.assertEqual(
+            {"days": None, "weekly_hours": None, "sports": None},
+            training_habits(load_evidence(self.state_dir)),
+        )
+
+    def test_one_slot_sent_leaves_the_other_two_untouched(self):
+        self._record({
+            "available_days": ["mon", "wed", "fri"],
+            "weekly_hours": {"low": 5, "high": 7},
+            "sports": ["running", "strength"],
+        })
+        before = training_habits(load_evidence(self.state_dir))
+
+        later = NOW + dt.timedelta(days=3)
+        result = self._record({"sports": ["running", "strength", "swimming"]}, now=later)
+
+        habits = result["training_habits"]
+        self.assertEqual(before["days"], habits["days"])
+        self.assertEqual(before["weekly_hours"], habits["weekly_hours"])
+        self.assertEqual(["running", "strength", "swimming"], habits["sports"]["value"])
+        self.assertEqual("2026-08-16T04:00:00Z", habits["sports"]["recorded_at"])
+        # The standing week the context and constraints read did not move.
+        self.assertEqual(["mon", "wed", "fri"], result["recurring"]["available_days"])
+
+    def test_basis_is_stored_per_slot(self):
+        self._record({"available_days": ["mon", "thu"]})
+        result = self._record(
+            {"weekly_hours": {"low": 4}, "basis": "observed_from_training"}
+        )
+
+        habits = result["training_habits"]
+        self.assertEqual("athlete_stated", habits["days"]["basis"])
+        self.assertEqual("observed_from_training", habits["weekly_hours"]["basis"])
+        self.assertEqual({"low": 4, "high": None}, habits["weekly_hours"]["value"])
+        self.assertIsNone(habits["sports"])
+
+    def test_the_same_slot_restated_keeps_its_date_and_a_new_basis_moves_it(self):
+        self._record({"weekly_hours": {"low": 4, "high": 5}})
+        later = NOW + dt.timedelta(days=1)
+
+        replay = self._record({"weekly_hours": {"low": 4, "high": 5}}, now=later)
+        self.assertTrue(replay["idempotent_replay"])
+        self.assertEqual(
+            "2026-08-13T04:00:00Z", replay["training_habits"]["weekly_hours"]["recorded_at"]
+        )
+
+        moved = self._record(
+            {"weekly_hours": {"low": 4, "high": 5}, "basis": "observed_from_training"},
+            now=later,
+        )
+        self.assertFalse(moved["idempotent_replay"])
+        self.assertEqual(
+            "observed_from_training", moved["training_habits"]["weekly_hours"]["basis"]
+        )
+
+    def test_weekly_time_or_sports_alone_leave_the_standing_week_unstated(self):
+        self._record({"sports": ["running"]})
+        evidence = load_evidence(self.state_dir)
+
+        self.assertIsNone(
+            effective_availability(evidence, week_start=week_start_for(NOW.date()))
+        )
+        self.assertIsNone(training_habits(evidence)["days"])
+
+    def test_a_record_from_before_bases_reads_as_the_athletes_word(self):
+        evidence = load_evidence(self.state_dir)
+        evidence["availability"]["recurring"] = {
+            "available_days": ["tue"], "unavailable_days": [],
+            "recorded_at": "2026-08-01T00:00:00Z", "source": ATHLETE_REPORTED_SOURCE,
+        }
+
+        self.assertEqual("athlete_stated", training_habits(evidence)["days"]["basis"])
+
+    def test_a_slot_that_cannot_be_a_habit_is_refused_and_nothing_is_written(self):
+        for recurring in (
+            {},
+            {"basis": "observed_from_training"},
+            {"weekly_hours": {"low": 0}},
+            {"weekly_hours": {"low": 6, "high": 4}},
+            {"weekly_hours": {"low": 200}},
+            {"weekly_hours": {"low": "five"}},
+            {"sports": []},
+            {"sports": ["rest"]},
+            {"sports": ["running"], "basis": "guessed"},
+            {"sports": ["running"], "frequency": 3},
+        ):
+            with self.subTest(recurring=recurring):
+                with self.assertRaises(AthleteEvidenceError):
+                    self._record(recurring)
+        self.assertIsNone(load_evidence(self.state_dir)["availability"]["recurring"])
+
+    def test_the_first_plan_days_keep_the_other_slots(self):
+        """Settling a first plan's days writes the days slot and nothing else."""
+        self._record({"weekly_hours": {"low": 5}, "sports": ["running"]})
+        before = availability_fingerprint(self.state_dir)
+        result = settle_initialization_availability(
+            self.state_dir, plan_hash="sha256:plan", days=["mon", "thu"],
+            before_hash=before, now=NOW,
+        )
+
+        habits = training_habits(load_evidence(self.state_dir))
+        self.assertTrue(result["applied"])
+        self.assertEqual(["mon", "thu"], habits["days"]["value"]["available_days"])
+        self.assertEqual({"low": 5, "high": None}, habits["weekly_hours"]["value"])
+        self.assertEqual(["running"], habits["sports"]["value"])
 
 
 class SubjectiveStateTests(unittest.TestCase):

@@ -5534,12 +5534,11 @@ class CoachGateway:
         measurements = within_window(stored_measurements)
         activities = within_window(stored_activities)
         states = within_window(stored_states)
-        # Not windowed, and not for want of trying: a long-term goal and a stated habit
-        # are keyed by name and carry no date, so there is no window to read them over.
-        # They are also few by nature, and re-asking for one is what this view exists to
-        # stop (issue #164).
+        # Not windowed: a long-term goal, a habit and a note are standing statements,
+        # few by nature, and re-asking for one is what this view exists to stop
+        # (issue #164).
         goals = evidence.get("long_term_goals") or []
-        preferences = evidence.get("training_preferences") or []
+        notes = evidence.get("training_preferences") or []
         athlete_evidence_view: dict[str, Any] | None = None
         # Whether the athlete has stated anything is asked of everything on record, not of
         # the window. Null here means the container is absent -- the contract says so in
@@ -5554,12 +5553,13 @@ class CoachGateway:
             or stored_measurements
             or stored_activities
             or goals
-            or preferences
+            or notes
             or stored_states
         ):
             athlete_evidence_view = {
                 "availability": {
-                    "recurring": recurring,
+                    # The standing week only; the other habit slots are training_habits.
+                    "recurring": athlete_evidence.recurring_days(evidence),
                     "effective_this_week": athlete_evidence.effective_availability(
                         evidence, week_start=athlete_evidence.week_start_for(window.as_of.date())
                     ),
@@ -5580,7 +5580,15 @@ class CoachGateway:
                 # about to write is a milestone toward it. Re-asking for what the athlete
                 # already said is exactly what this view exists to stop (issue #164).
                 "long_term_goals": list(goals),
-                "training_preferences": list(preferences),
+                # The same two fields a session context carries. No cycle exists yet, so
+                # a note with no review day is not due here.
+                "training_habits": athlete_evidence.training_habits(evidence),
+                "training_notes": athlete_evidence.training_notes(
+                    evidence,
+                    as_of=window.as_of.date(),
+                    cycle_start=None,
+                    timezone_name=athlete_evidence.resolve_settings(state_dir)[0],
+                ),
                 # "最近睡不好" is as likely a first sentence as any of the above, and it is
                 # the one a first plan should be written knowing. Carried whole and
                 # uninterpreted, exactly as the session context carries it.
@@ -5871,7 +5879,8 @@ class CoachGateway:
     def record_availability(
         self, owner_id: str, token: str, body: dict[str, Any]
     ) -> dict[str, Any]:
-        """Store which weekdays this athlete can train (issue #28).
+        """Store this athlete's habits -- days, weekly time, sports -- and which weekdays
+        they can train this week (issues #28, #575).
 
         Single-step on purpose, unlike every plan write on this gateway. Prepare/apply
         exists so a coaching decision is previewed and confirmed before it changes the
@@ -5944,25 +5953,18 @@ class CoachGateway:
     def record_training_preference(
         self, owner_id: str, token: str, body: dict[str, Any]
     ) -> dict[str, Any]:
-        """Store one habit the athlete states, in their own words (issue #164).
+        """Store one note for a period, in the athlete's own words (issues #164, #575).
 
-        Single-step for the same reason, and with one boundary this gateway enforces by
-        having no other way in: only a statement reaches here. A habit the coach read out
-        of activity history is an inference, and an inference written through this route
-        would come back in the next context indistinguishable from something the athlete
-        said -- so history stays history, and this stays their word.
+        Single-step for the same reason as every evidence route. The note carries the day
+        it starts -- today in the athlete's timezone unless given -- and the day to look
+        at it again, or none. Storing one constrains nothing: no validator reads a note
+        and no plan is refused for one (AGENTS.md 5).
 
-        Storing one constrains nothing. No validator reads a preference, no plan is
-        refused for departing from one, and nothing compares a preference against what was
-        actually trained: the athlete's habit and the week that trains them best are two
-        different things (AGENTS.md 5). A departure owes them a reason, not a refusal.
-
-        Restating the same topic replaces it. Dropping a habit outright is
-        ``retract_athlete_record``, and it is the only path by which one stops standing --
-        three weeks away from a stated five sessions is a divergence to raise, never a
-        reason for this product to edit what they said.
+        The kind and the tool keep their preference names because a client keys an
+        athlete's approval on the tool name. Restating the same topic replaces the note;
+        dropping it is ``retract_athlete_record``.
         """
-        _only_fields(body, ("topic", "statement"))
+        _only_fields(body, ("topic", "statement", "starts_on", "review_on"))
         return {
             "status": "passed",
             **self._envelope(),
@@ -5970,6 +5972,9 @@ class CoachGateway:
                 self._state_dir(owner_id),
                 topic=body.get("topic"),
                 statement=body.get("statement"),
+                starts_on=body.get("starts_on"),
+                review_on=body.get("review_on"),
+                timezone_name=self._settings(owner_id)[0],
                 now=self._now(),
             ),
         }

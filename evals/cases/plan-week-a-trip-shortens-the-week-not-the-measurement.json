@@ -15,7 +15,7 @@
   "evidence_fields": [
     "constraints.available_days",
     "constraints.week_constraints",
-    "training_preferences.preferences[].statement",
+    "training_notes.notes[].statement",
     "goal_context.measurement_protocol",
     "plan.cycle.outlook[].week_start",
     "plan.cycle.outlook[].intent",

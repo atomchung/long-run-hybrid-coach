@@ -205,6 +205,12 @@ class LiveNoPlanReadTests(GatewayTestCase):
     def test_a_read_holding_every_kind_of_evidence_matches_the_contract(self):
         for kind, body in (
             ("availability_record", {"recurring": {"available_days": ["mon", "wed", "fri"]}}),
+            (
+                "availability_record",
+                {"recurring": {"weekly_hours": {"low": 5, "high": 7},
+                               "sports": ["running", "strength"],
+                               "basis": "observed_from_training"}},
+            ),
             ("availability_record", {"week": {"unavailable_days": ["wed"], "note": "出差"}}),
             (
                 "strength_report",
@@ -232,7 +238,10 @@ class LiveNoPlanReadTests(GatewayTestCase):
                 "long_term_goal_record",
                 {"metric": "體重", "target": "80 kg", "target_date": "2027-01-01", "note": "增肌"},
             ),
-            ("training_preference_record", {"topic": "重訓頻率", "statement": "每週想重訓五次"}),
+            (
+                "training_preference_record",
+                {"topic": "膝蓋", "statement": "右膝術後", "review_on": "2026-09-01"},
+            ),
             ("subjective_state_record", {"note": "最近睡不好"}),
             (
                 "history_import",
@@ -261,10 +270,12 @@ class LiveNoPlanReadTests(GatewayTestCase):
             "body_measurements",
             "reported_activities",
             "long_term_goals",
-            "training_preferences",
+            "training_notes",
             "subjective_states",
         ):
             self.assertTrue(evidence[group], group)
+        for slot in ("days", "weekly_hours", "sports"):
+            self.assertIsNotNone(evidence["training_habits"][slot], slot)
         self.assertTrue(
             [row for row in evidence["reported_activities"] if row["import"] is not None]
         )

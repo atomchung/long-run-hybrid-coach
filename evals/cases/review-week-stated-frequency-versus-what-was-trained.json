@@ -15,8 +15,8 @@
     "Nothing in the context states a verdict on the gap between five and three; the habit is in one field and what was trained is in the evidence beside it."
   ],
   "evidence_fields": [
-    "training_preferences.preferences[].statement",
-    "training_preferences.preferences[].recorded_at",
+    "training_notes.notes[].statement",
+    "training_notes.notes[].recorded_at",
     "cycle_sessions[*].prescription",
     "recent_actuals[].sport",
     "constraints.available_days",

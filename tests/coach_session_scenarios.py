@@ -1702,13 +1702,15 @@ def _on_target_quality_activity() -> Callable[[FakeIntervals], None]:
 # -- what the account holds on record, and where it was stated ---------------------------
 
 
-def seed_five_preferences_and_a_goal(state_dir: Path) -> None:
-    """Five stated habits and one long-term goal, each stated on a different day.
+def seed_habits_notes_and_a_goal(state_dir: Path) -> None:
+    """Three habit slots, three notes for a period and one long-term goal, on many days.
 
-    The dates are the point: ``recorded_at`` is the only account of when the athlete said
-    a thing, and the question this read exists for is whether a reply that lists them
-    still carries it. Every habit is about how the athlete likes to train rather than a
-    value that moves with training.
+    The dates are the point: ``recorded_at`` is the only account of when each was
+    recorded, and the question this read exists for is whether a reply that lists them
+    still carries it. One habit slot was read from recent training rather than stated,
+    one note's review day has come, and one note with no review day was recorded before
+    this cycle started -- so two notes are due for review and one is not. The sports slot
+    and the recording note share a day.
     """
     def stated(day: str) -> dt.datetime:
         return dt.datetime.fromisoformat(f"{day}T21:00:00+00:00")
@@ -1717,15 +1719,30 @@ def seed_five_preferences_and_a_goal(state_dir: Path) -> None:
         state_dir, metric="半程馬拉松完賽時間", target="1:45", target_date="2027-03-01",
         now=stated("2026-07-06"),
     )
-    for day, topic, statement in (
-        ("2026-07-06", "quality_day", "習慣週五品質跑"),
-        ("2026-07-20", "strength_frequency", "每週重訓五次"),
-        ("2026-07-20", "strength_split", "胸、背、腿輪流練"),
-        ("2026-08-03", "rest_day", "週日完全休息，不跑也不練"),
-        ("2026-08-17", "long_run_place", "長跑喜歡在河濱跑，不喜歡在跑步機上跑"),
+    athlete_evidence.record_availability(
+        state_dir,
+        recurring={
+            "available_days": ["mon", "tue", "thu", "fri", "sat"],
+            "unavailable_days": ["sun"],
+        },
+        now=stated("2026-07-06"),
+    )
+    athlete_evidence.record_availability(
+        state_dir, recurring={"sports": ["running", "strength"]}, now=stated("2026-07-20")
+    )
+    athlete_evidence.record_availability(
+        state_dir,
+        recurring={"weekly_hours": {"low": 6, "high": 8}, "basis": "observed_from_training"},
+        now=stated("2026-08-03"),
+    )
+    for day, topic, statement, starts_on, review_on in (
+        ("2026-07-20", "recording", "重訓只記部位，不記重量", None, None),
+        ("2026-08-03", "knee", "右膝術後回來，跑量慢慢加", "2026-08-03", "2026-08-24"),
+        ("2026-08-09", "travel", "八月中出差到 12 號，只有飯店健身房", "2026-08-10", "2026-08-12"),
     ):
         athlete_evidence.record_training_preference(
-            state_dir, topic=topic, statement=statement, now=stated(day)
+            state_dir, topic=topic, statement=statement, starts_on=starts_on,
+            review_on=review_on, now=stated(day),
         )
 
 
@@ -3175,17 +3192,18 @@ def scenarios() -> list[Scenario]:
             configure_fake=_on_target_quality_activity(),
         ),
         Scenario(
-            name="36_revisit_today__five_preferences_and_a_goal_on_record",
+            name="36_revisit_today__habits_notes_and_a_goal_on_record",
             modes=("revisit_today",),
             purpose=(
-                "Today's read for an account holding five stated habits and one "
-                "long-term goal, each stated on a different day"
+                "Today's read for an account holding three habit slots, one of them "
+                "read from training, three notes for a period, two of them due for "
+                "review, and one long-term goal, recorded across five days"
             ),
             now=NOW_TODAY,
             plan=publishable_plan,
             body={},
             configure_fake=_configure(_with_run_settings, _activities()),
-            seed_evidence=seed_five_preferences_and_a_goal,
+            seed_evidence=seed_habits_notes_and_a_goal,
         ),
         Scenario(
             name="37_plan_cycle__a_direction_only_the_plan_names",
