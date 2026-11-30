@@ -3300,9 +3300,35 @@ def run_response(
                 "message": str(exc),
                 "upstream_status": exc.upstream_status,
             }
-        requests = [f"{method} {_endpoint(url)}" for method, url in fake.calls]
+        sent = [f"{method} {_endpoint(url)}" for method, url in fake.calls]
+        _require_step_files_last(sent, response)
+        # Sorted, duplicates kept: a build sends its independent requests together (issue
+        # #575), so which one reached the fake first is not part of the read; how many of
+        # each it made is. The one order that is part of it -- the structured runs' files
+        # come last -- is checked on the unsorted list just above.
+        requests = sorted(sent)
 
     return response, raised, requests
+
+
+def _require_step_files_last(sent: list[str], response: dict[str, Any] | None) -> None:
+    """The structured runs' original files are the build's last requests (issue #575).
+
+    A dry request budget at that read gives way and the build still completes only
+    because nothing is sent after it. The snapshot stores the requests sorted, so this
+    order is held here, on the list as it was sent, every time a scenario runs.
+    """
+    group = ((response or {}).get("context") or {}).get("step_execution") or {}
+    ids = {
+        str(item.get("activity_id") or "").removeprefix("intervals:")
+        for key in ("sessions", "unreadable")
+        for item in group.get(key) or []
+        if isinstance(item, dict)
+    }
+    files = {f"GET /activity/{activity_id}/file" for activity_id in ids}
+    count = sum(1 for request in sent if request in files)
+    if count and any(request not in files for request in sent[len(sent) - count:]):
+        raise AssertionError(f"the structured runs' files are not the last requests: {sent}")
 
 
 def run(scenario: Scenario) -> dict[str, Any]:

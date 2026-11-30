@@ -6,12 +6,12 @@
   "now": "2026-08-14T00:00:00+00:00",
   "provider_requests": [
     "GET /activities?oldest=2026-07-04&newest=2026-08-14",
-    "GET /wellness?oldest=2026-07-04&newest=2026-08-14",
+    "GET /activity/i-quality-on-target-01/file",
     "GET /activity/i-quality-on-target-01/intervals",
     "GET /activity/i-quality-on-target-01/streams?types=heartrate,velocity_smooth,cadence,stance_time",
     "GET /pace-curves?type=Run&curves=r.2026-07-04.2026-08-14",
     "GET /sport-settings",
-    "GET /activity/i-quality-on-target-01/file"
+    "GET /wellness?oldest=2026-07-04&newest=2026-08-14"
   ],
   "raised": null,
   "response": {

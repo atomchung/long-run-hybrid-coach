@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import base64
 import collections
+import concurrent.futures
 import contextvars
 import copy
 import datetime as dt
@@ -150,6 +151,10 @@ class ProviderQuotaScope:
     # The field path a refusal named, for the operator's tool-call record only
     # (`request_events`, issue #556); the access line does not print it.
     field: str | None = None
+    # Set when this request honoured the provider's own Retry-After wait: the quota
+    # window is expected to have rolled, so the next reading replaces the remaining count
+    # rather than being held to the floor of readings taken before the wait.
+    rate_floor_open: bool = False
 
 
 _QUOTA_SCOPE: contextvars.ContextVar[ProviderQuotaScope | None] = contextvars.ContextVar(
@@ -202,23 +207,49 @@ def adopt_provider_quota_scope(scope: ProviderQuotaScope | None) -> Iterator[Non
         _QUOTA_SCOPE.reset(token)
 
 
+# One build sends its provider requests from several threads into one scope
+# (`_run_reads`), and `calls += 1` is a read and a write: two threads between them would
+# count one request where two were sent. Every write to the spend fields takes this lock.
+_QUOTA_LOCK = threading.Lock()
+
+
 def count_provider_call() -> None:
     scope = _QUOTA_SCOPE.get()
     if scope is not None:
-        scope.calls += 1
+        with _QUOTA_LOCK:
+            scope.calls += 1
+
+
+def _record_quota(scope: ProviderQuotaScope, rate_limit: int | None, rate_remaining: int | None) -> None:
+    """Keep the lowest remaining count this request has seen, under the lock.
+
+    Responses sent together arrive in any order, and the provider's count only falls
+    within one quota window, so the lowest reading is the most recent one the provider
+    made; the last one to arrive may be older. The one exception is a reading taken after
+    an honoured Retry-After wait (``rate_floor_open``), where the window is expected to
+    have rolled and the count to have risen. Absent headers leave the reading standing.
+    """
+    with _QUOTA_LOCK:
+        if rate_remaining is not None:
+            if scope.rate_remaining is None or scope.rate_floor_open:
+                scope.rate_remaining = rate_remaining
+                scope.rate_floor_open = False
+            else:
+                scope.rate_remaining = min(scope.rate_remaining, rate_remaining)
+        if rate_limit is not None:
+            scope.rate_limit = rate_limit
 
 
 def note_provider_quota(headers: Any) -> None:
-    """Record the latest quota reading; absent headers leave the last one standing."""
+    """Record a quota reading from response headers (see ``_record_quota``)."""
     scope = _QUOTA_SCOPE.get()
     if scope is None:
         return
-    remaining = _rate_limit_value(headers, "X-RateLimit-Remaining")
-    limit = _rate_limit_value(headers, "X-RateLimit-Limit")
-    if remaining is not None:
-        scope.rate_remaining = remaining
-    if limit is not None:
-        scope.rate_limit = limit
+    _record_quota(
+        scope,
+        _rate_limit_value(headers, "X-RateLimit-Limit"),
+        _rate_limit_value(headers, "X-RateLimit-Remaining"),
+    )
 
 
 def note_provider_quota_values(rate_limit: int | None, rate_remaining: int | None) -> None:
@@ -226,10 +257,14 @@ def note_provider_quota_values(rate_limit: int | None, rate_remaining: int | Non
     scope = _QUOTA_SCOPE.get()
     if scope is None:
         return
-    if rate_remaining is not None:
-        scope.rate_remaining = rate_remaining
-    if rate_limit is not None:
-        scope.rate_limit = rate_limit
+    _record_quota(scope, rate_limit, rate_remaining)
+
+
+def _open_quota_floor() -> None:
+    scope = _QUOTA_SCOPE.get()
+    if scope is not None:
+        with _QUOTA_LOCK:
+            scope.rate_floor_open = True
 
 
 def name_provider_quota_tool(tool: str) -> None:
@@ -574,19 +609,58 @@ def _optional_read_unknown(exc: ContextBuildError, *, label: str) -> str:
     return f"{label}: read failed"
 
 
+# Every provider read this process sends, from every build of every athlete, holds one of
+# these slots for exactly one HTTP attempt. Before issue #575 a build had one request out
+# at a time, so N athletes served at once put N requests against the application-wide
+# pool; one build now puts up to MAX_IN_FLIGHT (4). Sixteen is four builds at their
+# widest stage at once -- more athletes than this gateway has ever served in the same
+# second -- and past it builds share slots and slow down instead of putting 4N requests
+# on the pool. It cannot deadlock: a slot is taken around one `fetch` call and released
+# in a `finally`, the holder never waits on another slot, on another worker or on a
+# Retry-After sleep while holding it, and no worker starts a stage of its own.
+PROCESS_MAX_IN_FLIGHT = 16
+_PROCESS_SLOTS = threading.BoundedSemaphore(PROCESS_MAX_IN_FLIGHT)
+
+# Set, for one stage of one build, once a read in it has failed in a way that ends the
+# build (`_run_reads`). Carried to worker threads the way the quota scope is. A read
+# that would retry -- after a 5xx, a network error, or a 429 with a usable Retry-After --
+# checks it first and gives up instead: the build is already lost, and a second attempt
+# would spend a pool that may already be empty for an answer nobody will read.
+_STAGE_STOP: contextvars.ContextVar[threading.Event | None] = contextvars.ContextVar(
+    "garmin_coach_loop_stage_stop", default=None
+)
+
+
+class _ReadAbandoned(Exception):
+    """A read that gave up its retry because its build had already failed.
+
+    Deliberately not a ``ContextBuildError``: no reader may degrade it into a note, and
+    ``_run_reads`` leaves it out of the failure it raises, which is chosen only from
+    answers the provider actually gave.
+    """
+
+
 def _fetch_with_retry(url: str, credentials: IntervalsCredentials, *, fetch: Fetcher) -> bytes:
     """One retry on URLError, HTTP 5xx, or a 429 whose Retry-After fits the cap.
 
     Any other HTTPError fails immediately. Every attempt is counted against the
     ambient quota scope -- a refused request spends the shared pool too -- and the
-    latest quota headers are recorded whether the attempt succeeded or not.
+    latest quota headers are recorded whether the attempt succeeded or not. No retry
+    is made, and no Retry-After waited out, once this read's build has failed
+    (``_STAGE_STOP``).
     """
+    stop = _STAGE_STOP.get()
     last_error: Exception | None = None
     waited_for_budget = False
     for _attempt in range(2):
-        count_provider_call()
         try:
-            response = fetch(_build_request(url, credentials))
+            with _PROCESS_SLOTS:
+                # Checked once the slot is held, not before: a retry may wait here while
+                # every slot is busy, and a sibling can fail the build in that time.
+                if _attempt == 1 and stop is not None and stop.is_set():
+                    raise _ReadAbandoned("the build failed before this read's retry")
+                count_provider_call()
+                response = fetch(_build_request(url, credentials))
         except urllib.error.HTTPError as exc:
             last_error = exc
             note_provider_quota(exc.headers)
@@ -602,7 +676,11 @@ def _fetch_with_retry(url: str, credentials: IntervalsCredentials, *, fetch: Fet
                 if wait is None:
                     raise _budget_exhausted(exc) from exc
                 waited_for_budget = True
-                time.sleep(wait)
+                if stop is None:
+                    time.sleep(wait)
+                elif stop.wait(wait):
+                    raise _ReadAbandoned("the build failed during this read's Retry-After wait")
+                _open_quota_floor()
                 continue
             if exc.code < 500:
                 raise classify_provider_http_error(
@@ -641,6 +719,140 @@ def _get_activity_json(
         return json.loads(body)
     except json.JSONDecodeError as exc:
         raise ProviderResponseShapeError("intervals.icu returned invalid JSON") from exc
+
+
+# --------------------------------------------------------------------------------------
+# Concurrent reads
+#
+# A build's provider requests mostly do not depend on one another, and sent one after the
+# other they are most of what a coach read costs the athlete in waiting (issue #575). So a
+# build sends them in stages: the reads that need nothing, then the per-activity reads
+# that need the activity list, each stage at most `MAX_IN_FLIGHT` at a time. What a stage
+# returns is in the order its reads were listed, never the order they finished in, so the
+# context built from it is the same whichever response arrives first.
+# --------------------------------------------------------------------------------------
+
+# Four, which is what one build needs to send its first stage at once (activities,
+# wellness, pace curves, sport settings) and no more: every connected athlete draws on one
+# application-wide request pool at the provider, so a build is not entitled to more of it
+# at a time than its widest stage. One is the sequential build. Across builds the process
+# is bounded too, by `PROCESS_MAX_IN_FLIGHT`.
+MAX_IN_FLIGHT = 4
+
+
+@dataclass(frozen=True)
+class _Read:
+    """One provider read in a stage, and which of its failures end the build.
+
+    ``fails_build`` is the read's own policy as it stood when the reads ran one after the
+    other: a required read fails the build on anything, an optional one only on what
+    ``_propagate_required_provider_error`` lets through. A failure it does not name comes
+    back as that read's outcome, for the read's own caller to degrade exactly as before.
+    """
+
+    run: Callable[[], Any]
+    fails_build: Callable[[Exception], bool]
+
+
+def _fails_required(exc: Exception) -> bool:
+    return True
+
+
+def _fails_optional(exc: Exception) -> bool:
+    if not isinstance(exc, ContextBuildError):
+        return True
+    return isinstance(exc, (ProviderAuthError, ProviderBudgetExhaustedError))
+
+
+def _failure_rank(exc: Exception) -> int:
+    """Which build-ending failure is reported when more than one read ended the build.
+
+    The credential first, because the gateway acts on it by forgetting the connection and
+    no other failure would tell it to; then the shared pool running dry, which the athlete
+    is told is nobody's connection; then anything else. Never whichever finished first.
+    """
+    if isinstance(exc, ProviderAuthError):
+        return 0
+    if isinstance(exc, ProviderBudgetExhaustedError):
+        return 1
+    return 2
+
+
+def _run_reads(reads: list[_Read]) -> list[tuple[bool, Any]]:
+    """Run one stage's reads in fixed batches of ``MAX_IN_FLIGHT``.
+
+    Returns one ``(True, value)`` or ``(False, exception)`` per read, in the order given.
+    Each batch is the next ``MAX_IN_FLIGHT`` reads in listed order, sent together and
+    joined whole before anything is decided. If the batch held a failure that its read's
+    ``fails_build`` says ends the build, no later batch is sent and the failure raised is
+    the highest by ``_failure_rank``, the earliest listed among equals. Which reads are
+    sent therefore depends only on the provider's answers, never on the order they
+    arrive in. The error raised is a function of the terminal answers actually received
+    from the reads that were sent. A read that would answer differently on a retry may or
+    may not be retried, depending on when a sibling's build-ending failure lands, so that
+    read's terminal answer -- and with it the error -- can differ between two runs.
+
+    Inside a batch, the first build-ending failure sets the stage's stop flag, so a
+    sibling still in flight answers once and does not retry or wait out a Retry-After
+    (``_fetch_with_retry``); such a read is left out of the choice above. A request
+    already sent is let finish -- it has spent the pool, and abandoning its thread would
+    leave it writing into a finished scope.
+
+    The ambient ``ProviderQuotaScope`` is a context variable, which a worker thread does
+    not inherit: every worker adopts this thread's scope, so the requests it sends are
+    counted where the request's access line reads them (``count_provider_call`` takes a
+    lock for the same reason). The stop flag travels the same way.
+    """
+    results: list[tuple[bool, Any] | None] = [None] * len(reads)
+    if MAX_IN_FLIGHT <= 1 or len(reads) <= 1:
+        for index, read in enumerate(reads):
+            try:
+                results[index] = (True, read.run())
+            except Exception as exc:
+                if read.fails_build(exc):
+                    raise
+                results[index] = (False, exc)
+        return results  # type: ignore[return-value]
+
+    scope = current_provider_quota()
+    stop = threading.Event()
+
+    def call(read: _Read) -> Any:
+        token = _STAGE_STOP.set(stop)
+        try:
+            with adopt_provider_quota_scope(scope):
+                return read.run()
+        except _ReadAbandoned:
+            raise
+        except Exception as exc:
+            if read.fails_build(exc):
+                stop.set()
+            raise
+        finally:
+            _STAGE_STOP.reset(token)
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=MAX_IN_FLIGHT) as pool:
+        for first in range(0, len(reads), MAX_IN_FLIGHT):
+            batch = list(range(first, min(first + MAX_IN_FLIGHT, len(reads))))
+            futures = [pool.submit(call, reads[index]) for index in batch]
+            concurrent.futures.wait(futures)
+            failures: list[tuple[int, Exception]] = []
+            abandoned: list[Exception] = []
+            for index, future in zip(batch, futures):
+                try:
+                    results[index] = (True, future.result())
+                except _ReadAbandoned as exc:
+                    abandoned.append(exc)
+                except Exception as exc:
+                    if reads[index].fails_build(exc):
+                        failures.append((index, exc))
+                    else:
+                        results[index] = (False, exc)
+            if failures:
+                raise min(failures, key=lambda item: (_failure_rank(item[1]), item[0]))[1]
+            if abandoned:  # only a recorded failure sets the flag; kept for safety
+                raise abandoned[0]
+    return results  # type: ignore[return-value]
 
 
 # --------------------------------------------------------------------------------------
@@ -1196,17 +1408,38 @@ def _build_best_efforts(
     named in ``unknowns`` -- never an empty list, which would claim the athlete ran no
     effort at all (AGENTS.md 3).
     """
+    [outcome] = _run_reads([_pace_curves_read(window, credentials, fetch=fetch)])
+    return _finish_best_efforts(outcome, activities, window, notes)
+
+
+def _pace_curves_read(
+    window: BuildWindow, credentials: IntervalsCredentials, *, fetch: Fetcher
+) -> _Read:
     start = window.window42_start.isoformat()
     end = window.window42_end.isoformat()
-    try:
+
+    def run() -> tuple[Any, dict[str, Any]]:
         payload = _get_json(
             f"/pace-curves?type=Run&curves=r.{start}.{end}", credentials, fetch=fetch
         )
-        curve = _first_pace_curve(payload)
-    except ContextBuildError as exc:
-        _propagate_required_provider_error(exc)
-        notes.append(_optional_read_unknown(exc, label="best_efforts"))
+        return payload, _first_pace_curve(payload)
+
+    return _Read(run=run, fails_build=_fails_optional)
+
+
+def _finish_best_efforts(
+    outcome: tuple[bool, Any],
+    activities: list[dict[str, Any]],
+    window: BuildWindow,
+    notes: list[str],
+) -> dict[str, Any] | None:
+    start = window.window42_start.isoformat()
+    end = window.window42_end.isoformat()
+    ok, value = outcome
+    if not ok:
+        notes.append(_optional_read_unknown(value, label="best_efforts"))
         return None
+    payload, curve = value
 
     by_id = {str(row.get("id")): row for row in activities if row.get("id")}
     named = payload.get("activities") if isinstance(payload.get("activities"), dict) else {}
@@ -1426,6 +1659,56 @@ def _fetch_activity_segments(
     return mapped
 
 
+def _totals_digest(row: dict[str, Any]) -> str:
+    """The activity's own totals, as one key part for what was read out of it.
+
+    Cropping an activity on intervals.icu rewrites its streams and its intervals and
+    moves at least one of these three, so a key carrying them makes a cropped activity
+    read again rather than answer from what the uncropped one held.
+    """
+    totals = [row.get("moving_time"), row.get("elapsed_time"), row.get("distance")]
+    return hashlib.sha256(json.dumps(totals, sort_keys=True).encode("utf-8")).hexdigest()
+
+
+# How many days before the build's own date an activity's intervals must be before what
+# they were read into is kept between builds. The athlete can re-split an activity's
+# intervals by hand on intervals.icu without moving any of its totals, so the totals
+# digest cannot see that edit; it is made almost always on the day of the run or the day
+# after, so a run older than that is read once, and a newer one every build.
+_SEGMENT_CACHE_MIN_AGE_DAYS = 2
+
+
+def _activity_segments(
+    row: dict[str, Any],
+    day: dt.date,
+    window: BuildWindow,
+    credentials: IntervalsCredentials,
+    *,
+    fetch: Fetcher,
+    cache: StepRowsCache | None,
+    namespace: str | None,
+) -> list[dict[str, Any]]:
+    """One activity's mapped segments, from ``cache`` when it holds them for this owner.
+
+    The mapped rows are kept, never the response body, and only a successful read: a
+    provider failure raises before anything is stored.
+    """
+    activity_id = str(row.get("id"))
+    usable = (
+        cache
+        if namespace and (window.window_end - day).days > _SEGMENT_CACHE_MIN_AGE_DAYS
+        else None
+    )
+    key = (namespace or "", activity_id, "segments:" + _totals_digest(row))
+    held = usable.get(key) if usable is not None else None
+    if held is not None:
+        return held[1]
+    segments = _fetch_activity_segments(activity_id, credentials, fetch=fetch)
+    if usable is not None:
+        usable.put(key, "segments", segments)
+    return segments
+
+
 # Intervals' own segmentation of an activity, already carried on the activity row, so
 # reading it costs no request: one string per group it collapsed the laps into, shaped
 # "{count}x {duration} {average}bpm". Verified 2026-09-13 against the same account's
@@ -1535,6 +1818,8 @@ def _build_segment_execution(
     *,
     fetch: Fetcher,
     structured_dates: frozenset[dt.date],
+    cache: StepRowsCache | None = None,
+    cache_namespace: str | None = None,
 ) -> dict[str, Any] | None:
     """Per-segment execution for recent runs, one provider read per activity.
 
@@ -1579,10 +1864,21 @@ def _build_segment_execution(
     failure is named in ``unknowns`` rather than looking like an activity with no
     segments.
     """
-    entries: list[dict[str, Any]] = []
-    failed = 0
-    permission_denied = 0
-    shape_failed = 0
+    candidates = _segment_candidates(activities, window, structured_dates)
+    outcomes = _run_reads(
+        _segment_reads(candidates, window, credentials, fetch=fetch,
+                       cache=cache, cache_namespace=cache_namespace)
+    )
+    return _finish_segment_execution(candidates, outcomes, window, notes)
+
+
+def _segment_candidates(
+    activities: list[dict[str, Any]],
+    window: BuildWindow,
+    structured_dates: frozenset[dt.date],
+) -> list[tuple[dict[str, Any], dt.date]]:
+    """The runs ``_build_segment_execution`` reads, in activity-list order."""
+    candidates: list[tuple[dict[str, Any], dt.date]] = []
     for row in activities:
         day = _activity_date(row)
         if day is None or not (window.window28_start <= day <= window.window28_end):
@@ -1591,16 +1887,49 @@ def _build_segment_execution(
             continue
         if day not in structured_dates and not _observed_reps(row):
             continue
-        raw_id = row.get("id")
-        if not raw_id:
+        if not row.get("id"):
             continue
-        try:
-            segments = _fetch_activity_segments(str(raw_id), credentials, fetch=fetch)
-        except ContextBuildError as exc:
-            _propagate_required_provider_error(exc)
-            if isinstance(exc, ProviderPermissionError):
+        candidates.append((row, day))
+    return candidates
+
+
+def _segment_reads(
+    candidates: list[tuple[dict[str, Any], dt.date]],
+    window: BuildWindow,
+    credentials: IntervalsCredentials,
+    *,
+    fetch: Fetcher,
+    cache: StepRowsCache | None,
+    cache_namespace: str | None,
+) -> list[_Read]:
+    return [
+        _Read(
+            run=lambda row=row, day=day: _activity_segments(
+                row, day, window, credentials, fetch=fetch,
+                cache=cache, namespace=cache_namespace,
+            ),
+            fails_build=_fails_optional,
+        )
+        for row, day in candidates
+    ]
+
+
+def _finish_segment_execution(
+    candidates: list[tuple[dict[str, Any], dt.date]],
+    outcomes: list[tuple[bool, Any]],
+    window: BuildWindow,
+    notes: list[str],
+) -> dict[str, Any] | None:
+    entries: list[dict[str, Any]] = []
+    failed = 0
+    permission_denied = 0
+    shape_failed = 0
+    for (row, day), (ok, segments) in zip(candidates, outcomes):
+        raw_id = row.get("id")
+        if not ok:
+            if isinstance(segments, ProviderPermissionError):
                 permission_denied += 1
-            elif isinstance(exc, ProviderResponseShapeError):
+            elif isinstance(segments, ProviderResponseShapeError):
                 shape_failed += 1
             else:
                 failed += 1
@@ -1768,12 +2097,16 @@ def _numeric_samples(stream: Any) -> list[float]:
 
 def _fetch_activity_streams(
     activity_id: str, credentials: IntervalsCredentials, *, fetch: Fetcher
-) -> dict[str, list[Any]]:
-    """Read the named per-sample series for one activity, keyed by stream type."""
+) -> dict[str, list[Any]] | None:
+    """Read the named per-sample series for one activity, keyed by stream type.
+
+    ``None`` when the body is not a list, which reads the same as no series at all to
+    the caller but is not kept between builds.
+    """
     query = "/streams?types=" + ",".join(_DRIFT_STREAM_TYPES)
     payload = _get_activity_json(activity_id, query, credentials, fetch=fetch)
     if not isinstance(payload, list):
-        return {}
+        return None
     streams: dict[str, list[Any]] = {}
     for row in payload:
         if not isinstance(row, dict):
@@ -1822,6 +2155,38 @@ def _drift_ends(streams: dict[str, list[Any]]) -> tuple[dict[str, Any], dict[str
     return first, last
 
 
+def _activity_drift_ends(
+    activity_id: str,
+    row: dict[str, Any],
+    credentials: IntervalsCredentials,
+    *,
+    fetch: Fetcher,
+    cache: StepRowsCache | None,
+    namespace: str | None,
+) -> tuple[dict[str, Any], dict[str, Any]] | None:
+    """One run's two ends, from ``cache`` when it holds them for this owner.
+
+    Only the eight averages are kept -- never a stream, so no per-second sample and no
+    position leaves this call. A run with no ends is kept as that only when the body
+    held a heart-rate series with readings in it and the run really is shorter than
+    ``_MIN_DRIFT_SAMPLES``: its streams do not grow. An empty body, a series of nulls or
+    a body without the series is not kept, because a body the provider has not finished
+    analysing reads the same way, and the next build asks again.
+    """
+    usable = cache if namespace else None
+    key = (namespace or "", activity_id, "drift:" + _totals_digest(row))
+    held = usable.get(key) if usable is not None else None
+    if held is not None:
+        return held[1]
+    streams = _fetch_activity_streams(activity_id, credentials, fetch=fetch)
+    if streams is None:
+        return None
+    ends = _drift_ends(streams)
+    if usable is not None and (ends is not None or _numeric_samples(streams.get("heartrate"))):
+        usable.put(key, "drift", ends)
+    return ends
+
+
 def _build_run_drift(
     activities: list[dict[str, Any]],
     window: BuildWindow,
@@ -1829,6 +2194,8 @@ def _build_run_drift(
     notes: list[str],
     *,
     fetch: Fetcher,
+    cache: StepRowsCache | None = None,
+    cache_namespace: str | None = None,
 ) -> dict[str, Any] | None:
     """First third against last third for recent runs, one provider read each.
 
@@ -1837,7 +2204,19 @@ def _build_run_drift(
     a steady effort is exactly where a rising heart rate at a falling pace means
     something, and where the session's own average hides it completely.
     """
-    candidates: list[tuple[dt.date, str]] = []
+    candidates, dropped = _drift_candidates(activities, window)
+    outcomes = _run_reads(
+        _drift_reads(candidates, credentials, fetch=fetch,
+                     cache=cache, cache_namespace=cache_namespace)
+    )
+    return _finish_run_drift(candidates, dropped, outcomes, window, notes)
+
+
+def _drift_candidates(
+    activities: list[dict[str, Any]], window: BuildWindow
+) -> tuple[list[tuple[dt.date, str, dict[str, Any]]], int]:
+    """The newest runs ``_build_run_drift`` reads, newest first, and how many it drops."""
+    candidates: list[tuple[dt.date, str, dict[str, Any]]] = []
     for row in activities:
         day = _activity_date(row)
         if day is None or not (window.window14_start <= day <= window.window14_end):
@@ -1846,10 +2225,40 @@ def _build_run_drift(
             continue
         raw_id = row.get("id")
         if raw_id:
-            candidates.append((day, str(raw_id)))
+            candidates.append((day, str(raw_id), row))
 
-    candidates.sort(reverse=True)
+    candidates.sort(key=lambda item: (item[0], item[1]), reverse=True)
     dropped = max(0, len(candidates) - _MAX_DRIFT_ACTIVITIES)
+    return candidates[:_MAX_DRIFT_ACTIVITIES], dropped
+
+
+def _drift_reads(
+    candidates: list[tuple[dt.date, str, dict[str, Any]]],
+    credentials: IntervalsCredentials,
+    *,
+    fetch: Fetcher,
+    cache: StepRowsCache | None,
+    cache_namespace: str | None,
+) -> list[_Read]:
+    return [
+        _Read(
+            run=lambda activity_id=activity_id, row=row: _activity_drift_ends(
+                activity_id, row, credentials, fetch=fetch,
+                cache=cache, namespace=cache_namespace,
+            ),
+            fails_build=_fails_optional,
+        )
+        for _, activity_id, row in candidates
+    ]
+
+
+def _finish_run_drift(
+    candidates: list[tuple[dt.date, str, dict[str, Any]]],
+    dropped: int,
+    outcomes: list[tuple[bool, Any]],
+    window: BuildWindow,
+    notes: list[str],
+) -> dict[str, Any] | None:
     if dropped:
         # Named, never silent: a capped read that reports nothing reads exactly like a
         # window in which the athlete ran six times.
@@ -1857,14 +2266,10 @@ def _build_run_drift(
 
     entries: list[dict[str, Any]] = []
     failed = 0
-    for day, activity_id in candidates[:_MAX_DRIFT_ACTIVITIES]:
-        try:
-            streams = _fetch_activity_streams(activity_id, credentials, fetch=fetch)
-        except ContextBuildError as exc:
-            _propagate_required_provider_error(exc)
+    for (day, activity_id, _), (ok, ends) in zip(candidates, outcomes):
+        if not ok:
             failed += 1
             continue
-        ends = _drift_ends(streams)
         if ends is None:
             continue
         entries.append(
@@ -1911,6 +2316,18 @@ def _build_set_structure(
     second one is what a strength activity started but never stepped through looks
     like, and it legitimately returns nothing.
     """
+    candidates, dropped = _set_structure_candidates(activities, window)
+    outcomes = _run_reads(
+        _set_structure_reads(candidates, credentials, fetch=fetch,
+                             cache=cache, cache_namespace=cache_namespace)
+    )
+    return _finish_set_structure(candidates, dropped, outcomes, window, notes)
+
+
+def _set_structure_candidates(
+    activities: list[dict[str, Any]], window: BuildWindow
+) -> tuple[list[tuple[dt.date, str]], int]:
+    """The newest strength sessions ``_build_set_structure`` reads, and how many it drops."""
     candidates: list[tuple[dt.date, str]] = []
     for row in activities:
         day = _activity_date(row)
@@ -1924,6 +2341,67 @@ def _build_set_structure(
 
     candidates.sort(reverse=True)
     dropped = max(0, len(candidates) - _MAX_SET_STRUCTURE_ACTIVITIES)
+    return candidates[:_MAX_SET_STRUCTURE_ACTIVITIES], dropped
+
+
+def _session_sets(
+    activity_id: str,
+    credentials: IntervalsCredentials,
+    *,
+    fetch: Fetcher,
+    cache: StepRowsCache | None,
+    cache_namespace: str | None,
+) -> tuple[str, Any]:
+    """``("summary", summary-or-None)`` or ``("unparsed", None)`` for one strength file.
+
+    A finished strength session's file does not change either, so the gateway keeps what
+    it was read into beside the structured runs' rows (issue #575): a summary, never the
+    file. A provider failure raises and is not kept.
+    """
+    usable = cache if cache_namespace else None
+    key = (cache_namespace or "", activity_id, "set_structure")
+    held = usable.get(key) if usable is not None else None
+    if held is not None:
+        return held
+    payload = _get_activity_bytes(activity_id, "/file", credentials, fetch=fetch)
+    try:
+        held = ("summary", summarise_sets(payload))
+    except FitParseError:
+        held = ("unparsed", None)
+    # Only a summary is kept: a file that held no sets or could not be parsed may have
+    # been a truncated download, so the next build asks again.
+    if usable is not None and held[1] is not None:
+        usable.put(key, *held)
+    return held
+
+
+def _set_structure_reads(
+    candidates: list[tuple[dt.date, str]],
+    credentials: IntervalsCredentials,
+    *,
+    fetch: Fetcher,
+    cache: StepRowsCache | None,
+    cache_namespace: str | None,
+) -> list[_Read]:
+    return [
+        _Read(
+            run=lambda activity_id=activity_id: _session_sets(
+                activity_id, credentials, fetch=fetch,
+                cache=cache, cache_namespace=cache_namespace,
+            ),
+            fails_build=_fails_optional,
+        )
+        for _, activity_id in candidates
+    ]
+
+
+def _finish_set_structure(
+    candidates: list[tuple[dt.date, str]],
+    dropped: int,
+    outcomes: list[tuple[bool, Any]],
+    window: BuildWindow,
+    notes: list[str],
+) -> dict[str, Any] | None:
     if dropped:
         notes.append(
             f"set_structure: {dropped} older strength session(s) in the window were not read"
@@ -1931,28 +2409,10 @@ def _build_set_structure(
 
     entries: list[dict[str, Any]] = []
     failed = 0
-    for day, activity_id in candidates[:_MAX_SET_STRUCTURE_ACTIVITIES]:
-        # A finished strength session's file does not change either, so the gateway keeps
-        # what it was read into beside the structured runs' rows (issue #575): a summary,
-        # or that it held none or could not be parsed -- never the file.
-        usable = cache if cache_namespace else None
-        key = (cache_namespace or "", activity_id, "set_structure")
-        held = usable.get(key) if usable is not None else None
-        if held is None:
-            try:
-                payload = _get_activity_bytes(activity_id, "/file", credentials, fetch=fetch)
-            except ContextBuildError as exc:
-                _propagate_required_provider_error(exc)
-                failed += 1
-                continue
-            try:
-                held = ("summary", summarise_sets(payload))
-            except FitParseError:
-                held = ("unparsed", None)
-            # Only a summary is kept: a file that held no sets or could not be parsed
-            # may have been a truncated download, so the next build asks again.
-            if usable is not None and held[1] is not None:
-                usable.put(key, *held)
+    for (day, activity_id), (ok, held) in zip(candidates, outcomes):
+        if not ok:
+            failed += 1
+            continue
         kind, summary = held
         if kind == "unparsed":
             failed += 1
@@ -1985,37 +2445,54 @@ def _steps_digest(steps: list[dict[str, Any]]) -> str:
 
 
 class StepRowsCache:
-    """What original activity files were read into, kept in memory between builds.
+    """What per-activity reads were reduced to, kept in memory between builds.
 
-    A structured run's aligned step rows, and a strength session's set summary.
+    Four kinds, each under its own tag: a structured run's aligned step rows and a
+    strength session's set summary (both read out of the original file), a run's drift
+    ends (out of its streams), and a run's mapped segments (out of its intervals).
 
     Held by the long-lived gateway (issue #575), so a conversation's second and third
-    build do not download the same files again. A finished activity's file does not
+    build do not read the same activities again. A finished activity's file does not
     change and the rows depend only on it and on the session's steps, so the key is the
     owner (the owner's store, as the gateway names it), the activity and a digest of the
     steps: a plan revision that rewrites a session's steps is aligned again, and one
-    process serving many athletes never hands one owner's rows to another. Only what a
-    file was read into is kept -- never the file, which is parsed and dropped (AGENTS.md
-    2), and never a reason it could not be read, since a truncated download or an error
-    page reads the same way, so the next build downloads again. Nothing is written to
-    disk or to the owner store, and nothing is kept without the owner's namespace --
-    every hosted token reads as athlete "0".
+    process serving many athletes never hands one owner's rows to another. Streams and
+    intervals do change when the athlete crops an activity, so their tags carry a digest
+    of the activity's totals; intervals can also be re-split by hand without moving any
+    total, so those are kept only for activities old enough that the athlete has
+    stopped editing them (``_SEGMENT_CACHE_MIN_AGE_DAYS``). Only what a read was reduced
+    to is kept -- never a file or a stream, which are parsed and dropped (AGENTS.md 2),
+    and never a reason it could not be read, since a truncated download or an error
+    page reads the same way, so the next build reads again. Nothing is written to disk
+    or to the owner store, and nothing is kept without the owner's namespace -- every
+    hosted token reads as athlete "0".
     """
 
     # Twenty-four hours, and not longer, although nothing it holds goes stale: the key
-    # carries the session's steps, and a finished activity's original file does not change
-    # (a re-upload is a new activity). The bound is the other property -- how long a
-    # deleted account's rows may stay in this process. Deletion runs in another process
-    # (`delete-owner`), so it cannot reach this memory; from the deletion on the rows are
-    # unreachable, because the key's owner store is gone and a returning athlete gets a
-    # new one, and once a day has passed they are removed by the next read or write of
-    # this cache, whichever owner it is for. The cost is one cold build per athlete per
-    # day; 512 entries bound the memory either way.
+    # carries the session's steps or the activity's totals, and a finished activity's
+    # original file does not change (a re-upload is a new activity). The bound is the
+    # other property -- how long a deleted account's rows may stay in this process.
+    # Deletion runs in another process (`delete-owner`), so it cannot reach this memory;
+    # from the deletion on the rows are unreachable, because the key's owner store is gone
+    # and a returning athlete gets a new one, and once a day has passed they are removed by
+    # the next read or write of this cache, whichever owner it is for. The cost is one cold
+    # build per athlete per day.
+    #
+    # The entry bound is how many owners stay warm, not a memory figure. At two kinds,
+    # each at most three activities a build, an owner held at most 6 entries and 512 kept
+    # about 85 owners warm. At four kinds an owner holds at most 3 step rows + 3 set
+    # summaries + 3 drift ends + its segmented runs: every run of the 28-day window the
+    # plan structured or the provider grouped into repetitions and older than two days --
+    # about 12 for an athlete running three quality sessions a week. That is 21 entries,
+    # 24 with a plan revision's or a crop's superseded keys still held, so the same ~85
+    # owners need 85 * 24 = 2040, and the bound is 2048. Each entry is a few kilobytes of
+    # rounded numbers at most (a 20-segment session is under 4 KB), so the bound holds the
+    # process to single-digit megabytes.
     def __init__(
         self,
         *,
         ttl_seconds: float = 24 * 60 * 60,
-        max_entries: int = 512,
+        max_entries: int = 2048,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._ttl = ttl_seconds
@@ -2546,7 +3023,11 @@ def fetch_domain(
     an outage or as a permission the athlete could restore.
     """
     active_fetch = fetch if fetch is not None else _default_fetch
-    activities, activities_malformed_rows = _fetch_activities(credentials, window, fetch=active_fetch)
+    # Stage one: every read that needs nothing from another, sent together (see
+    # `_run_reads`). The activity list is required and fails the build on anything; each
+    # of the others keeps the failure policy it had when the reads ran one after the
+    # other, and is degraded below in the order its notes always had.
+    #
     # The recovery half is optional evidence and its read is allowed to fail. Activities
     # are not: matching, the cycle record and baseline evidence all run on them, so a
     # turn without them has nothing to reconcile against and refusing is honest. A
@@ -2560,25 +3041,81 @@ def fetch_domain(
     # which the gateway answers by forgetting the connection -- and a body this code
     # cannot parse still block from the wellness read exactly as they do from the
     # activity one, and so does any failure a later change invents.
+    #
+    # The Run sport settings' max HR is read only when the caller has a measured figure
+    # for it to disagree with. That note (context_core._max_hr_divergence_note) is the
+    # value's one and only reader, and it reports nothing unless both sides are measured
+    # numbers, so with no baseline max HR this request cannot move a single field of the
+    # context it would be spent on -- it can only be read and thrown away. The guard is
+    # ``_measured_number`` itself, imported from the note rather than restated here,
+    # because a gate that merely resembled the note's own test could drift into either of
+    # the two failures that matter: a request whose answer is discarded, or a comparison
+    # missing a side it could have had.
+    reads = [
+        _Read(
+            run=lambda: _fetch_activities(credentials, window, fetch=active_fetch),
+            fails_build=_fails_required,
+        ),
+        # One request per build, whatever the plan holds: a pace claim is not the only
+        # thing these rows inform -- a first pace target needs them as much -- and a read
+        # made only when a claim exists would leave a null that means "not asked" beside
+        # one that means "the read failed".
+        _pace_curves_read(window, credentials, fetch=active_fetch),
+    ]
+    if read_wellness:
+        reads.append(_Read(
+            run=lambda: _fetch_wellness(credentials, window, fetch=active_fetch),
+            fails_build=lambda exc: not isinstance(
+                exc, (ProviderUnavailableError, ProviderPermissionError)
+            ),
+        ))
+    read_sport_settings = bool(_measured_number(baseline_max_hr))
+    if read_sport_settings:
+        reads.append(_Read(
+            run=lambda: _run_sport_settings_max_hr(credentials, fetch=active_fetch),
+            fails_build=_fails_optional,
+        ))
+    first = _run_reads(reads)
+    activities, activities_malformed_rows = first[0][1]
+    pace_curves = first[1]
+    rest = iter(first[2:])
+    wellness_outcome = next(rest) if read_wellness else None
+    sport_settings_outcome = next(rest) if read_sport_settings else None
+
     wellness_unread: str | None = None
-    try:
-        if not read_wellness:
-            wellness, wellness_malformed_rows = [], 0
-            wellness_unread = RECOVERY_NOT_COLLECTED_NOTE
-        else:
-            wellness, wellness_malformed_rows = _fetch_wellness(
-                credentials, window, fetch=active_fetch
-            )
-    except ProviderUnavailableError:
-        wellness, wellness_malformed_rows = [], 0
+    wellness: list[dict[str, Any]] = []
+    wellness_malformed_rows = 0
+    if wellness_outcome is None:
+        wellness_unread = RECOVERY_NOT_COLLECTED_NOTE
+    elif wellness_outcome[0]:
+        wellness, wellness_malformed_rows = wellness_outcome[1]
+    elif isinstance(wellness_outcome[1], ProviderUnavailableError):
         wellness_unread = "intervals_wellness_read_failed"
-    except ProviderPermissionError:
-        wellness, wellness_malformed_rows = [], 0
+    else:
         wellness_unread = (
             "intervals_wellness_permission_denied: the Intervals connection is not "
             "permitted to read wellness; recovery evidence stays unavailable until it "
             "is reconnected with that permission"
         )
+
+    # Stage two: the per-activity reads, which need the activity list and nothing else.
+    # The structured runs' original files are not among them -- see the step read below.
+    segment_candidates = _segment_candidates(activities, window, structured_dates)
+    drift_candidates, drift_dropped = _drift_candidates(activities, window)
+    set_candidates, set_dropped = _set_structure_candidates(activities, window)
+    second = _run_reads([
+        *_segment_reads(segment_candidates, window, credentials, fetch=active_fetch,
+                        cache=step_cache, cache_namespace=cache_namespace),
+        *_drift_reads(drift_candidates, credentials, fetch=active_fetch,
+                      cache=step_cache, cache_namespace=cache_namespace),
+        *_set_structure_reads(set_candidates, credentials, fetch=active_fetch,
+                              cache=step_cache, cache_namespace=cache_namespace),
+    ])
+    drift_from = len(segment_candidates)
+    set_from = drift_from + len(drift_candidates)
+    segment_outcomes = second[:drift_from]
+    drift_outcomes = second[drift_from:set_from]
+    set_outcomes = second[set_from:]
 
     activity_dates = {day for day in (_activity_date(row) for row in activities) if day is not None}
     wellness_dates = {day for day in (_wellness_date(row) for row in wellness) if day is not None}
@@ -2614,51 +3151,33 @@ def fetch_domain(
     # permission the athlete can restore does not read as weather.
     if wellness_unread is not None:
         notes.append(wellness_unread)
+    # Every note below is appended in one fixed order -- the order the reads were made in
+    # when they ran one after the other -- whatever order their responses arrived in.
     recent_actuals = _build_recent_actuals(activities, window, notes, threshold_sec_per_km)
-    segment_execution = _build_segment_execution(
-        activities, window, credentials, notes, fetch=active_fetch,
-        structured_dates=structured_dates,
-    )
-    run_drift = _build_run_drift(activities, window, credentials, notes, fetch=active_fetch)
-    set_structure = _build_set_structure(
-        activities, window, credentials, notes, fetch=active_fetch,
-        cache=step_cache, cache_namespace=cache_namespace,
-    )
-    # One request per build, whatever the plan holds: a pace claim is not the only thing
-    # these rows inform -- a first pace target needs them as much -- and a read made only
-    # when a claim exists would leave a null that means "not asked" beside one that means
-    # "the read failed".
-    best_efforts = _build_best_efforts(
-        activities, window, credentials, notes, fetch=active_fetch
-    )
-    # One more request, same credential, same read-only GET: the Run sport settings'
-    # own max HR, so a later divergence check has both sides to compare (see
-    # context_core._max_hr_divergence_note). Authentication and a dry request budget
-    # still raise; a permission, outage, or unsupported shape degrades to None and is
-    # named in unknowns so absence is not impersonated. A successful look with no Run
-    # entry stays None without a note.
-    #
-    # Made only when the caller has a measured figure for it to disagree with. That note
-    # is the value's one and only reader, and it reports nothing unless both sides are
-    # measured numbers, so with no baseline max HR this request cannot move a single
-    # field of the context it would be spent on -- it can only be read and thrown away.
-    # The guard is ``_measured_number`` itself, imported from the note rather than
-    # restated here, because a gate that merely resembled the note's own test could
-    # drift into either of the two failures that matter: a request whose answer is
-    # discarded, or a comparison missing a side it could have had.
+    segment_execution = _finish_segment_execution(segment_candidates, segment_outcomes, window, notes)
+    run_drift = _finish_run_drift(drift_candidates, drift_dropped, drift_outcomes, window, notes)
+    set_structure = _finish_set_structure(set_candidates, set_dropped, set_outcomes, window, notes)
+    best_efforts = _finish_best_efforts(pace_curves, activities, window, notes)
+    # The Run sport settings' own max HR, so a later divergence check has both sides to
+    # compare (see context_core._max_hr_divergence_note). Authentication and a dry request
+    # budget raised from the stage; a permission, outage, or unsupported shape degrades to
+    # None and is named in unknowns so absence is not impersonated. A successful look with
+    # no Run entry stays None without a note.
     sport_settings_max_hr = None
-    if _measured_number(baseline_max_hr):
-        try:
-            sport_settings_max_hr = _run_sport_settings_max_hr(
-                credentials, fetch=active_fetch
+    if sport_settings_outcome is not None:
+        if sport_settings_outcome[0]:
+            sport_settings_max_hr = sport_settings_outcome[1]
+        else:
+            notes.append(
+                _optional_read_unknown(sport_settings_outcome[1], label="run_sport_settings")
             )
-        except ContextBuildError as exc:
-            _propagate_required_provider_error(exc)
-            notes.append(_optional_read_unknown(exc, label="run_sport_settings"))
 
-    # Last of the provider reads, on purpose (issue #575): each structured run's original
-    # file is an optional read, and when the shared request budget runs dry here it gives
-    # way and the build still completes -- nothing after it is left for a dry pool to fail.
+    # Last of the provider reads, on purpose (issue #575), and alone: each structured
+    # run's original file is an optional read, and when the shared request budget runs dry
+    # here it gives way and the build still completes. So it starts only after every
+    # other read of this build has answered -- nothing is left for a dry pool to fail --
+    # and its files are read one after the other, so the first 429 is the last request
+    # this read spends. With the gateway's cache warm it sends nothing at all.
     repetitions = _build_step_execution(
         activities, recent_actuals, window, credentials, notes, fetch=active_fetch,
         match_pool=match_pool or [], confirmed_matches=confirmed_matches,

@@ -5,12 +5,12 @@
   "now": "2026-08-13T00:00:00+00:00",
   "provider_requests": [
     "GET /activities?oldest=2026-07-03&newest=2026-08-13",
-    "GET /wellness?oldest=2026-07-03&newest=2026-08-13",
+    "GET /activity/i-quality-surge-01/file",
     "GET /activity/i-quality-surge-01/intervals",
     "GET /activity/i-quality-surge-01/streams?types=heartrate,velocity_smooth,cadence,stance_time",
     "GET /pace-curves?type=Run&curves=r.2026-07-03.2026-08-13",
     "GET /sport-settings",
-    "GET /activity/i-quality-surge-01/file"
+    "GET /wellness?oldest=2026-07-03&newest=2026-08-13"
   ],
   "raised": null,
   "response": {

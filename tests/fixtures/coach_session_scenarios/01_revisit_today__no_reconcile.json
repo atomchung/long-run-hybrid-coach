@@ -5,9 +5,9 @@
   "now": "2026-08-13T00:00:00+00:00",
   "provider_requests": [
     "GET /activities?oldest=2026-07-03&newest=2026-08-13",
-    "GET /wellness?oldest=2026-07-03&newest=2026-08-13",
     "GET /pace-curves?type=Run&curves=r.2026-07-03.2026-08-13",
-    "GET /sport-settings"
+    "GET /sport-settings",
+    "GET /wellness?oldest=2026-07-03&newest=2026-08-13"
   ],
   "raised": null,
   "response": {

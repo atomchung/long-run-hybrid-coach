@@ -350,11 +350,13 @@ class _Provider:
         self.files = files or {}
         self.segments = segments or {}
         self.file_requests: list[str] = []
+        self.requests: list[str] = []
         self.dry = False
         self.after_dry: list[str] = []
 
     def __call__(self, request: urllib.request.Request) -> ProviderResponse:
         url = request.full_url
+        self.requests.append(url)
         if self.dry:
             self.after_dry.append(url)
             raise urllib.error.HTTPError(url, 429, "status", {}, None)
@@ -738,6 +740,187 @@ class CacheTests(unittest.TestCase):
 
         self.assertEqual(["i-quality"], retry.file_requests)
         self.assertEqual(1, len(domain.step_execution["sessions"]))
+
+
+SEGMENT = {"type": "WORK", "distance": 1000.0, "moving_time": 360, "average_speed": 2.78,
+           "average_heartrate": 165, "max_heartrate": 172, "min_heartrate": 150}
+
+
+class PerActivityReadCacheTests(unittest.TestCase):
+    """A run's streams and intervals are read once per owner too (issue #575)."""
+
+    def _provider(self, day: str = "2026-01-05", **row) -> _Provider:
+        run = {**_run("i-run", day), **row}
+        return _Provider([run], segments={"i-run": [SEGMENT, dict(SEGMENT)]})
+
+    def _sessions(self, day: str = "2026-01-05") -> list[dict[str, Any]]:
+        # Structured that day, so its intervals are read; never paired, so no file is.
+        return [_session("run-q", day, STEPS, None)]
+
+    @staticmethod
+    def _count(provider: _Provider, part: str) -> int:
+        return sum(1 for url in provider.requests if url.split("intervals.icu", 1)[-1].find(part) >= 0)
+
+    def test_a_second_build_reuses_the_drift_ends_and_the_segments(self):
+        cache = StepRowsCache()
+        first, second = self._provider(), self._provider()
+
+        a = _read(first, self._sessions(), cache=cache, namespace=OWNER)
+        b = _read(second, self._sessions(), cache=cache, namespace=OWNER)
+
+        self.assertEqual((1, 1), (self._count(first, "/streams?"), self._count(first, "/intervals")))
+        self.assertEqual((0, 0), (self._count(second, "/streams?"), self._count(second, "/intervals")))
+        self.assertEqual(a.segment_execution, b.segment_execution)
+        self.assertEqual(a.run_drift, b.run_drift)
+        self.assertEqual(a.extra_unknowns, b.extra_unknowns)
+
+    def test_ends_read_from_real_streams_are_the_same_from_the_cache(self):
+        streams = fit_fixtures.drift_streams(
+            heartrate=[140] * 600 + [150] * 600 + [160] * 600,
+            velocity_smooth=[3.0] * 1800,
+        )
+
+        class Streams(_Provider):
+            def __call__(self, request):
+                if "/streams?" in request.full_url:
+                    self.requests.append(request.full_url)
+                    return ProviderResponse(json.dumps(streams).encode("utf-8"))
+                return super().__call__(request)
+
+        cache = StepRowsCache()
+        first = Streams([_run("i-run", "2026-01-05")])
+        second = Streams([_run("i-run", "2026-01-05")])
+
+        a = _read(first, [], cache=cache, namespace=OWNER).run_drift
+        b = _read(second, [], cache=cache, namespace=OWNER).run_drift
+
+        self.assertIsNotNone(a)
+        self.assertEqual(a, b)
+        self.assertEqual(0, self._count(second, "/streams?"))
+
+    def test_a_cropped_activity_is_read_again(self):
+        for field, value in (("moving_time", 3000), ("elapsed_time", 4000), ("distance", 8000.0)):
+            with self.subTest(field):
+                cache = StepRowsCache()
+                _read(self._provider(), self._sessions(), cache=cache, namespace=OWNER)
+                cropped = self._provider(**{field: value})
+
+                _read(cropped, self._sessions(), cache=cache, namespace=OWNER)
+
+                self.assertEqual(1, self._count(cropped, "/streams?"))
+                self.assertEqual(1, self._count(cropped, "/intervals"))
+
+    def test_intervals_of_a_run_two_days_old_or_newer_are_read_every_build(self):
+        """The athlete may still re-split them by hand, which moves no total."""
+        for day in ("2026-01-08", "2026-01-07", "2026-01-06"):
+            with self.subTest(day):
+                cache = StepRowsCache()
+                _read(self._provider(day), self._sessions(day), cache=cache, namespace=OWNER)
+                again = self._provider(day)
+
+                _read(again, self._sessions(day), cache=cache, namespace=OWNER)
+
+                self.assertEqual(1, self._count(again, "/intervals"))
+                # The streams are not re-split by hand, so they are kept at any age.
+                self.assertEqual(0, self._count(again, "/streams?"))
+
+    def test_without_an_owner_neither_is_kept(self):
+        cache = StepRowsCache()
+        _read(self._provider(), self._sessions(), cache=cache)
+        again = self._provider()
+
+        _read(again, self._sessions(), cache=cache)
+
+        self.assertEqual((1, 1), (self._count(again, "/streams?"), self._count(again, "/intervals")))
+        self.assertEqual(0, len(cache))
+
+    def test_another_owner_never_reads_them(self):
+        cache = StepRowsCache()
+        _read(self._provider(), self._sessions(), cache=cache, namespace=OWNER)
+        other = self._provider()
+
+        _read(other, self._sessions(), cache=cache, namespace="/data/owners/someone-else")
+
+        self.assertEqual((1, 1), (self._count(other, "/streams?"), self._count(other, "/intervals")))
+
+    def test_a_failed_read_is_not_kept(self):
+        class Failing(_Provider):
+            def __call__(self, request):
+                url = request.full_url
+                if "/streams?" in url or url.endswith("/intervals"):
+                    self.requests.append(url)
+                    raise urllib.error.HTTPError(url, 500, "status", {}, None)
+                return super().__call__(request)
+
+        cache = StepRowsCache()
+        failing = Failing([_run("i-run", "2026-01-05")], segments={"i-run": [SEGMENT, dict(SEGMENT)]})
+        domain = _read(failing, self._sessions(), cache=cache, namespace=OWNER)
+        self.assertIn("run_drift: 1 activity stream read(s) failed", domain.extra_unknowns)
+        retry = self._provider()
+
+        _read(retry, self._sessions(), cache=cache, namespace=OWNER)
+
+        self.assertEqual((1, 1), (self._count(retry, "/streams?"), self._count(retry, "/intervals")))
+
+    def test_a_body_that_is_not_a_list_of_streams_is_not_kept(self):
+        class Odd(_Provider):
+            def __call__(self, request):
+                if "/streams?" in request.full_url:
+                    self.requests.append(request.full_url)
+                    return ProviderResponse(b"{}")
+                return super().__call__(request)
+
+        cache = StepRowsCache()
+        _read(Odd([_run("i-run", "2026-01-05")]), [], cache=cache, namespace=OWNER)
+        again = Odd([_run("i-run", "2026-01-05")])
+
+        _read(again, [], cache=cache, namespace=OWNER)
+
+        self.assertEqual(1, self._count(again, "/streams?"))
+
+    def _streams_provider(self, body: Any) -> _Provider:
+        class Answering(_Provider):
+            def __call__(self, request):
+                if "/streams?" in request.full_url:
+                    self.requests.append(request.full_url)
+                    return ProviderResponse(json.dumps(body).encode("utf-8"))
+                return super().__call__(request)
+
+        return Answering([_run("i-run", "2026-01-05")])
+
+    def test_a_streams_body_without_usable_heart_rate_is_not_kept(self):
+        """Not yet analysed reads the same as these; the next build asks again."""
+        bodies = {
+            "empty": [],
+            "nulls": [None],
+            "no heart-rate series": [{"type": "cadence", "data": [170] * 1200}],
+            "heart rate of nulls": [{"type": "heartrate", "data": [None] * 1200}],
+        }
+        for name, body in bodies.items():
+            with self.subTest(name):
+                cache = StepRowsCache()
+                first = _read(self._streams_provider(body), [], cache=cache, namespace=OWNER)
+                again = self._streams_provider(body)
+
+                _read(again, [], cache=cache, namespace=OWNER)
+
+                self.assertIsNone(first.run_drift)
+                self.assertEqual(1, self._count(again, "/streams?"))
+
+    def test_a_run_that_really_is_too_short_is_kept_as_that(self):
+        body = [{"type": "heartrate", "data": [140] * 600}]
+        cache = StepRowsCache()
+        first = _read(self._streams_provider(body), [], cache=cache, namespace=OWNER)
+        again = self._streams_provider(body)
+
+        second = _read(again, [], cache=cache, namespace=OWNER)
+
+        self.assertIsNone(first.run_drift)
+        self.assertIsNone(second.run_drift)
+        self.assertEqual(0, self._count(again, "/streams?"))
+
+    def test_the_default_bound_keeps_four_kinds_for_the_same_owners(self):
+        self.assertEqual(2048, StepRowsCache()._max)
 
 
 class StrengthFileCacheTests(unittest.TestCase):

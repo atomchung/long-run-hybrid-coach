@@ -5,13 +5,13 @@
   "now": "2026-09-04T00:30:00+00:00",
   "provider_requests": [
     "GET /activities?oldest=2026-07-25&newest=2026-09-04",
-    "GET /wellness?oldest=2026-07-25&newest=2026-09-04",
     "GET /activity/i-series-01/intervals",
     "GET /activity/i-series-02/intervals",
     "GET /activity/i-series-03/intervals",
     "GET /activity/i-series-03/streams?types=heartrate,velocity_smooth,cadence,stance_time",
     "GET /pace-curves?type=Run&curves=r.2026-07-25.2026-09-04",
-    "GET /sport-settings"
+    "GET /sport-settings",
+    "GET /wellness?oldest=2026-07-25&newest=2026-09-04"
   ],
   "raised": null,
   "response": {
