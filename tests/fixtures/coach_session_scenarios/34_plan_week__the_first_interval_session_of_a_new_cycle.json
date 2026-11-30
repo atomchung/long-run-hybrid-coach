@@ -635,7 +635,7 @@
       },
       "repetition_execution": {
         "rep_fields": [
-          "rep",
+          "pass",
           "timer_sec",
           "distance_m",
           "pace_sec_per_km",
@@ -651,7 +651,27 @@
             "label": null,
             "planned_session_id": "run-quality-03",
             "recorded_indoors": false,
-            "repeats": [
+            "steps": [
+              {
+                "duration": {
+                  "kind": "time",
+                  "seconds": 720
+                },
+                "name": "Warm-up",
+                "rows": [
+                  [
+                    1,
+                    720,
+                    1685,
+                    427,
+                    136,
+                    147
+                  ]
+                ],
+                "target": {
+                  "kind": "open"
+                }
+              },
               {
                 "repetitions": 5,
                 "steps": [
@@ -661,7 +681,7 @@
                       "seconds": 120
                     },
                     "name": "Interval",
-                    "reps": [
+                    "rows": [
                       [
                         1,
                         120,
@@ -716,7 +736,7 @@
                       "seconds": 120
                     },
                     "name": "Jog recovery",
-                    "reps": [
+                    "rows": [
                       [
                         1,
                         120,
@@ -763,6 +783,26 @@
                     }
                   }
                 ]
+              },
+              {
+                "duration": {
+                  "kind": "time",
+                  "seconds": 480
+                },
+                "name": "Cool-down",
+                "rows": [
+                  [
+                    1,
+                    480,
+                    1010,
+                    475,
+                    139,
+                    145
+                  ]
+                ],
+                "target": {
+                  "kind": "open"
+                }
               }
             ]
           },
@@ -774,7 +814,27 @@
             "label": null,
             "planned_session_id": "run-quality-02",
             "recorded_indoors": false,
-            "repeats": [
+            "steps": [
+              {
+                "duration": {
+                  "kind": "time",
+                  "seconds": 720
+                },
+                "name": "Warm-up",
+                "rows": [
+                  [
+                    1,
+                    720,
+                    1685,
+                    427,
+                    136,
+                    147
+                  ]
+                ],
+                "target": {
+                  "kind": "open"
+                }
+              },
               {
                 "repetitions": 4,
                 "steps": [
@@ -784,7 +844,7 @@
                       "seconds": 120
                     },
                     "name": "Interval",
-                    "reps": [
+                    "rows": [
                       [
                         1,
                         120,
@@ -831,7 +891,7 @@
                       "seconds": 120
                     },
                     "name": "Jog recovery",
-                    "reps": [
+                    "rows": [
                       [
                         1,
                         120,
@@ -870,6 +930,26 @@
                     }
                   }
                 ]
+              },
+              {
+                "duration": {
+                  "kind": "time",
+                  "seconds": 480
+                },
+                "name": "Cool-down",
+                "rows": [
+                  [
+                    1,
+                    480,
+                    1010,
+                    475,
+                    139,
+                    145
+                  ]
+                ],
+                "target": {
+                  "kind": "open"
+                }
               }
             ]
           },
@@ -881,7 +961,27 @@
             "label": null,
             "planned_session_id": "run-quality-01",
             "recorded_indoors": false,
-            "repeats": [
+            "steps": [
+              {
+                "duration": {
+                  "kind": "time",
+                  "seconds": 720
+                },
+                "name": "Warm-up",
+                "rows": [
+                  [
+                    1,
+                    720,
+                    1685,
+                    427,
+                    136,
+                    147
+                  ]
+                ],
+                "target": {
+                  "kind": "open"
+                }
+              },
               {
                 "repetitions": 4,
                 "steps": [
@@ -891,7 +991,7 @@
                       "seconds": 120
                     },
                     "name": "Interval",
-                    "reps": [
+                    "rows": [
                       [
                         1,
                         120,
@@ -938,7 +1038,7 @@
                       "seconds": 120
                     },
                     "name": "Jog recovery",
-                    "reps": [
+                    "rows": [
                       [
                         1,
                         120,
@@ -977,6 +1077,26 @@
                     }
                   }
                 ]
+              },
+              {
+                "duration": {
+                  "kind": "time",
+                  "seconds": 480
+                },
+                "name": "Cool-down",
+                "rows": [
+                  [
+                    1,
+                    480,
+                    1010,
+                    475,
+                    139,
+                    145
+                  ]
+                ],
+                "target": {
+                  "kind": "open"
+                }
               }
             ]
           }

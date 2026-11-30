@@ -3757,7 +3757,7 @@
     "repetition_execution": {
       "type": "object",
       "additionalProperties": false,
-      "description": "The most recent structured runs, at most three and newest first, each with one row per repetition for every step of each repeat block its plan prescribed. A run is the one reconciliation attaches to the session -- the provider's pairing, the product's own evidence, or the athlete's confirmation -- never the calendar date alone; for a session of an earlier cycle it is the activity that cycle recorded, or one matched now when it recorded none, and activity_source says which. Read from each watch's original file, where every lap carries the workout step it was recorded under, aligned to the step list the product delivered for that session; laps recorded back to back under one step are summed into one repetition. Recoveries are listed beside the work, because which step is the work is the coach's reading. A block with fewer rows than its repetitions is one where the watch recorded fewer passes under those steps than the plan prescribed; a step with no rows had no lap recorded under it. Warm-up, cool-down and anything run after the workout ended are not here. A read of today alone carries the newest session and says in sessions_omitted how many more the week, cycle and session_detail reads carry. An empty sessions list means no structured run was attached in the window; unknowns names a run that was attached and could not be read this way.",
+      "description": "The most recent structured runs, at most three and newest first, each with every step its plan prescribed and what the watch recorded under it: the warm-up, each pass of each step inside a repeat, a steady block, the cool-down. Structured is a property of the plan -- more than one step, at least one with a pace target -- not a kind of session. A run is the one reconciliation attaches to the session -- the provider's pairing, the product's own evidence, or the athlete's confirmation -- never the calendar date alone; for a session of an earlier cycle it is the activity that cycle recorded, or one matched now when it recorded none, and activity_source says which. Read from each watch's original file, where every lap carries the workout step it was recorded under, aligned to the step list the product delivered for that session; laps recorded back to back under one step are summed into one pass. A repeat with fewer rows than its repetitions is one where the watch recorded fewer passes than the plan prescribed; a step with no rows had no lap recorded under it. Laps run after the workout ended are not here. A read of today alone carries the newest session and says in sessions_omitted how many more the week, cycle and session_detail reads carry. An empty sessions list means no structured run was attached in the window; unknowns names a run that was attached and could not be read this way.",
       "required": [
         "source",
         "window_start",
@@ -3779,7 +3779,7 @@
           "format": "date"
         },
         "rep_fields": {
-          "description": "The column declaration every row in reps is read in: exactly rep, timer_sec, distance_m, pace_sec_per_km, average_hr, max_hr, in that order.",
+          "description": "The column declaration every row is read in: exactly pass, timer_sec, distance_m, pace_sec_per_km, average_hr, max_hr, in that order.",
           "type": "array",
           "items": {
             "type": "string"
@@ -3827,7 +3827,7 @@
         "name",
         "duration",
         "target",
-        "reps"
+        "rows"
       ],
       "properties": {
         "name": {
@@ -3842,9 +3842,9 @@
           "type": "object",
           "description": "The prescribed target, as the plan states it."
         },
-        "reps": {
+        "rows": {
           "type": "array",
-          "description": "One row per repetition, in rep_fields order: which pass through the block, the watch's timer seconds and metres, the pace the watch's own average speed gives, and average and max heart rate. A cell is null when one of the repetition's laps did not record it.",
+          "description": "One row per pass the watch recorded under this step, in rep_fields order: which pass, the watch's timer seconds and metres, the pace the watch's own average speed gives, and average and max heart rate. A top-level step has one pass. A cell is null when one of the pass's laps did not record it.",
           "items": {
             "type": "array"
           }
@@ -3862,7 +3862,7 @@
         "cycle_start",
         "activity_source",
         "recorded_indoors",
-        "repeats"
+        "steps"
       ],
       "properties": {
         "activity_id": {
@@ -3908,10 +3908,18 @@
           ],
           "description": "What the recording device said about where this run happened: true is indoors, false is not, null is a run it said nothing about."
         },
-        "repeats": {
+        "steps": {
           "type": "array",
+          "description": "The session's plan steps in order, each with what the watch recorded under it: a step is name, duration, target and rows; a repeat is repetitions and its steps.",
           "items": {
-            "$ref": "#/$defs/repetition_block"
+            "anyOf": [
+              {
+                "$ref": "#/$defs/repetition_step"
+              },
+              {
+                "$ref": "#/$defs/repetition_block"
+              }
+            ]
           }
         }
       }

@@ -997,20 +997,31 @@ def prescribed_reps_dates(sessions: list[dict[str, Any]]) -> frozenset[dt.date]:
 STRONG_ATTACHMENTS = frozenset({"matched", "owned", "athlete_confirmed"})
 
 
-def repeat_run_steps(session: Any) -> list[dict[str, Any]] | None:
-    """A running session's steps when its plan holds a repeat block, otherwise ``None``.
+def structured_run_steps(session: Any) -> list[dict[str, Any]] | None:
+    """A running session's steps when its plan is structured, otherwise ``None``.
 
-    What ``repetition_execution`` aligns a run's laps to (issue #562): the watch writes
-    each lap under the index of the workout step it was in, and that index means
-    something only against the step list the product delivered.
+    Structured is a property of the plan, never a kind of session: more than one work
+    step, and at least one of them holding a pace target. Intervals, hills and a tempo
+    block between a warm-up and a cool-down all qualify; an easy run of one step does
+    not, whatever its target, because a one-step run's execution is its whole-run
+    average and ``recent_actuals`` already carries that. What ``step_execution`` aligns a
+    run's laps to (issues #562, #575): the watch writes each lap under the index of the
+    workout step it was in, and that index means something only against this list.
     """
     if not isinstance(session, dict) or session.get("sport") != "running":
         return None
     plan = session.get("plan")
     steps = plan.get("steps") if isinstance(plan, dict) else None
-    if not isinstance(steps, list) or not any(
-        isinstance(step, dict) and step.get("kind") == "repeat" for step in steps
-    ):
+    if not isinstance(steps, list):
+        return None
+    work = [
+        child
+        for step in steps
+        if isinstance(step, dict)
+        for child in (step.get("steps") or [] if step.get("kind") == "repeat" else [step])
+        if isinstance(child, dict)
+    ]
+    if len(work) < 2 or not any((child.get("target") or {}).get("kind") == "pace" for child in work):
         return None
     return steps
 

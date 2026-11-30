@@ -423,7 +423,7 @@
       },
       "repetition_execution": {
         "rep_fields": [
-          "rep",
+          "pass",
           "timer_sec",
           "distance_m",
           "pace_sec_per_km",

@@ -167,6 +167,7 @@ from .source_intervals import (
     Fetcher,
     IntervalsCredentials,
     IntervalsEvidenceReader,
+    StepRowsCache,
     ProviderAuthError,
     ProviderBudgetExhaustedError,
     ProviderPermissionError,
@@ -2665,6 +2666,7 @@ class CoachGateway:
         self.surface = product_scope.surface(config.health_data, product=config.product)
         self.fetch = fetch
         self._reader_factory = evidence_reader_factory
+        self._step_rows = StepRowsCache()
         self._transport_factory = workout_transport_factory
         self._now = now or (lambda: dt.datetime.now(dt.timezone.utc))
         self.live_runs = LiveRunStore()
@@ -3428,6 +3430,12 @@ class CoachGateway:
         return IntervalsCredentials(token, OAUTH_ATHLETE_ID, "bearer")
 
     def _evidence_reader(self, token: str) -> EvidenceReader:
+        if self._reader_factory is IntervalsEvidenceReader:
+            # One cache for this gateway's life, so a conversation's later builds reuse the
+            # structured runs it already aligned instead of downloading them again.
+            return IntervalsEvidenceReader(
+                self._credentials(token), self.fetch, step_cache=self._step_rows
+            )
         return self._reader_factory(self._credentials(token), self.fetch)
 
     def _workout_transport(self, token: str) -> WorkoutTransport:

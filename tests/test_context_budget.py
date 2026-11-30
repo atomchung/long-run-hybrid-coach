@@ -152,10 +152,11 @@ FIELD_BUDGETS: dict[str, int] = {
     "run_drift": 1_200,
     "set_structure": 1_100,
     # At most three sessions, the most recent structured runs, so it does not grow with
-    # how much the athlete trains -- only with how many repetitions those sessions held.
-    # Set from three twenty-segment sessions of eighteen rows each, measured at 2,994
-    # (issues #562, #575).
-    "repetition_execution": 3_100,
+    # how much the athlete trains -- only with how many steps those sessions held. Set
+    # from three twenty-segment sessions, each a warm-up, nine passes of a repetition and
+    # its recovery, and a cool-down: twenty rows a session, measured at 3,673 (issues
+    # #562, #575).
+    "repetition_execution": 3_800,
     # The weekly running rows are the half of this field that grows, and issue #101's
     # merge widened them twice over: every week now names the sources it rests on (413
     # characters across the eight this fixture holds), and the weeks reach back as far as
@@ -568,26 +569,40 @@ def _domain() -> context_core.SourceDomain:
                     "cycle_start": "2025-12-15",
                     "activity_source": "reconciled",
                     "recorded_indoors": False,
-                    "repeats": [{
-                        "repetitions": 9,
-                        "steps": [
-                            {
-                                "name": "1公里",
-                                "duration": {"kind": "distance", "meters": 1000},
-                                "target": {
-                                    "kind": "pace", "unit": "sec_per_km",
-                                    "low_seconds_per_km": 300, "high_seconds_per_km": 310,
+                    "steps": [
+                        {
+                            "name": "暖身",
+                            "duration": {"kind": "time", "seconds": 720},
+                            "target": {"kind": "open"},
+                            "rows": [[1, 720, 1700, 424, 135, 142]],
+                        },
+                        {
+                            "repetitions": 9,
+                            "steps": [
+                                {
+                                    "name": "1公里",
+                                    "duration": {"kind": "distance", "meters": 1000},
+                                    "target": {
+                                        "kind": "pace", "unit": "sec_per_km",
+                                        "low_seconds_per_km": 300, "high_seconds_per_km": 310,
+                                    },
+                                    "rows": [[n, 305, 1000, 305, 168, 176] for n in range(1, 10)],
                                 },
-                                "reps": [[rep, 305, 1000, 305, 168, 176] for rep in range(1, 10)],
-                            },
-                            {
-                                "name": "慢跑恢復",
-                                "duration": {"kind": "time", "seconds": 120},
-                                "target": {"kind": "open"},
-                                "reps": [[rep, 120, 250, 480, 150, 160] for rep in range(1, 10)],
-                            },
-                        ],
-                    }],
+                                {
+                                    "name": "慢跑恢復",
+                                    "duration": {"kind": "time", "seconds": 120},
+                                    "target": {"kind": "open"},
+                                    "rows": [[n, 120, 250, 480, 150, 160] for n in range(1, 10)],
+                                },
+                            ],
+                        },
+                        {
+                            "name": "緩和",
+                            "duration": {"kind": "time", "seconds": 480},
+                            "target": {"kind": "open"},
+                            "rows": [[1, 480, 1050, 457, 140, 146]],
+                        },
+                    ],
                 }
                 for offset in (0, 7, 14)
             ],

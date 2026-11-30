@@ -22,10 +22,11 @@ repetition), and those laps are one repetition. It carries no verdict. That the 
 repetition was the fastest is a fact in the rows; whether that was a surge against
 the session's intent is the coach's reading (AGENTS.md 4).
 
-Only the steps inside repeat blocks are reported. Recoveries are reported beside the
-work, because which child of a repeat is "the work" is a reading of the plan's
-intent, not something this module may decide. The bytes are parsed and dropped
-(AGENTS.md 2): a run's file carries GPS records, and nothing here reads them.
+Every step of the plan is reported, in the plan's own shape: the warm-up, each pass of
+each step inside a repeat, a long steady block, the cool-down. Which step is "the work"
+is a reading of the plan's intent, and how a session of any kind went is the coach's
+judgment, so nothing here chooses steps or ranks them. The bytes are parsed and
+dropped (AGENTS.md 2): a run's file carries GPS records, and nothing here reads them.
 """
 
 from __future__ import annotations
@@ -78,27 +79,26 @@ def _valid(value: Any, width: int) -> int | None:
     return value
 
 
-def _expected(steps: list[dict[str, Any]]) -> tuple[list[tuple[int, int | None, int | None, int | None]], int]:
+def _expected(steps: list[dict[str, Any]]) -> tuple[list[tuple[int, int, int | None, int]], int]:
     """Every step occurrence the plan prescribes, in order, and the flattened index count.
 
-    One entry per occurrence: ``(index, block, child, pass)``. A top-level step has no
-    block. A repeat's own control index is counted and never expected, because the watch
-    records no lap under it.
+    One entry per occurrence: ``(index, top, child, pass)``. ``top`` is the plan step's
+    position; ``child`` is the position inside a repeat, or ``None`` for a top-level
+    step, whose one pass is 1. A repeat's own control index is counted and never
+    expected, because the watch records no lap under it.
     """
-    expected: list[tuple[int, int | None, int | None, int | None]] = []
+    expected: list[tuple[int, int, int | None, int]] = []
     index = 0
-    block = 0
-    for step in steps:
+    for top, step in enumerate(steps):
         if step.get("kind") == "repeat":
             children = step.get("steps") or []
             first = index
             for passes in range(1, int(step.get("repetitions") or 0) + 1):
                 for child in range(len(children)):
-                    expected.append((first + child, block, child, passes))
+                    expected.append((first + child, top, child, passes))
             index += len(children) + 1
-            block += 1
         else:
-            expected.append((index, None, None, None))
+            expected.append((index, top, None, 1))
             index += 1
     return expected, index
 
@@ -151,7 +151,10 @@ class _Occurrence:
 
 
 def repetition_execution(payload: bytes, steps: list[dict[str, Any]]) -> list[dict[str, Any]] | None:
-    """Each repeat block's steps with one row per repetition, or ``None``.
+    """The plan's steps, each with one row per pass the watch recorded, or ``None``.
+
+    The shape is the plan's: a top-level step is ``{name, duration, target, rows}`` with
+    its one pass, a repeat is ``{repetitions, steps}`` whose steps carry a row per pass.
 
     ``None`` means no lap carries a step index: the run was not recorded against a
     delivered workout. That is a different fact from a file that cannot be read, which
@@ -168,28 +171,29 @@ def repetition_execution(payload: bytes, steps: list[dict[str, Any]]) -> list[di
     expected, flattened = _expected(steps)
     laps = iter_messages(payload, LAP_MESSAGE)
 
-    blocks = [
+    def _step(step: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "name": step.get("name"),
+            "duration": step.get("duration"),
+            "target": step.get("target"),
+            "rows": [],
+        }
+
+    shaped: list[dict[str, Any]] = [
         {
             "repetitions": step.get("repetitions"),
-            "steps": [
-                {
-                    "name": child.get("name"),
-                    "duration": child.get("duration"),
-                    "target": child.get("target"),
-                    "reps": [],
-                }
-                for child in step.get("steps") or []
-            ],
+            "steps": [_step(child) for child in step.get("steps") or []],
         }
-        for step in steps
         if step.get("kind") == "repeat"
+        else _step(step)
+        for step in steps
     ]
 
     indexed = False
     ended = False
     position = -1
     current: _Occurrence | None = None
-    occurrences: list[tuple[int, int, _Occurrence]] = []
+    occurrences: list[tuple[int, int | None, _Occurrence]] = []
 
     for lap in laps:
         index = _valid(lap.get(_FIELD_STEP_INDEX), 2)
@@ -229,16 +233,16 @@ def repetition_execution(payload: bytes, steps: list[dict[str, Any]]) -> list[di
             raise RepetitionsUnreadable("the laps' workout steps do not follow this session's plan")
         position = target
         entry = expected[target]
-        current = _Occurrence(entry[3] or 0)
+        current = _Occurrence(entry[3])
         current.laps.append(lap)
-        if entry[1] is not None:
-            occurrences.append((entry[1], entry[2], current))
+        occurrences.append((entry[1], entry[2], current))
 
     if not indexed:
         return None
-    for block, child, occurrence in occurrences:
-        blocks[block]["steps"][child]["reps"].append(occurrence.row())
-    return blocks
+    for top, child, occurrence in occurrences:
+        holder = shaped[top] if child is None else shaped[top]["steps"][child]
+        holder["rows"].append(occurrence.row())
+    return shaped
 
 
 __all__ = [

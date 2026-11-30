@@ -323,17 +323,17 @@ SEGMENT_ROW_FIELDS = ("provider_type", "distance_m", "moving_time_sec")
 REPETITION_EXECUTION_FIELDS = ("source", "window_start", "window_end", "rep_fields", "sessions")
 REPETITION_SESSION_FIELDS = (
     "activity_id", "date", "planned_session_id", "label", "cycle_start",
-    "activity_source", "recorded_indoors", "repeats",
+    "activity_source", "recorded_indoors", "steps",
 )
 # Where a session's attachment came from: this build's reconciliation (the current
 # cycle), the decision the chain recorded while an earlier cycle was current, or a match
 # made now for display because the chain recorded none.
 ACTIVITY_SOURCES = ("reconciled", "recorded", "matched_now")
 REPETITION_BLOCK_FIELDS = ("repetitions", "steps")
-REPETITION_STEP_FIELDS = ("name", "duration", "target", "reps")
+REPETITION_STEP_FIELDS = ("name", "duration", "target", "rows")
 # The order every repetition row is read in, and the only order one may declare.
 REPETITION_ROW_FIELDS = (
-    "rep", "timer_sec", "distance_m", "pace_sec_per_km", "average_hr", "max_hr",
+    "pass", "timer_sec", "distance_m", "pace_sec_per_km", "average_hr", "max_hr",
 )
 # run_drift / set_structure: one session's start read against its end, from the same
 # base source. Exact keys, same rationale as above. Neither carries a verdict: this
@@ -1435,33 +1435,37 @@ def _validate_repetition_execution(value: Any, field: str, errors: list[str]) ->
             _date(session.get("cycle_start"), f"{where_session}.cycle_start", errors)
         _enum(session.get("activity_source"), f"{where_session}.activity_source", set(ACTIVITY_SOURCES), errors)
         _bool_or_null(session.get("recorded_indoors"), f"{where_session}.recorded_indoors", errors)
-        for block_index, raw_block in enumerate(_list(session.get("repeats"), f"{where_session}.repeats", errors)):
-            where = f"{where_session}.repeats[{block_index}]"
-            block = _mapping(raw_block, where, errors)
-            _keys(block, where, REPETITION_BLOCK_FIELDS, errors)
-            _integer(block.get("repetitions"), f"{where}.repetitions", errors, minimum=1)
-            for step_index, raw_step in enumerate(_list(block.get("steps"), f"{where}.steps", errors)):
-                step_field = f"{where}.steps[{step_index}]"
-                step = _mapping(raw_step, step_field, errors)
-                _keys(step, step_field, REPETITION_STEP_FIELDS, errors)
-                _nonempty(step.get("name"), f"{step_field}.name", errors)
-                _mapping(step.get("duration"), f"{step_field}.duration", errors)
-                _mapping(step.get("target"), f"{step_field}.target", errors)
-                for row_index, row in enumerate(_list(step.get("reps"), f"{step_field}.reps", errors)):
-                    row_field = f"{step_field}.reps[{row_index}]"
-                    if not isinstance(row, list) or len(row) != len(REPETITION_ROW_FIELDS):
-                        errors.append(
-                            f"{row_field} must be an array of {len(REPETITION_ROW_FIELDS)} values"
-                        )
-                        continue
-                    _integer(row[0], f"{row_field}.rep", errors, minimum=1)
-                    # Every measured cell is null when one of the repetition's laps did not
-                    # record it: null, never zero, and never a sum over part of the laps
-                    # (AGENTS.md 3).
-                    for name, cell in zip(REPETITION_ROW_FIELDS[1:3], row[1:3]):
-                        _integer_or_null(cell, f"{row_field}.{name}", errors, minimum=0)
-                    for name, cell in zip(REPETITION_ROW_FIELDS[3:], row[3:]):
-                        _integer_or_null(cell, f"{row_field}.{name}", errors, minimum=1)
+        for step_index, raw_step in enumerate(_list(session.get("steps"), f"{where_session}.steps", errors)):
+            where = f"{where_session}.steps[{step_index}]"
+            step = _mapping(raw_step, where, errors)
+            if "repetitions" in step:
+                _keys(step, where, REPETITION_BLOCK_FIELDS, errors)
+                _integer(step.get("repetitions"), f"{where}.repetitions", errors, minimum=1)
+                for child_index, raw_child in enumerate(_list(step.get("steps"), f"{where}.steps", errors)):
+                    _validate_step_rows(raw_child, f"{where}.steps[{child_index}]", errors)
+            else:
+                _validate_step_rows(step, where, errors)
+
+
+def _validate_step_rows(value: Any, field: str, errors: list[str]) -> None:
+    """One prescribed step and the rows the watch recorded under it."""
+    step = _mapping(value, field, errors)
+    _keys(step, field, REPETITION_STEP_FIELDS, errors)
+    _nonempty(step.get("name"), f"{field}.name", errors)
+    _mapping(step.get("duration"), f"{field}.duration", errors)
+    _mapping(step.get("target"), f"{field}.target", errors)
+    for row_index, row in enumerate(_list(step.get("rows"), f"{field}.rows", errors)):
+        row_field = f"{field}.rows[{row_index}]"
+        if not isinstance(row, list) or len(row) != len(REPETITION_ROW_FIELDS):
+            errors.append(f"{row_field} must be an array of {len(REPETITION_ROW_FIELDS)} values")
+            continue
+        _integer(row[0], f"{row_field}.pass", errors, minimum=1)
+        # Every measured cell is null when one of the pass's laps did not record it:
+        # null, never zero, and never a sum over part of the laps (AGENTS.md 3).
+        for name, cell in zip(REPETITION_ROW_FIELDS[1:3], row[1:3]):
+            _integer_or_null(cell, f"{row_field}.{name}", errors, minimum=0)
+        for name, cell in zip(REPETITION_ROW_FIELDS[3:], row[3:]):
+            _integer_or_null(cell, f"{row_field}.{name}", errors, minimum=1)
 
 
 def _validate_strength_execution(value: Any, field: str, errors: list[str]) -> None:

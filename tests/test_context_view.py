@@ -72,16 +72,16 @@ READ_CEILINGS: dict[tuple[str, ...], int] = {
     # nothing prompts a session_detail read -- and paid on every turn of that day. The
     # owner accepted that cost before the field was built.
     #
-    # Raised again for issue #575, measured on this fixture: `week` and `cycle` carry the
-    # three most recent structured runs' repetitions (2,994), `today` the newest of them,
+    # Raised again for issue #575, measured on this fixture: `week` and `cycle` carry every
+    # step of the three most recent structured runs (3,673), `today` the newest of them,
     # and every cycle_sessions row names its cycle. The default read pays the three once.
-    DEFAULT_READ: 39_800,
-    ("today",): 25_400,
-    ("week",): 21_500,
-    ("cycle",): 25_900,
+    DEFAULT_READ: 40_500,
+    ("today",): 25_700,
+    ("week",): 22_200,
+    ("cycle",): 26_600,
     ("strength",): 15_000,
     # The same field, beside the segments it summarises.
-    ("session_detail",): 14_300,
+    ("session_detail",): 15_000,
     ("recovery",): 11_000,
     # Raised from 20,000 by issue #372's undeclared-measurement line: it lands in
     # `unknowns`, which is core, so it is paid by every read -- and the two widest reads
