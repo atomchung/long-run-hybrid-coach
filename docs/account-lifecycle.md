@@ -45,7 +45,7 @@ goal is "stop this from touching my Intervals account right now", including temp
 **An export is in the conversation.** Ask the coach; your own connection is the identity
 check, and it is immediate.
 
-**A deletion is by email**, to `tingcctwai@gmail.com`, and it is the only route. Asking
+**A deletion is by email**, to `ting@paceandstaystrong.com`, and it is the only route. Asking
 the coach to delete everything returns the support page —
 [paceandstaystrong.com/support.html#data-by-email][support] — and nothing else: no
 preview, no confirmation, no message sent on your behalf. Nothing is submitted and nothing
@@ -119,7 +119,7 @@ and the decisions behind it, the evidence you reported yourself, any snapshot of
 history taken beside it, and the identity rows that map your Intervals.icu athlete id and
 token to your account.
 
-Write to `tingcctwai@gmail.com`. The operator sends you the exact scope — what would go
+Write to `ting@paceandstaystrong.com`. The operator sends you the exact scope — what would go
 and what deletion cannot reach — you confirm that scope, and the erasure runs against it.
 If the account moved between the two, you are sent the new scope and asked again. The
 reply afterwards carries the deletion receipt and the counts proving the account is gone —

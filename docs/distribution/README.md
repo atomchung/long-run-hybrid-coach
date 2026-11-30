@@ -82,7 +82,7 @@ deleting an account:
 >
 > Plan changes and their exact calendar effects are previewed before one explicit confirmation. New workouts are included when you request delivery. Records you ask to save or correct are stored directly; fresh evidence may automatically reconcile verified completed sessions. Calendar changes affect only product-owned workouts. The preview may include filling a missing Run threshold pace required for export. Delivery is reported only as Intervals.icu acceptance after read-back; it does not prove watch receipt. Incomplete approved effects can be retried without a second confirmation of unchanged content.
 >
-> You can correct or retract supported records and export product-held data in the conversation. Deleting all account data is a written request instead of a tool call: the service replies with the support page at https://paceandstaystrong.com/support.html#data-by-email, which asks you to email tingcctwai@gmail.com quoting your Intervals.icu athlete ID and, where you can provide one, a screenshot of your Intervals.icu settings page. Asking in the conversation submits nothing and deletes nothing; an operator completes the request manually, and that route does not depend on a client approving a tool call. That email thread is held in a mailbox rather than in the service and is deleted on request. Training state remains until deletion; the 28-day recovery view is not a retention limit. Connection-platform records, a note of which unverified sources you have been told about, and any tool-use and outcome rows earlier releases wrote, remain until account-data deletion. Retraction does not erase copies already included in stored decision history. The chosen AI interface processes the returned context under its own terms. Review the privacy policy before connecting or sharing records.
+> You can correct or retract supported records and export product-held data in the conversation. Deleting all account data is a written request instead of a tool call: the service replies with the support page at https://paceandstaystrong.com/support.html#data-by-email, which asks you to email ting@paceandstaystrong.com quoting your Intervals.icu athlete ID and, where you can provide one, a screenshot of your Intervals.icu settings page. Asking in the conversation submits nothing and deletes nothing; an operator completes the request manually, and that route does not depend on a client approving a tool call. That email thread is held in a mailbox rather than in the service and is deleted on request. Training state remains until deletion; the 28-day recovery view is not a retention limit. Connection-platform records, a note of which unverified sources you have been told about, and any tool-use and outcome rows earlier releases wrote, remain until account-data deletion. Retraction does not erase copies already included in stored decision history. The chosen AI interface processes the returned context under its own terms. Review the privacy policy before connecting or sharing records.
 
 ### Policy and contact URLs
 
@@ -106,9 +106,8 @@ not something to make a reviewer depend on.
 
 The support page is a page rather than a bare mailbox on purpose. It puts export, deletion,
 correction and revocation first, because the athlete performs all four themselves inside the
-conversation. Since 2026-08-23 the page also names a direct address — `tingcctwai@gmail.com`,
-confirmed by the owner that day after two spellings had circulated in the records — beside
-the issue tracker. A form that asks for a support email gets that address; a form that asks
+conversation. The page also names a direct address on the site's own domain —
+`ting@paceandstaystrong.com` — beside the issue tracker. A form that asks for a support email gets that address; a form that asks
 for a support URL gets the page, and that is the same answer whichever platform asks.
 
 The site lives in a separate repository, `paceandstaystrong-site`, since commit 4386dc5;
