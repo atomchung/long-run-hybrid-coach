@@ -1,6 +1,6 @@
 """Release configuration for the full, independently stored coach."""
 
-VERSION = "1.4.13"
+VERSION = "1.4.14"
 HEALTH_DATA = True
 OAUTH_SCOPES_ON = ("ACTIVITY:READ", "WELLNESS:READ", "CALENDAR:WRITE", "SETTINGS:WRITE")
 # Disabling acquisition does not narrow an existing full-product grant.
