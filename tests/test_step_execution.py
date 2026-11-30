@@ -878,6 +878,47 @@ class PerActivityReadCacheTests(unittest.TestCase):
 
         self.assertEqual(1, self._count(again, "/streams?"))
 
+    def _streams_provider(self, body: Any) -> _Provider:
+        class Answering(_Provider):
+            def __call__(self, request):
+                if "/streams?" in request.full_url:
+                    self.requests.append(request.full_url)
+                    return ProviderResponse(json.dumps(body).encode("utf-8"))
+                return super().__call__(request)
+
+        return Answering([_run("i-run", "2026-01-05")])
+
+    def test_a_streams_body_without_usable_heart_rate_is_not_kept(self):
+        """Not yet analysed reads the same as these; the next build asks again."""
+        bodies = {
+            "empty": [],
+            "nulls": [None],
+            "no heart-rate series": [{"type": "cadence", "data": [170] * 1200}],
+            "heart rate of nulls": [{"type": "heartrate", "data": [None] * 1200}],
+        }
+        for name, body in bodies.items():
+            with self.subTest(name):
+                cache = StepRowsCache()
+                first = _read(self._streams_provider(body), [], cache=cache, namespace=OWNER)
+                again = self._streams_provider(body)
+
+                _read(again, [], cache=cache, namespace=OWNER)
+
+                self.assertIsNone(first.run_drift)
+                self.assertEqual(1, self._count(again, "/streams?"))
+
+    def test_a_run_that_really_is_too_short_is_kept_as_that(self):
+        body = [{"type": "heartrate", "data": [140] * 600}]
+        cache = StepRowsCache()
+        first = _read(self._streams_provider(body), [], cache=cache, namespace=OWNER)
+        again = self._streams_provider(body)
+
+        second = _read(again, [], cache=cache, namespace=OWNER)
+
+        self.assertIsNone(first.run_drift)
+        self.assertIsNone(second.run_drift)
+        self.assertEqual(0, self._count(again, "/streams?"))
+
     def test_the_default_bound_keeps_four_kinds_for_the_same_owners(self):
         self.assertEqual(2048, StepRowsCache()._max)
 

@@ -1,61 +1,71 @@
 """A build sends its independent provider requests together (issue #575).
 
 What has to stay true when it does: the context is the same whichever response arrives
-first; at most ``MAX_IN_FLIGHT`` requests are out at once; the quota scope counts every
-request that was sent; and a failure that ends the build is chosen by a fixed precedence,
-never by which response came back first. The structured runs' files stay the last read.
+first; at most ``MAX_IN_FLIGHT`` requests of one build, and ``PROCESS_MAX_IN_FLIGHT`` of
+the whole process, are out at once; the quota scope counts every request that was sent
+and keeps the lowest remaining count; a failure that ends the build is chosen by a fixed
+precedence from fixed batches, so the same answers always raise the same error; a build
+that has failed sends no retry; and the structured runs' files are the last reads, one at
+a time.
+
+Nothing here asserts a duration. Concurrency is proved by barriers that only release when
+the requests really are in flight together; timings live in ``context_build_benchmark``.
 """
 
 from __future__ import annotations
 
 import dataclasses
 import threading
-import time
 import unittest
 import urllib.error
+from unittest import mock
 
 from garmin_coach_loop import source_intervals
 from garmin_coach_loop.context_core import ContextBuildError
 from garmin_coach_loop.source_intervals import (
     ProviderAuthError,
     ProviderBudgetExhaustedError,
+    ProviderResponse,
     ProviderResponseShapeError,
     StepRowsCache,
     _Read,
     _fails_optional,
     _fails_required,
     _run_reads,
+    adopt_provider_quota_scope,
+    count_provider_call,
+    note_provider_quota_values,
     provider_quota_scope,
 )
 from tests import context_build_benchmark as bench
 
+STAGE_ONE = ("/activities?", "/wellness?", "/pace-curves?", "/sport-settings")
+# Generous: these only bound how long a broken test hangs. No assertion reads them.
+LIVENESS = 5.0
 
-class _Failing(bench.DelayedProvider):
-    """The benchmark's provider, with chosen endpoints answering with an HTTP error."""
 
-    def __init__(self, delay, failures: dict[str, int], **options):
-        super().__init__(delay, **options)
-        self.failures = failures
+def _is_run_file(url: str) -> bool:
+    return url.endswith("/file") and url.split("/")[-2] in bench.RUN_DAYS
 
-    def __call__(self, request):
-        url = request.full_url
-        for part, status in self.failures.items():
-            if part in bench.path_of(url):
-                with self._lock:
-                    self.requests.append(url)
-                time.sleep(self.delays.get(part, self.delay))
-                raise urllib.error.HTTPError(url, status, "status", {}, None)
-        return super().__call__(request)
+
+def _stage_one_barrier() -> callable:
+    barrier = threading.Barrier(4, timeout=LIVENESS)
+
+    def hold(url: str) -> None:
+        if any(part in bench.path_of(url) for part in STAGE_ONE):
+            barrier.wait()  # releases only when all four are in flight together
+
+    return hold
 
 
 class ConcurrentBuildTests(unittest.TestCase):
     def test_the_context_is_the_same_whatever_order_the_answers_arrive_in(self):
-        sequential = source_intervals.MAX_IN_FLIGHT
+        shipped = source_intervals.MAX_IN_FLIGHT
         try:
             source_intervals.MAX_IN_FLIGHT = 1
             one_at_a_time, _ = bench.build(bench.DelayedProvider(0), None)
         finally:
-            source_intervals.MAX_IN_FLIGHT = sequential
+            source_intervals.MAX_IN_FLIGHT = shipped
         orders = [
             # The activity list last, then first; streams before intervals, then after.
             {"/activities?": 0.03, "/streams?": 0.0, "/intervals": 0.02},
@@ -66,90 +76,170 @@ class ConcurrentBuildTests(unittest.TestCase):
                 domain, _ = bench.build(bench.DelayedProvider(0.005, delays=delays), None)
                 self.assertEqual(dataclasses.asdict(one_at_a_time), dataclasses.asdict(domain))
 
-    def test_never_more_than_four_requests_are_out_at_once(self):
-        provider = bench.DelayedProvider(0.01)
+    def test_the_first_stage_is_four_requests_in_flight_together_and_never_more(self):
+        provider = bench.DelayedProvider(0, hold=_stage_one_barrier())
 
-        bench.build(provider, None)
+        bench.build(provider, None)  # a sequential stage would break the barrier
 
         self.assertEqual(4, source_intervals.MAX_IN_FLIGHT)
         self.assertEqual(4, provider.max_in_flight)
 
+    def test_two_builds_together_stay_under_the_process_bound(self):
+        bound = 6
+        condition = threading.Condition()
+        released = threading.Event()
+        provider = bench.DelayedProvider(0)
+
+        def hold(url: str) -> None:
+            # Hold every request until more than `bound` are in flight -- which the
+            # process bound must prevent -- or until the liveness timeout lets them go.
+            with condition:
+                condition.notify_all()
+                if not released.is_set():
+                    condition.wait_for(lambda: provider._in_flight > bound, timeout=0.5)
+                    released.set()
+                    condition.notify_all()
+
+        provider.hold = hold
+        errors: list[BaseException] = []
+
+        def one_build() -> None:
+            try:
+                bench.build(provider, None)
+            except BaseException as exc:  # surfaced below
+                errors.append(exc)
+
+        with mock.patch.object(source_intervals, "_PROCESS_SLOTS", threading.BoundedSemaphore(bound)):
+            builds = [threading.Thread(target=one_build) for _ in range(2)]
+            for thread in builds:
+                thread.start()
+            for thread in builds:
+                thread.join(LIVENESS)
+        self.assertEqual([], errors)
+        self.assertLessEqual(provider.max_in_flight, bound)
+        self.assertEqual(16, source_intervals.PROCESS_MAX_IN_FLIGHT)
+
     def test_the_quota_scope_counts_every_request_sent_from_every_thread(self):
         for cache in (None, StepRowsCache()):
             for _ in range(2):  # cold, then warm when a cache is kept
-                provider = bench.DelayedProvider(0.002)
+                provider = bench.DelayedProvider(0)
 
                 _, counted = bench.build(provider, cache)
 
                 self.assertEqual(len(provider.requests), counted)
 
-    def test_the_count_survives_many_threads_writing_at_once(self):
-        """``calls += 1`` is a read and a write; the lock is what keeps it exact."""
-        reads = [
-            _Read(run=lambda: [source_intervals.count_provider_call() for _ in range(2000)],
-                  fails_build=_fails_required)
-            for _ in range(16)
-        ]
-        with provider_quota_scope() as scope:
-            _run_reads(reads)
-        self.assertEqual(16 * 2000, scope.calls)
+    def test_the_count_is_exact_when_two_threads_increment_at_once(self):
+        """The read and the write of ``calls += 1`` are held apart until both threads
+        have read; without the lock both would write 1."""
+        barrier = threading.Barrier(2, timeout=0.5)
 
-    def test_the_structured_runs_files_are_still_read_last_and_alone(self):
-        provider = bench.DelayedProvider(0.002)
+        class Interleaved:
+            def __init__(self) -> None:
+                self.value = 0
+
+            def __iadd__(self, n: int) -> "Interleaved":
+                seen = self.value
+                try:
+                    barrier.wait()  # the other thread reads here too, unless locked out
+                except threading.BrokenBarrierError:
+                    pass
+                self.value = seen + n
+                return self
+
+        with provider_quota_scope() as scope:
+            scope.calls = Interleaved()  # type: ignore[assignment]
+
+            def increment() -> None:
+                with adopt_provider_quota_scope(scope):
+                    count_provider_call()
+
+            threads = [threading.Thread(target=increment) for _ in range(2)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(LIVENESS)
+
+        self.assertEqual(2, scope.calls.value)
+
+    def test_the_structured_runs_files_are_read_last_and_alone(self):
+        provider = bench.DelayedProvider(0)
 
         bench.build(provider, None)
 
-        run_files = [url for url in provider.requests
-                     if url.endswith("/file") and url.split("/")[-2] in bench.RUN_DAYS]
-        self.assertEqual(3, len(run_files))
-        self.assertEqual(run_files, provider.requests[-3:])
+        starts = [index for index, (kind, url, _) in enumerate(provider.events)
+                  if kind == "start" and _is_run_file(url)]
+        self.assertEqual(3, len(starts))
+        before = provider.events[:starts[0]]
+        # Every other request had ended before the first file was asked for ...
+        self.assertEqual(
+            sum(1 for kind, _, _ in before if kind == "start"),
+            sum(1 for kind, _, _ in before if kind == "end"),
+        )
+        # ... and each file was the only request in flight, start to end.
+        for kind, url, in_flight in provider.events[starts[0]:]:
+            self.assertTrue(_is_run_file(url))
+            self.assertEqual(1 if kind == "start" else 0, in_flight)
 
     def test_a_dry_pool_at_the_structured_runs_still_completes_the_build(self):
-        """Every other read has answered before the first file is asked for."""
+        def dry_at_the_runs(url: str) -> None:
+            if _is_run_file(url):
+                raise urllib.error.HTTPError(url, 429, "status", {}, None)
 
-        class DryAtTheRuns(bench.DelayedProvider):
-            def __call__(self, request):
-                url = request.full_url
-                if url.endswith("/file") and url.split("/")[-2] in bench.RUN_DAYS:
-                    with self._lock:
-                        self.requests.append(url)
-                    raise urllib.error.HTTPError(url, 429, "status", {}, None)
-                return super().__call__(request)
-
-        provider = DryAtTheRuns(0.002)
+        provider = bench.DelayedProvider(0, hold=dry_at_the_runs)
 
         domain, _ = bench.build(provider, None)
 
         self.assertEqual([], domain.step_execution["sessions"])
         self.assertEqual(3, len(domain.step_execution["unreadable"]))
         # One request into the empty pool, then nothing more spent on it.
-        self.assertEqual(1, sum(1 for url in provider.requests
-                                if url.endswith("/file") and url.split("/")[-2] in bench.RUN_DAYS))
+        self.assertEqual(1, sum(1 for url in provider.requests if _is_run_file(url)))
 
 
 class FailurePrecedenceTests(unittest.TestCase):
-    def _raised(self, failures: dict[str, int], delays: dict[str, float]) -> ContextBuildError:
+    def _raised(self, **options) -> ContextBuildError:
         with self.assertRaises(ContextBuildError) as caught:
-            bench.build(_Failing(0.002, failures, delays=delays), None)
+            bench.build(bench.DelayedProvider(0, **options), None)
         return caught.exception
 
-    def test_a_refused_credential_wins_over_a_failure_that_answered_first(self):
-        # The activity list fails fast with a 404; the pace curves' 401 arrives later.
-        raised = self._raised({"/activities?": 404, "/pace-curves?": 401},
-                              {"/activities?": 0.0, "/pace-curves?": 0.05})
+    def test_in_one_batch_a_refused_credential_wins_over_a_dry_pool(self):
+        failures = {"/wellness?": 429, "/pace-curves?": 401}
+        for delays in ({"/wellness?": 0.0, "/pace-curves?": 0.02},
+                       {"/wellness?": 0.02, "/pace-curves?": 0.0}):
+            with self.subTest(delays=delays):
+                raised = self._raised(failures=failures, delays=delays,
+                                      hold=_stage_one_barrier())  # both in one batch
+                self.assertIsInstance(raised, ProviderAuthError)
+
+    def test_in_one_batch_a_dry_pool_wins_over_any_other_failure(self):
+        for delays in ({"/activities?": 0.0, "/wellness?": 0.02},
+                       {"/activities?": 0.02, "/wellness?": 0.0}):
+            with self.subTest(delays=delays):
+                raised = self._raised(failures={"/activities?": 404, "/wellness?": 429},
+                                      delays=delays, hold=_stage_one_barrier())
+                self.assertIsInstance(raised, ProviderBudgetExhaustedError)
+
+    def test_a_404_on_the_activities_with_a_401_beside_it_forgets_the_connection(self):
+        raised = self._raised(failures={"/activities?": 404, "/pace-curves?": 401},
+                              hold=_stage_one_barrier())
         self.assertIsInstance(raised, ProviderAuthError)
 
-    def test_a_dry_pool_wins_over_any_other_failure_but_the_credential(self):
-        raised = self._raised({"/activities?": 404, "/wellness?": 429},
-                              {"/activities?": 0.0, "/wellness?": 0.05})
-        self.assertIsInstance(raised, ProviderBudgetExhaustedError)
+    def test_a_failing_batch_sends_no_later_batch_whatever_order_answers_arrive_in(self):
+        """Stage two lists four interval reads, then the streams: two batches.
 
-        raised = self._raised({"/streams?": 429, "/intervals": 401},
-                              {"/streams?": 0.0, "/intervals": 0.05})
-        self.assertIsInstance(raised, ProviderAuthError)
+        The intervals answer 429 and the streams would answer 401. However the answers
+        are timed, the first batch decides, the streams are never sent, and the error is
+        the budget's -- the same answers raise the same error every time."""
+        for delays in ({"/intervals": 0.0}, {"/intervals": 0.02}):
+            with self.subTest(delays=delays):
+                provider = bench.DelayedProvider(
+                    0, failures={"/intervals": 429, "/streams?": 401}, delays=delays
+                )
+                with self.assertRaises(ProviderBudgetExhaustedError):
+                    bench.build(provider, None)
+                self.assertFalse(any("/streams?" in url for url in provider.requests))
 
     def test_an_optional_reads_degradable_failure_still_degrades(self):
-        provider = _Failing(0.002, {"/intervals": 403, "/pace-curves?": 403})
+        provider = bench.DelayedProvider(0, failures={"/intervals": 403, "/pace-curves?": 403})
 
         domain, _ = bench.build(provider, None)
 
@@ -159,7 +249,7 @@ class FailurePrecedenceTests(unittest.TestCase):
                             for note in domain.extra_unknowns))
 
     def test_a_failed_build_sends_no_stage_after_the_one_that_failed(self):
-        provider = _Failing(0.002, {"/wellness?": 401})
+        provider = bench.DelayedProvider(0, failures={"/wellness?": 401})
 
         with self.assertRaises(ProviderAuthError):
             bench.build(provider, None)
@@ -167,16 +257,81 @@ class FailurePrecedenceTests(unittest.TestCase):
         self.assertFalse(any("/activity/" in url for url in provider.requests))
 
 
+class LostBuildStopsSpendingTests(unittest.TestCase):
+    """Once a build has failed, a sibling still in flight answers once and stops."""
+
+    def _provider(self, retryable: urllib.error.HTTPError) -> bench.DelayedProvider:
+        def hold(url: str) -> None:
+            if "/activities?" in bench.path_of(url):
+                return
+            # Answer only once the activity list's failure has stopped this stage.
+            stop = source_intervals._STAGE_STOP.get()
+            assert stop is not None and stop.wait(LIVENESS), "the stage was never stopped"
+            raise urllib.error.HTTPError(
+                url, retryable.code, "status", retryable.headers, None
+            )
+
+        return bench.DelayedProvider(0, failures={"/activities?": 429}, hold=hold)
+
+    def _assert_one_batch_and_no_retry(self, provider) -> None:
+        with self.assertRaises(ProviderBudgetExhaustedError):
+            bench.build(provider, None)
+        # The first batch, each request once: no retry after the failure was known.
+        self.assertEqual(4, len(provider.requests))
+        self.assertEqual(4, len(set(provider.requests)))
+
+    def test_a_5xx_beside_a_dry_pool_is_not_retried(self):
+        self._assert_one_batch_and_no_retry(
+            self._provider(urllib.error.HTTPError("u", 503, "status", {}, None))
+        )
+
+    def test_a_retry_after_beside_a_dry_pool_is_not_waited_out(self):
+        # The wait is taken on the stage's stop flag, which is already set; an
+        # uninterruptible sleep would be a nine-second wait for nothing.
+        slept: list[float] = []
+        with mock.patch.object(source_intervals.time, "sleep", side_effect=slept.append):
+            self._assert_one_batch_and_no_retry(
+                self._provider(urllib.error.HTTPError("u", 429, "status", {"Retry-After": "9"}, None))
+            )
+        self.assertEqual([], slept)
+
+
+class QuotaReadingTests(unittest.TestCase):
+    def test_the_lowest_remaining_count_stands_whatever_order_answers_arrive_in(self):
+        newer_recorded = threading.Event()
+
+        def newer() -> None:  # the provider counted this one later: fewer remain
+            note_provider_quota_values(50000, 80)
+            newer_recorded.set()
+
+        def older() -> None:  # sent at the same time, arrives after the newer one
+            newer_recorded.wait(LIVENESS)
+            note_provider_quota_values(50000, 95)
+
+        with provider_quota_scope() as scope:
+            _run_reads([_Read(run=older, fails_build=_fails_required),
+                        _Read(run=newer, fails_build=_fails_required)])
+
+        self.assertEqual(80, scope.rate_remaining)
+        self.assertEqual(50000, scope.rate_limit)
+
+
 class RunReadsTests(unittest.TestCase):
     def test_results_come_back_in_the_order_the_reads_were_listed(self):
-        reads = [
-            _Read(run=lambda n=n: (time.sleep(0.01 * (5 - n)), n)[1], fails_build=_fails_required)
-            for n in range(6)
-        ]
+        gates = [threading.Event() for _ in range(4)]
 
-        self.assertEqual([(True, n) for n in range(6)], _run_reads(reads))
+        def read(n: int) -> int:
+            # Each read waits for the one listed after it, so they finish in reverse.
+            if n < 3:
+                gates[n + 1].wait(LIVENESS)
+            gates[n].set()
+            return n
 
-    def test_after_a_build_ending_failure_nothing_new_is_sent_and_in_flight_reads_finish(self):
+        reads = [_Read(run=lambda n=n: read(n), fails_build=_fails_required) for n in range(4)]
+
+        self.assertEqual([(True, n) for n in range(4)], _run_reads(reads))
+
+    def test_after_a_failing_batch_nothing_new_is_sent_and_the_batch_finishes(self):
         started: list[int] = []
         finished: list[int] = []
         lock = threading.Lock()
@@ -186,7 +341,6 @@ class RunReadsTests(unittest.TestCase):
                 started.append(n)
             if n == 0:
                 raise ProviderAuthError("refused", upstream_status=401)
-            time.sleep(0.05)
             with lock:
                 finished.append(n)
             return n
@@ -202,13 +356,18 @@ class RunReadsTests(unittest.TestCase):
     def test_among_equal_failures_the_earliest_listed_is_raised(self):
         first = ProviderResponseShapeError("first")
         second = ProviderResponseShapeError("second")
+        second_raised = threading.Event()
 
-        def slow_raise():
-            time.sleep(0.03)
+        def slow_first():
+            second_raised.wait(LIVENESS)
             raise first
 
-        reads = [_Read(run=slow_raise, fails_build=_fails_required),
-                 _Read(run=lambda: (_ for _ in ()).throw(second), fails_build=_fails_required)]
+        def fast_second():
+            second_raised.set()
+            raise second
+
+        reads = [_Read(run=slow_first, fails_build=_fails_required),
+                 _Read(run=fast_second, fails_build=_fails_required)]
 
         with self.assertRaises(ProviderResponseShapeError) as caught:
             _run_reads(reads)
@@ -223,17 +382,17 @@ class RunReadsTests(unittest.TestCase):
 
 
 class BenchmarkTests(unittest.TestCase):
-    def test_concurrent_builds_wait_on_fewer_requests_in_a_row(self):
-        results = bench.measure(0.03)
+    """The benchmark's shape, never its timings, which belong to the module's own run."""
+
+    def test_every_mode_builds_the_same_context_and_counts_what_it_sent(self):
+        results = bench.measure(0)  # raises if the modes built different contexts
 
         before, after = results["before"], results["concurrent"]
-        # The same requests cold; the warm build sends fewer because streams and
-        # intervals are kept.
         self.assertEqual(before["cold"]["requests"], after["cold"]["requests"])
+        # Warm, the streams and the older runs' intervals are no longer read again.
         self.assertLess(after["warm"]["requests"], before["warm"]["requests"])
-        for phase in ("cold", "warm"):
-            self.assertLess(after[phase]["seconds"], 0.75 * before[phase]["seconds"])
-            for mode in results.values():
+        for mode in results.values():
+            for phase in ("cold", "warm"):
                 self.assertEqual(mode[phase]["requests"], mode[phase]["counted"])
 
 

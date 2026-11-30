@@ -151,6 +151,10 @@ class ProviderQuotaScope:
     # The field path a refusal named, for the operator's tool-call record only
     # (`request_events`, issue #556); the access line does not print it.
     field: str | None = None
+    # Set when this request honoured the provider's own Retry-After wait: the quota
+    # window is expected to have rolled, so the next reading replaces the remaining count
+    # rather than being held to the floor of readings taken before the wait.
+    rate_floor_open: bool = False
 
 
 _QUOTA_SCOPE: contextvars.ContextVar[ProviderQuotaScope | None] = contextvars.ContextVar(
@@ -216,18 +220,36 @@ def count_provider_call() -> None:
             scope.calls += 1
 
 
+def _record_quota(scope: ProviderQuotaScope, rate_limit: int | None, rate_remaining: int | None) -> None:
+    """Keep the lowest remaining count this request has seen, under the lock.
+
+    Responses sent together arrive in any order, and the provider's count only falls
+    within one quota window, so the lowest reading is the most recent one the provider
+    made; the last one to arrive may be older. The one exception is a reading taken after
+    an honoured Retry-After wait (``rate_floor_open``), where the window is expected to
+    have rolled and the count to have risen. Absent headers leave the reading standing.
+    """
+    with _QUOTA_LOCK:
+        if rate_remaining is not None:
+            if scope.rate_remaining is None or scope.rate_floor_open:
+                scope.rate_remaining = rate_remaining
+                scope.rate_floor_open = False
+            else:
+                scope.rate_remaining = min(scope.rate_remaining, rate_remaining)
+        if rate_limit is not None:
+            scope.rate_limit = rate_limit
+
+
 def note_provider_quota(headers: Any) -> None:
-    """Record the latest quota reading; absent headers leave the last one standing."""
+    """Record a quota reading from response headers (see ``_record_quota``)."""
     scope = _QUOTA_SCOPE.get()
     if scope is None:
         return
-    remaining = _rate_limit_value(headers, "X-RateLimit-Remaining")
-    limit = _rate_limit_value(headers, "X-RateLimit-Limit")
-    with _QUOTA_LOCK:
-        if remaining is not None:
-            scope.rate_remaining = remaining
-        if limit is not None:
-            scope.rate_limit = limit
+    _record_quota(
+        scope,
+        _rate_limit_value(headers, "X-RateLimit-Limit"),
+        _rate_limit_value(headers, "X-RateLimit-Remaining"),
+    )
 
 
 def note_provider_quota_values(rate_limit: int | None, rate_remaining: int | None) -> None:
@@ -235,11 +257,14 @@ def note_provider_quota_values(rate_limit: int | None, rate_remaining: int | Non
     scope = _QUOTA_SCOPE.get()
     if scope is None:
         return
-    with _QUOTA_LOCK:
-        if rate_remaining is not None:
-            scope.rate_remaining = rate_remaining
-        if rate_limit is not None:
-            scope.rate_limit = rate_limit
+    _record_quota(scope, rate_limit, rate_remaining)
+
+
+def _open_quota_floor() -> None:
+    scope = _QUOTA_SCOPE.get()
+    if scope is not None:
+        with _QUOTA_LOCK:
+            scope.rate_floor_open = True
 
 
 def name_provider_quota_tool(tool: str) -> None:
@@ -584,19 +609,56 @@ def _optional_read_unknown(exc: ContextBuildError, *, label: str) -> str:
     return f"{label}: read failed"
 
 
+# Every provider read this process sends, from every build of every athlete, holds one of
+# these slots for exactly one HTTP attempt. Before issue #575 a build had one request out
+# at a time, so N athletes served at once put N requests against the application-wide
+# pool; one build now puts up to MAX_IN_FLIGHT (4). Sixteen is four builds at their
+# widest stage at once -- more athletes than this gateway has ever served in the same
+# second -- and past it builds share slots and slow down instead of putting 4N requests
+# on the pool. It cannot deadlock: a slot is taken around one `fetch` call and released
+# in a `finally`, the holder never waits on another slot, on another worker or on a
+# Retry-After sleep while holding it, and no worker starts a stage of its own.
+PROCESS_MAX_IN_FLIGHT = 16
+_PROCESS_SLOTS = threading.BoundedSemaphore(PROCESS_MAX_IN_FLIGHT)
+
+# Set, for one stage of one build, once a read in it has failed in a way that ends the
+# build (`_run_reads`). Carried to worker threads the way the quota scope is. A read
+# that would retry -- after a 5xx, a network error, or a 429 with a usable Retry-After --
+# checks it first and gives up instead: the build is already lost, and a second attempt
+# would spend a pool that may already be empty for an answer nobody will read.
+_STAGE_STOP: contextvars.ContextVar[threading.Event | None] = contextvars.ContextVar(
+    "garmin_coach_loop_stage_stop", default=None
+)
+
+
+class _ReadAbandoned(Exception):
+    """A read that gave up its retry because its build had already failed.
+
+    Deliberately not a ``ContextBuildError``: no reader may degrade it into a note, and
+    ``_run_reads`` leaves it out of the failure it raises, which is chosen only from
+    answers the provider actually gave.
+    """
+
+
 def _fetch_with_retry(url: str, credentials: IntervalsCredentials, *, fetch: Fetcher) -> bytes:
     """One retry on URLError, HTTP 5xx, or a 429 whose Retry-After fits the cap.
 
     Any other HTTPError fails immediately. Every attempt is counted against the
     ambient quota scope -- a refused request spends the shared pool too -- and the
-    latest quota headers are recorded whether the attempt succeeded or not.
+    latest quota headers are recorded whether the attempt succeeded or not. No retry
+    is made, and no Retry-After waited out, once this read's build has failed
+    (``_STAGE_STOP``).
     """
+    stop = _STAGE_STOP.get()
     last_error: Exception | None = None
     waited_for_budget = False
     for _attempt in range(2):
+        if _attempt == 1 and stop is not None and stop.is_set():
+            raise _ReadAbandoned("the build failed before this read's retry")
         count_provider_call()
         try:
-            response = fetch(_build_request(url, credentials))
+            with _PROCESS_SLOTS:
+                response = fetch(_build_request(url, credentials))
         except urllib.error.HTTPError as exc:
             last_error = exc
             note_provider_quota(exc.headers)
@@ -612,7 +674,11 @@ def _fetch_with_retry(url: str, credentials: IntervalsCredentials, *, fetch: Fet
                 if wait is None:
                     raise _budget_exhausted(exc) from exc
                 waited_for_budget = True
-                time.sleep(wait)
+                if stop is None:
+                    time.sleep(wait)
+                elif stop.wait(wait):
+                    raise _ReadAbandoned("the build failed during this read's Retry-After wait")
+                _open_quota_floor()
                 continue
             if exc.code < 500:
                 raise classify_provider_http_error(
@@ -667,7 +733,8 @@ def _get_activity_json(
 # Four, which is what one build needs to send its first stage at once (activities,
 # wellness, pace curves, sport settings) and no more: every connected athlete draws on one
 # application-wide request pool at the provider, so a build is not entitled to more of it
-# at a time than its widest stage. One is the sequential build.
+# at a time than its widest stage. One is the sequential build. Across builds the process
+# is bounded too, by `PROCESS_MAX_IN_FLIGHT`.
 MAX_IN_FLIGHT = 4
 
 
@@ -710,19 +777,26 @@ def _failure_rank(exc: Exception) -> int:
 
 
 def _run_reads(reads: list[_Read]) -> list[tuple[bool, Any]]:
-    """Run one stage's reads, at most ``MAX_IN_FLIGHT`` at a time.
+    """Run one stage's reads in fixed batches of ``MAX_IN_FLIGHT``.
 
     Returns one ``(True, value)`` or ``(False, exception)`` per read, in the order given.
-    When a read fails in a way its ``fails_build`` says ends the build, nothing more is
-    sent, the reads already sent are let finish -- a request in flight has already spent
-    the pool, and abandoning it would leave its thread writing into a finished scope --
-    and the failure raised is the highest by ``_failure_rank``, the earliest listed among
-    equals.
+    Each batch is the next ``MAX_IN_FLIGHT`` reads in listed order, sent together and
+    joined whole before anything is decided. If the batch held a failure that its read's
+    ``fails_build`` says ends the build, no later batch is sent and the failure raised is
+    the highest by ``_failure_rank``, the earliest listed among equals. Which reads are
+    sent therefore depends only on the provider's answers, never on the order they
+    arrive in, and the same answers always raise the same error.
+
+    Inside a batch, the first build-ending failure sets the stage's stop flag, so a
+    sibling still in flight answers once and does not retry or wait out a Retry-After
+    (``_fetch_with_retry``); such a read is left out of the choice above. A request
+    already sent is let finish -- it has spent the pool, and abandoning its thread would
+    leave it writing into a finished scope.
 
     The ambient ``ProviderQuotaScope`` is a context variable, which a worker thread does
     not inherit: every worker adopts this thread's scope, so the requests it sends are
     counted where the request's access line reads them (``count_provider_call`` takes a
-    lock for the same reason).
+    lock for the same reason). The stop flag travels the same way.
     """
     results: list[tuple[bool, Any] | None] = [None] * len(reads)
     if MAX_IN_FLIGHT <= 1 or len(reads) <= 1:
@@ -736,37 +810,43 @@ def _run_reads(reads: list[_Read]) -> list[tuple[bool, Any]]:
         return results  # type: ignore[return-value]
 
     scope = current_provider_quota()
+    stop = threading.Event()
 
     def call(read: _Read) -> Any:
-        with adopt_provider_quota_scope(scope):
-            return read.run()
+        token = _STAGE_STOP.set(stop)
+        try:
+            with adopt_provider_quota_scope(scope):
+                return read.run()
+        except _ReadAbandoned:
+            raise
+        except Exception as exc:
+            if read.fails_build(exc):
+                stop.set()
+            raise
+        finally:
+            _STAGE_STOP.reset(token)
 
-    failures: list[tuple[int, Exception]] = []
     with concurrent.futures.ThreadPoolExecutor(max_workers=MAX_IN_FLIGHT) as pool:
-        pending: dict[concurrent.futures.Future[Any], int] = {}
-        queued = iter(enumerate(reads))
-        while True:
-            while not failures and len(pending) < MAX_IN_FLIGHT:
-                nxt = next(queued, None)
-                if nxt is None:
-                    break
-                pending[pool.submit(call, nxt[1])] = nxt[0]
-            if not pending:
-                break
-            done, _ = concurrent.futures.wait(
-                pending, return_when=concurrent.futures.FIRST_COMPLETED
-            )
-            for future in done:
-                index = pending.pop(future)
+        for first in range(0, len(reads), MAX_IN_FLIGHT):
+            batch = list(range(first, min(first + MAX_IN_FLIGHT, len(reads))))
+            futures = [pool.submit(call, reads[index]) for index in batch]
+            concurrent.futures.wait(futures)
+            failures: list[tuple[int, Exception]] = []
+            abandoned: list[Exception] = []
+            for index, future in zip(batch, futures):
                 try:
                     results[index] = (True, future.result())
+                except _ReadAbandoned as exc:
+                    abandoned.append(exc)
                 except Exception as exc:
                     if reads[index].fails_build(exc):
                         failures.append((index, exc))
                     else:
                         results[index] = (False, exc)
-    if failures:
-        raise min(failures, key=lambda item: (_failure_rank(item[1]), item[0]))[1]
+            if failures:
+                raise min(failures, key=lambda item: (_failure_rank(item[1]), item[0]))[1]
+            if abandoned:  # only a recorded failure sets the flag; kept for safety
+                raise abandoned[0]
     return results  # type: ignore[return-value]
 
 
@@ -2082,8 +2162,11 @@ def _activity_drift_ends(
     """One run's two ends, from ``cache`` when it holds them for this owner.
 
     Only the eight averages are kept -- never a stream, so no per-second sample and no
-    position leaves this call -- and only from a body that was a list. A run too short
-    to have ends is kept as that, since its streams do not grow.
+    position leaves this call. A run with no ends is kept as that only when the body
+    held a heart-rate series with readings in it and the run really is shorter than
+    ``_MIN_DRIFT_SAMPLES``: its streams do not grow. An empty body, a series of nulls or
+    a body without the series is not kept, because a body the provider has not finished
+    analysing reads the same way, and the next build asks again.
     """
     usable = cache if namespace else None
     key = (namespace or "", activity_id, "drift:" + _totals_digest(row))
@@ -2094,7 +2177,7 @@ def _activity_drift_ends(
     if streams is None:
         return None
     ends = _drift_ends(streams)
-    if usable is not None:
+    if usable is not None and (ends is not None or _numeric_samples(streams.get("heartrate"))):
         usable.put(key, "drift", ends)
     return ends
 

@@ -27,6 +27,7 @@ import datetime as dt
 import json
 import threading
 import time
+import urllib.error
 import urllib.request
 from typing import Any, Callable
 
@@ -84,15 +85,25 @@ class DelayedProvider:
     """Answers every request after ``delay`` seconds, and records what was asked.
 
     ``sleep`` is injectable so a caller can stand a different clock in for it; the
-    benchmark uses the real one, because concurrency is what is being measured.
+    benchmark uses the real one, because concurrency is what is being measured. The unit
+    tests use the other hooks instead and assert structure, never time:
+
+    - ``failures`` maps a path fragment to the HTTP status that request answers with;
+    - ``hold(url)`` runs while the request is in flight (a barrier, an event);
+    - ``events`` logs ``("start" | "end", url, in_flight)`` in the order they happened.
     """
 
     def __init__(self, delay: float, sleep: Callable[[float], None] = time.sleep,
-                 delays: dict[str, float] | None = None) -> None:
+                 delays: dict[str, float] | None = None,
+                 failures: dict[str, int] | None = None,
+                 hold: Callable[[str], None] | None = None) -> None:
         self.delay = delay
         self.sleep = sleep
         self.delays = delays or {}
+        self.failures = failures or {}
+        self.hold = hold
         self.requests: list[str] = []
+        self.events: list[tuple[str, str, int]] = []
         self._lock = threading.Lock()
         self._in_flight = 0
         self.max_in_flight = 0
@@ -118,19 +129,25 @@ class DelayedProvider:
 
     def __call__(self, request: urllib.request.Request) -> ProviderResponse:
         url = request.full_url
+        tail = path_of(url)
         with self._lock:
             self.requests.append(url)
             self._in_flight += 1
             self.max_in_flight = max(self.max_in_flight, self._in_flight)
+            self.events.append(("start", url, self._in_flight))
         try:
-            delay = next(
-                (value for part, value in self.delays.items() if part in path_of(url)), self.delay
-            )
+            if self.hold is not None:
+                self.hold(url)
+            delay = next((value for part, value in self.delays.items() if part in tail), self.delay)
             self.sleep(delay)
+            status = next((value for part, value in self.failures.items() if part in tail), None)
+            if status is not None:
+                raise urllib.error.HTTPError(url, status, "status", {}, None)
             return ProviderResponse(self._body(url))
         finally:
             with self._lock:
                 self._in_flight -= 1
+                self.events.append(("end", url, self._in_flight))
 
 
 class FilesOnlyCache(StepRowsCache):
