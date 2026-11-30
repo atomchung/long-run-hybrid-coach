@@ -26,6 +26,7 @@ from test_mcp_gateway import McpTestCase
 
 IDLE = 0.3
 DEADLINE = 0.8
+HEAD_DEADLINE = 0.8
 # Generous: the bound under test is IDLE or DEADLINE, and anything unbounded runs to the
 # socket timeout the test client sets, which is far above this.
 CEILING = 4.0
@@ -38,6 +39,7 @@ class ClientTimeoutTests(McpTestCase):
         patches = [
             mock.patch.object(CoachGatewayHandler, "timeout", IDLE),
             mock.patch.object(gateway_module, "REQUEST_BODY_DEADLINE_SECONDS", DEADLINE),
+            mock.patch.object(gateway_module, "REQUEST_HEAD_DEADLINE_SECONDS", HEAD_DEADLINE),
         ]
         for patch in patches:
             patch.start()
@@ -100,6 +102,47 @@ class ClientTimeoutTests(McpTestCase):
         status, body = self.response(connection)
         self.assertEqual(200, status, body[:200])
 
+    def test_a_tool_call_slower_than_the_idle_timeout_is_still_answered(self):
+        """False-positive control: waiting on the provider is not waiting on the client.
+
+        The client socket is untouched while a tool call runs, so a call far longer than
+        the idle timeout must still be answered.
+        """
+        runtime = self.server.mcp_runtime
+        original = runtime.dispatch
+
+        def slow_dispatch(*args, **kwargs):
+            time.sleep(IDLE * 4)
+            return original(*args, **kwargs)
+
+        with mock.patch.object(runtime, "dispatch", side_effect=slow_dispatch):
+            connection = self.open()
+            connection.sendall(self.head("/mcp", length=len(TOOLS_LIST)) + TOOLS_LIST)
+            status, body = self.response(connection)
+        self.assertEqual(200, status, body[:200])
+
+    def test_a_head_sent_a_byte_at_a_time_is_cut_off_at_its_deadline(self):
+        connection = self.open()
+        started = time.monotonic()
+        self.drip(connection, self.head("/mcp", length=len(TOOLS_LIST)), interval=IDLE / 3)
+        status, _ = self.response(connection)
+        elapsed = time.monotonic() - started
+        self.assertIsNone(status)
+        self.assertGreaterEqual(elapsed, HEAD_DEADLINE * 0.9)
+        self.assertLess(elapsed, CEILING)
+
+    def test_an_unread_body_dripped_a_byte_at_a_time_does_not_hold_the_answer(self):
+        """The drain has the body's total deadline, not only the idle timeout."""
+        connection = self.open()
+        connection.sendall(self.head("/mcp", length=10_000, bearer=False))
+        started = time.monotonic()
+        self.drip(connection, b"x" * 10_000, interval=IDLE / 3)
+        status, _ = self.response(connection)
+        elapsed = time.monotonic() - started
+        self.assertEqual(401, status)
+        self.assertGreaterEqual(elapsed, DEADLINE * 0.9)
+        self.assertLess(elapsed, CEILING)
+
     def test_a_connection_that_never_sends_a_request_line_is_closed(self):
         connection = self.open()
         started = time.monotonic()
@@ -158,6 +201,15 @@ class ClientTimeoutTests(McpTestCase):
         self.assertFalse(any("unhandled gateway failure" in message for message in messages))
         self.assertFalse(any("-> 500" in message for message in messages))
 
+    def test_graceful_shutdown_is_not_held_by_a_client_dripping_its_head(self):
+        connection = self.open()
+        self.drip(connection, self.head("/mcp", length=len(TOOLS_LIST)), interval=IDLE / 3)
+        time.sleep(0.05)
+        started = time.monotonic()
+        self.server.shutdown()
+        self.server.server_close()
+        self.assertLess(time.monotonic() - started, CEILING)
+
     def test_graceful_shutdown_is_not_held_by_a_stalled_client(self):
         connection = self.open()
         connection.sendall(self.head("/mcp", length=len(TOOLS_LIST)))
@@ -174,6 +226,15 @@ class DeadlineReaderTests(unittest.TestCase):
         self.addCleanup(client.close)
         self.addCleanup(server.close)
         return client, server, server.makefile("rb")
+
+    def test_every_read_puts_the_idle_timeout_back(self):
+        client, server, rfile = self.pair()
+        client.sendall(b"line\nbody")
+        reader = DeadlineReader(rfile, server, deadline=time.monotonic() + 5, idle=1.5)
+        reader.readline(100)
+        self.assertEqual(1.5, server.gettimeout())
+        reader.read(4)
+        self.assertEqual(1.5, server.gettimeout())
 
     def test_reads_and_lines_come_back_whole(self):
         client, server, rfile = self.pair()

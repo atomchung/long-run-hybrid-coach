@@ -239,15 +239,19 @@ MAX_REQUEST_BYTES = 1 * 1024 * 1024
 # A refused body still has to be consumed, or the client gets a connection reset instead
 # of the reason it was refused. The budget is bounded so consuming it is never the attack.
 MAX_DRAIN_BYTES = 2 * MAX_REQUEST_BYTES
-# How long the client socket may go with nothing arriving or leaving, at any point in a
-# request: the request line, the headers, the body, or the response being written. The
-# hosted edge closes an idle connection after about a minute, but that bound is the
+# How long one wait on the client socket may take: a read that receives nothing, or one
+# write of a response in total (``sendall`` counts its whole duration, not its progress).
+# The hosted edge closes an idle connection after about a minute, but that bound is the
 # platform's; this one is the application's own, so a different host cannot remove it.
-CLIENT_IDLE_TIMEOUT_SECONDS = 30.0
-# The most time reading one request body may take in all, a drained one included, so a
-# client sending a byte just inside the idle timeout cannot hold its thread either. Every
-# body this product accepts is small JSON or a form and arrives in milliseconds.
-REQUEST_BODY_DEADLINE_SECONDS = 60.0
+CLIENT_IDLE_TIMEOUT_SECONDS = 15.0
+# The most time reading the request line and headers may take in all, and the most time
+# reading one body may take in all (a drained one included), so a client sending a byte
+# just inside the idle timeout cannot hold its thread either. Every request this product
+# accepts is a short head and small JSON or a form, and arrives in milliseconds. Each
+# bound is inside the platform's 30-second drain window (``railway.toml``), so a thread in
+# any one phase finishes it before a graceful shutdown would be cut short.
+REQUEST_HEAD_DEADLINE_SECONDS = 15.0
+REQUEST_BODY_DEADLINE_SECONDS = 25.0
 
 # The transport terminates at the furthest hop this product can observe. Intervals ->
 # Garmin Connect -> device are external hops it cannot read back, so no response ever
@@ -855,13 +859,15 @@ _CHUNK_SIZE_LINE = re.compile(rb"([0-9A-Fa-f]{1,16})(?:[ \t]*;[^\r\n]*)?\r?\n")
 
 
 class DeadlineReader:
-    """The client's body stream, with one total deadline over every read from it.
+    """The client's stream, with one total deadline over every read from it.
 
-    A socket timeout bounds a single wait, not a sequence of them: a body arriving one
-    byte per wait never trips it. So each read here first narrows the socket's timeout to
-    whatever is left of the deadline, and reads at most what is already buffered or one
+    A socket timeout bounds a single wait, not a sequence of them: a head or body arriving
+    one byte per wait never trips it. So each read here first narrows the socket's timeout
+    to whatever is left of the deadline, and reads at most what is already buffered or one
     receive's worth (``read1`` / ``peek``), never a loop inside the buffer that would wait
     again on the old value. A missed deadline raises ``TimeoutError``, as the socket does.
+    Every call puts the idle timeout back before it returns, so a response written between
+    reads -- the stdlib's own ``send_error`` included -- never runs on a narrowed one.
     """
 
     def __init__(self, rfile: Any, connection: Any, *, deadline: float, idle: float | None):
@@ -873,31 +879,45 @@ class DeadlineReader:
     def _arm(self) -> None:
         remaining = self._deadline - time.monotonic()
         if remaining <= 0:
-            raise TimeoutError("request body deadline passed")
+            raise TimeoutError("request read deadline passed")
         self._connection.settimeout(remaining if self._idle is None else min(remaining, self._idle))
+
+    def _disarm(self) -> None:
+        try:
+            self._connection.settimeout(self._idle)
+        except OSError:
+            pass
 
     def read(self, size: int) -> bytes:
         data = bytearray()
-        while len(data) < size:
-            self._arm()
-            piece = self._rfile.read1(size - len(data))
-            if not piece:
-                break
-            data += piece
+        try:
+            while len(data) < size:
+                self._arm()
+                piece = self._rfile.read1(size - len(data))
+                if not piece:
+                    break
+                data += piece
+        finally:
+            self._disarm()
         return bytes(data)
 
-    def readline(self, limit: int) -> bytes:
+    def readline(self, limit: int = -1) -> bytes:
         line = bytearray()
-        while len(line) < limit:
-            self._arm()
-            buffered = self._rfile.peek(1)[: limit - len(line)]
-            if not buffered:
-                break
-            end = buffered.find(b"\n")
-            take = len(buffered) if end < 0 else end + 1
-            line += self._rfile.read(take)
-            if end >= 0:
-                break
+        try:
+            while limit < 0 or len(line) < limit:
+                self._arm()
+                buffered = self._rfile.peek(1)
+                if limit >= 0:
+                    buffered = buffered[: limit - len(line)]
+                if not buffered:
+                    break
+                end = buffered.find(b"\n")
+                take = len(buffered) if end < 0 else end + 1
+                line += self._rfile.read(take)
+                if end >= 0:
+                    break
+        finally:
+            self._disarm()
         return bytes(line)
 
 
@@ -8406,6 +8426,32 @@ class CoachGatewayHandler(BaseHTTPRequestHandler):
     # line is read, and ``handle_one_request`` closes a connection that times out there.
     timeout = CLIENT_IDLE_TIMEOUT_SECONDS
 
+    def handle_one_request(self) -> None:
+        """The stdlib's, with the request line and headers read under one deadline.
+
+        The stdlib reads the head with ``rfile.readline`` alone (``parse_headers`` too), so
+        a ``DeadlineReader`` stands in for ``rfile`` until ``parse_request`` returns and the
+        body is this class's to read. A missed deadline is the ``TimeoutError`` the stdlib
+        already answers by closing the connection.
+        """
+        self._raw_rfile = self.rfile
+        self.rfile = DeadlineReader(
+            self._raw_rfile,
+            self.connection,
+            deadline=time.monotonic() + REQUEST_HEAD_DEADLINE_SECONDS,
+            idle=self.timeout,
+        )
+        try:
+            super().handle_one_request()
+        finally:
+            self.rfile = self._raw_rfile
+
+    def parse_request(self) -> bool:
+        try:
+            return super().parse_request()
+        finally:
+            self.rfile = getattr(self, "_raw_rfile", self.rfile)
+
     def do_GET(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler naming
         self._dispatch("GET")
 
@@ -9191,12 +9237,13 @@ class CoachGatewayServer(ThreadingHTTPServer):
     # request that is already running gets to finish and send its response, not get cut
     # off the instant the accept loop stops. ``False`` makes ``ThreadingMixIn``'s own
     # ``server_close()`` join every request thread it started before returning (see
-    # ``run_gateway``). A thread waiting on its client is bounded by
-    # ``CLIENT_IDLE_TIMEOUT_SECONDS`` per wait and ``REQUEST_BODY_DEADLINE_SECONDS`` per
-    # body, and one waiting on Intervals by ``source_intervals.REQUEST_TIMEOUT_SECONDS``
-    # per call, so a stalled client cannot hold the join open. A tool call's total time is
-    # still the provider's (``SdkTransport.dispatch`` deliberately sets none of its own),
-    # and the host platform's kill timeout remains the hard backstop for that.
+    # ``run_gateway``). A thread waiting on its client is bounded per phase: the head by
+    # ``REQUEST_HEAD_DEADLINE_SECONDS``, the body by ``REQUEST_BODY_DEADLINE_SECONDS``, each
+    # response write by ``CLIENT_IDLE_TIMEOUT_SECONDS``. Each is inside the platform's drain
+    # window, but a client slow in every phase in turn can still outlast it, and a tool
+    # call takes as long as the provider does (``SdkTransport.dispatch`` deliberately sets
+    # no ceiling of its own; each Intervals call has ``source_intervals``'s timeout). For
+    # those the host platform's kill timeout remains the hard backstop.
     daemon_threads = False
 
     def __init__(self, address: tuple[str, int], handler_class: type, *, gateway: CoachGateway):
