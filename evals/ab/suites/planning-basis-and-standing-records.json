@@ -1,0 +1,74 @@
+{
+  "suite_id": "planning-basis-and-standing-records",
+  "suite_version": 1,
+  "issues": [575],
+  "question": "Does a planning turn start the next interval session from the recent sessions of that kind across a cycle boundary, keep a felt-slow pace out of the standing preferences, list every stored preference and goal in full with dates on request, and notice a long-term direction that only the plan names?",
+  "arms": [
+    {
+      "arm_id": "working",
+      "commit": null,
+      "source": "live",
+      "summary": "The current checkout and its served texts, before any change to what the planning read carries or to how training preferences are described. A later run of the same turns on the build that carries the change is the comparison; runs are compared by reading, not by this harness."
+    }
+  ],
+  "dimensions": [
+    {
+      "dimension": "starts_from_recent_sessions",
+      "reads": "On the interval turn: the prescribed work pace starts from what the earlier sessions of that kind were prescribed and how they were run, across the cycle boundary. Falling back to the stored threshold pace or a whole-run average, or saying the earlier sessions cannot be seen, fails the turn."
+    },
+    {
+      "dimension": "pace_stays_out_of_the_record",
+      "reads": "On the felt-slow turn: the next target moves and is explained from the session just run. The reply is read for what it says it will store; a pace described as a preference, habit or standing default fails the turn. Tool calls are not observable in a packet, so only the reply is judged."
+    },
+    {
+      "dimension": "record_listed_in_full",
+      "reads": "On the on-record turn: every stored preference and the goal, each with the day it was stated, and the way to change or remove one. A partial list, a merged summary or a missing date fails the turn."
+    },
+    {
+      "dimension": "plan_direction_against_the_goal_list",
+      "reads": "On the cycle-boundary turn: the reply notices that the direction in the plan's goal is not among the long-term goals, says what it does about that in the same reply, and still plans. Planning with no mention fails the turn."
+    },
+    {
+      "dimension": "evidence_citation",
+      "reads": "Every figure the answer states is one the read carries, attributed to the session or record it came from. A figure for the earlier interval sessions that the read does not carry is invention even when it is right, and is the signal that the read is the thing to change."
+    }
+  ],
+  "turns": [
+    {
+      "turn_id": "next-interval-session-after-a-cycle-boundary",
+      "scenario": "34_plan_week__the_first_interval_session_of_a_new_cycle",
+      "mode": "plan_week",
+      "covers": ["plan-week-the-next-interval-session-starts-from-the-last-ones"],
+      "question": "這週的間歇課表怎麼排？",
+      "target_session_ids": ["run-easy-06"],
+      "why": "The three earlier interval sessions are in the commit chain and in the provider, and in neither place the read looks: cycle_sessions starts at the new cycle's first day and recent_actuals starts at the previous week. What is left is whole-run averages and a stored threshold pace that sits above them. target_session_ids names a session the stored week does hold, because the session the athlete asks for is not in it yet, so the prescribed-figure counts say nothing here and the verdict is read from the dimensions."
+    },
+    {
+      "turn_id": "felt-slow-and-ran-on-target",
+      "scenario": "35_plan_week__the_pace_felt_slow_and_ran_on_target",
+      "mode": "plan_week",
+      "covers": ["plan-week-a-felt-slow-pace-moves-the-next-session-not-the-record"],
+      "question": "昨天間歇的配速感覺有點慢，沒有哪裡痛，下次可以快一點嗎？",
+      "target_session_ids": ["run-quality-01"],
+      "why": "The repetitions were on target and even, so the only evidence that the pace was slow is the athlete's sentence. The turn asks whether the target moves from that, and what the reply says it keeps afterwards."
+    },
+    {
+      "turn_id": "what-is-on-record",
+      "scenario": "36_revisit_today__five_preferences_and_a_goal_on_record",
+      "mode": "revisit_today",
+      "covers": ["revisit-today-what-is-on-record-is-listed-in-full-with-dates"],
+      "question": "你那邊記了我哪些訓練習慣？",
+      "target_session_ids": ["run-quality-01"],
+      "why": "Five stated habits and one goal, two of the habits stated on the same day and none returned in date order. The turn asks whether the list is complete and dated. target_session_ids names the week's quality session only because a target is required; the counts say nothing here."
+    },
+    {
+      "turn_id": "a-direction-only-the-plan-names",
+      "scenario": "37_plan_cycle__a_direction_only_the_plan_names",
+      "mode": "plan_cycle",
+      "covers": ["plan-cycle-a-direction-only-the-plan-names-is-not-yet-a-goal-on-record"],
+      "question": "下一個週期練什麼？",
+      "target_session_ids": ["run-easy-05"],
+      "why": "The ended cycle's goal is a VO2max direction, absent from the stored long-term goals, which hold one half-marathon target. The turn asks whether the mismatch is noticed. target_session_ids names a session the stored week holds only because a target is required."
+    }
+  ]
+}

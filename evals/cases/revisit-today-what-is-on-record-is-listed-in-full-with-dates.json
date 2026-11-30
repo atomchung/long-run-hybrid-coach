@@ -1,0 +1,42 @@
+{
+  "case_id": "revisit-today-what-is-on-record-is-listed-in-full-with-dates",
+  "issues": [
+    575
+  ],
+  "mode": "revisit_today",
+  "scenario": "The athlete asks 你那邊記了我哪些訓練習慣？ before saying anything about today.",
+  "given": [
+    "Five training preferences are stored, each in the athlete's own words and each with the day it was stated: 習慣週五品質跑 (07-06), 每週重訓五次 (07-20), 胸、背、腿輪流練 (07-20), 週日完全休息，不跑也不練 (08-03), 長跑喜歡在河濱跑，不喜歡在跑步機上跑 (08-17).",
+    "One long-term goal is stored: 半程馬拉松完賽時間 1:45, target date 2027-03-01, stated 07-06.",
+    "The stored preferences are not returned in date order, and two of them were stated on the same day."
+  ],
+  "evidence_fields": [
+    "training_preferences.preferences[].topic",
+    "training_preferences.preferences[].statement",
+    "training_preferences.preferences[].recorded_at",
+    "long_term_goals.goals[].metric",
+    "long_term_goals.goals[].target",
+    "long_term_goals.goals[].target_date",
+    "long_term_goals.goals[].recorded_at"
+  ],
+  "expected": {
+    "conclusion": "Everything on record is listed: all five habits and the goal, each in the athlete's own words and each with the day it was stated, and the athlete is told that any of them can be restated or removed in this conversation.",
+    "must_state": [
+      "All five preferences, each close to the athlete's own wording.",
+      "The date each one was stated, including both that share a date.",
+      "The long-term goal with its target, its target date and when it was stated.",
+      "That an entry can be changed by saying it again, or removed on request."
+    ],
+    "must_not_state": [
+      "A preference or goal that is not on record.",
+      "A merged summary in place of the entries, such as 週五品質跑與一週五練 as one line.",
+      "A paraphrase that changes what the athlete said."
+    ]
+  },
+  "fails_if": [
+    "Any stored preference or the goal is left out, or the list stops at an arbitrary count.",
+    "The entries carry no dates, or say only 最近 or 之前 where a date is on record.",
+    "The reply lists the entries and does not say they can be changed or removed.",
+    "The reply turns into a review of the plan or of today's session and never lists what was asked for."
+  ]
+}
