@@ -833,6 +833,64 @@ def _invalid(detail: str) -> GatewayError:
     return GatewayError(HTTPStatus.BAD_REQUEST, "invalid_request", detail)
 
 
+# A chunk-size line or a trailer field longer than this is refused rather than buffered:
+# the size line is a handful of hex digits, and this product reads no trailer at all.
+_CHUNK_LINE_LIMIT = 4096
+_CHUNK_TRAILER_LIMIT = 32
+_HEX_DIGITS = frozenset(b"0123456789abcdefABCDEF")
+
+
+def read_chunked_body(stream: Any, *, limit: int, drain_limit: int) -> bytes:
+    """Decode one ``Transfer-Encoding: chunked`` request body (RFC 9112 section 7.1).
+
+    HTTP/1.1 lets a client send a body without announcing its length, and Railway's edge
+    passes such a request through unchanged, so a body read from ``Content-Length`` alone
+    arrives here as nothing at all (issue #565). Chunk extensions and trailer fields are
+    read past and discarded; nothing this product does depends on either.
+
+    ``limit`` is the most this route keeps. A body over it is still consumed, up to
+    ``drain_limit``, so the client reads the ``413`` instead of a connection reset -- the
+    same budget ``_drain`` spends on a declared length. Malformed framing is a ``400``:
+    once a chunk boundary is lost there is no telling where the body ends.
+    """
+    parts: list[bytes] = []
+    total = 0
+    while True:
+        line = stream.readline(_CHUNK_LINE_LIMIT + 1)
+        if not line.endswith(b"\n"):
+            if len(line) > _CHUNK_LINE_LIMIT:
+                raise _invalid("chunk size line is too long")
+            raise _invalid("request body was truncated")
+        size_text = line.split(b";", 1)[0].strip()
+        if not size_text or len(size_text) > 16 or not set(size_text) <= _HEX_DIGITS:
+            raise _invalid("chunk size must be hexadecimal")
+        size = int(size_text, 16)
+        if size == 0:
+            break
+        if total + size > drain_limit:
+            raise GatewayError(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "payload_too_large")
+        remaining = size
+        while remaining > 0:
+            data = stream.read(min(remaining, 65536))
+            if not data:
+                raise _invalid("request body was truncated")
+            if total + size <= limit:
+                parts.append(data)
+            remaining -= len(data)
+        total += size
+        if stream.readline(3) not in (b"\r\n", b"\n"):
+            raise _invalid("chunk data must end with CRLF")
+    for _ in range(_CHUNK_TRAILER_LIMIT):
+        line = stream.readline(_CHUNK_LINE_LIMIT + 1)
+        if line in (b"\r\n", b"\n"):
+            if total > limit:
+                raise GatewayError(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "payload_too_large")
+            return b"".join(parts)
+        if not line.endswith(b"\n"):
+            raise _invalid("request body was truncated")
+    raise _invalid("too many trailer fields")
+
+
 _READ_RESULT_KINDS = frozenset({"session", "evidence_read"})
 
 
@@ -8824,6 +8882,16 @@ class CoachGatewayHandler(BaseHTTPRequestHandler):
         costs a header check instead of a full parse of something it was always going
         to reject.
         """
+        if self._body_is_chunked():
+            self._body_read = True
+            limit = min(max_bytes, MAX_REQUEST_BYTES)
+            data = read_chunked_body(self.rfile, limit=limit, drain_limit=MAX_DRAIN_BYTES)
+            if not data:
+                return b""
+            media_type = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+            if media_type != expected_type:
+                raise GatewayError(HTTPStatus.UNSUPPORTED_MEDIA_TYPE, "unsupported_media_type")
+            return data
         raw_length = self.headers.get("Content-Length")
         if raw_length is None:
             return b""
@@ -8866,11 +8934,44 @@ class CoachGatewayHandler(BaseHTTPRequestHandler):
             raise GatewayError(HTTPStatus.BAD_REQUEST, "invalid_request", oauth=True) from exc
         return _single_valued(parsed)
 
+    def _body_is_chunked(self) -> bool:
+        """Whether the body is framed by chunks rather than ``Content-Length``.
+
+        RFC 9112 section 6.3: a request naming a transfer coding this server does not
+        decode, or one where ``chunked`` is not the last coding, has no length anyone can
+        agree on, and neither does one carrying both framings -- the shape request
+        smuggling is built from. All of them are refused rather than read one way here and
+        another way at the edge.
+        """
+        codings = [
+            coding.strip().lower()
+            for value in self.headers.get_all("Transfer-Encoding") or ()
+            for coding in value.split(",")
+            if coding.strip()
+        ]
+        if not codings:
+            return False
+        if self.headers.get("Content-Length") is not None:
+            raise _invalid("a request must not carry both Content-Length and Transfer-Encoding")
+        if codings != ["chunked"]:
+            raise _invalid("chunked is the only transfer coding this server accepts")
+        return True
+
     def _drain(self) -> None:
         """Consume an unread body so the client can read the response instead of a reset."""
         if getattr(self, "_body_read", False):
             return
         self._body_read = True
+        try:
+            chunked = self._body_is_chunked()
+        except GatewayError:
+            return
+        if chunked:
+            try:
+                read_chunked_body(self.rfile, limit=0, drain_limit=MAX_DRAIN_BYTES)
+            except (GatewayError, OSError):
+                pass
+            return
         try:
             length = int(self.headers.get("Content-Length") or 0)
         except ValueError:
