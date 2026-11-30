@@ -785,8 +785,22 @@
       "training_breaks": null,
       "training_habits": {
         "days": null,
-        "sports": null,
-        "weekly_hours": null
+        "sports": {
+          "basis": "athlete_stated",
+          "recorded_at": "2026-08-01T12:00:00Z",
+          "value": [
+            "running",
+            "strength"
+          ]
+        },
+        "weekly_hours": {
+          "basis": "observed_from_training",
+          "recorded_at": "2026-08-03T12:00:00Z",
+          "value": {
+            "high": 6,
+            "low": 5
+          }
+        }
       },
       "training_history": {
         "earliest_observed_month": "2026-08",

@@ -663,6 +663,18 @@ def seed_fortnight_of_statements(state_dir: Path) -> None:
     field's own contract assigns to the coach.
     """
     seed_week_review_evidence(state_dir)
+    # The habits a week review reads the fortnight against: the weekly time the coach
+    # read from recent weeks, and the sports the athlete named (issue #575).
+    athlete_evidence.record_availability(
+        state_dir,
+        recurring={"basis": "athlete_stated", "sports": ["running", "strength"]},
+        now=dt.datetime(2026, 8, 1, 12, 0, tzinfo=dt.timezone.utc),
+    )
+    athlete_evidence.record_availability(
+        state_dir,
+        recurring={"basis": "observed_from_training", "weekly_hours": {"low": 5, "high": 6}},
+        now=dt.datetime(2026, 8, 3, 12, 0, tzinfo=dt.timezone.utc),
+    )
     for date, note, hour in (
         ("2026-08-05", "腿一直沒回來，輕鬆跑也覺得重", 21),
         ("2026-08-08", "睡滿八小時還是很累", 8),
@@ -780,6 +792,15 @@ def seed_plan_authoring_evidence(state_dir: Path) -> None:
     returns them.
     """
     recorded = dt.datetime(2026, 9, 3, 21, 0, tzinfo=dt.timezone.utc)
+    # The days habit a week is planned from, stated before the lost week (issue #575).
+    athlete_evidence.record_availability(
+        state_dir,
+        recurring={
+            "basis": "athlete_stated",
+            "available_days": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
+        },
+        now=dt.datetime(2026, 8, 10, 21, 0, tzinfo=dt.timezone.utc),
+    )
     athlete_evidence.record_availability(
         state_dir,
         week={

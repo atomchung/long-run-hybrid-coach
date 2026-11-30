@@ -734,7 +734,22 @@
       "timezone": "Asia/Taipei",
       "training_breaks": null,
       "training_habits": {
-        "days": null,
+        "days": {
+          "basis": "athlete_stated",
+          "recorded_at": "2026-08-10T21:00:00Z",
+          "value": {
+            "available_days": [
+              "mon",
+              "tue",
+              "wed",
+              "thu",
+              "fri",
+              "sat",
+              "sun"
+            ],
+            "unavailable_days": []
+          }
+        },
         "sports": null,
         "weekly_hours": null
       },
