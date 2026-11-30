@@ -238,6 +238,34 @@ class FailurePrecedenceTests(unittest.TestCase):
                     bench.build(provider, None)
                 self.assertFalse(any("/streams?" in url for url in provider.requests))
 
+    def test_a_read_that_succeeds_early_does_not_open_a_slot_beyond_its_batch(self):
+        """One interval read answers at once; its three batch peers are held, then 429.
+
+        A loop that refilled a slot as soon as a read finished would send the first
+        streams read -- the fifth read of the stage -- while the peers were held. Fixed
+        batches send nothing beyond the batch until all four have answered, and then
+        nothing at all, because the batch failed."""
+        streams_sent = threading.Event()
+
+        def hold(url: str) -> None:
+            tail = bench.path_of(url)
+            if "/streams?" in tail:
+                streams_sent.set()
+            elif tail.endswith("/intervals") and "/i-q1/" not in tail:
+                streams_sent.wait(0.5)  # liveness only: under fixed batches it never comes
+                raise urllib.error.HTTPError(url, 429, "status", {}, None)
+
+        provider = bench.DelayedProvider(0, hold=hold)
+
+        with self.assertRaises(ProviderBudgetExhaustedError):
+            bench.build(provider, None)
+
+        self.assertFalse(streams_sent.is_set())
+        self.assertEqual(
+            {"i-q1", "i-q2", "i-q3", "i-q4"},
+            {url.split("/")[-2] for url in provider.requests if url.endswith("/intervals")},
+        )
+
     def test_an_optional_reads_degradable_failure_still_degrades(self):
         provider = bench.DelayedProvider(0, failures={"/intervals": 403, "/pace-curves?": 403})
 
@@ -294,6 +322,52 @@ class LostBuildStopsSpendingTests(unittest.TestCase):
                 self._provider(urllib.error.HTTPError("u", 429, "status", {"Retry-After": "9"}, None))
             )
         self.assertEqual([], slept)
+
+
+class StopCheckedInsideTheSlotTests(unittest.TestCase):
+    def test_a_retry_that_waited_for_a_slot_is_not_sent_once_the_build_has_failed(self):
+        """The retry passes the stop check while the build is still alive, then waits
+        for a process slot; a sibling fails the build meanwhile. Holding the slot is
+        where the check counts, so the retry is never sent and never counted."""
+        waiting_for_slot = threading.Event()
+        sent: list[str] = []
+
+        class Slots:
+            def __init__(self) -> None:
+                self.entered = 0
+
+            def __enter__(self) -> None:
+                self.entered += 1
+                if self.entered == 2:  # the retry, after its first attempt's 503
+                    waiting_for_slot.set()
+                    stop = source_intervals._STAGE_STOP.get()
+                    assert stop is not None and stop.wait(LIVENESS), "never stopped"
+
+            def __exit__(self, *exc) -> bool:
+                return False
+
+        def unavailable(request):
+            sent.append(request.full_url)
+            raise urllib.error.HTTPError(request.full_url, 503, "status", {}, None)
+
+        def retrying() -> bytes:
+            return source_intervals._fetch_with_retry(
+                "https://intervals.icu/api/v1/athlete/i0/wellness", bench.CREDENTIALS,
+                fetch=unavailable,
+            )
+
+        def sibling_fails() -> None:
+            waiting_for_slot.wait(LIVENESS)
+            raise ProviderAuthError("refused", upstream_status=401)
+
+        with mock.patch.object(source_intervals, "_PROCESS_SLOTS", Slots()):
+            with provider_quota_scope() as scope:
+                with self.assertRaises(ProviderAuthError):
+                    _run_reads([_Read(run=retrying, fails_build=_fails_optional),
+                                _Read(run=sibling_fails, fails_build=_fails_optional)])
+
+        self.assertEqual(1, len(sent))
+        self.assertEqual(1, scope.calls)
 
 
 class QuotaReadingTests(unittest.TestCase):

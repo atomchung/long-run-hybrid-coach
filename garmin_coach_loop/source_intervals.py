@@ -653,11 +653,13 @@ def _fetch_with_retry(url: str, credentials: IntervalsCredentials, *, fetch: Fet
     last_error: Exception | None = None
     waited_for_budget = False
     for _attempt in range(2):
-        if _attempt == 1 and stop is not None and stop.is_set():
-            raise _ReadAbandoned("the build failed before this read's retry")
-        count_provider_call()
         try:
             with _PROCESS_SLOTS:
+                # Checked once the slot is held, not before: a retry may wait here while
+                # every slot is busy, and a sibling can fail the build in that time.
+                if _attempt == 1 and stop is not None and stop.is_set():
+                    raise _ReadAbandoned("the build failed before this read's retry")
+                count_provider_call()
                 response = fetch(_build_request(url, credentials))
         except urllib.error.HTTPError as exc:
             last_error = exc
@@ -785,7 +787,10 @@ def _run_reads(reads: list[_Read]) -> list[tuple[bool, Any]]:
     ``fails_build`` says ends the build, no later batch is sent and the failure raised is
     the highest by ``_failure_rank``, the earliest listed among equals. Which reads are
     sent therefore depends only on the provider's answers, never on the order they
-    arrive in, and the same answers always raise the same error.
+    arrive in. The error raised is a function of the terminal answers actually received
+    from the reads that were sent. A read that would answer differently on a retry may or
+    may not be retried, depending on when a sibling's build-ending failure lands, so that
+    read's terminal answer -- and with it the error -- can differ between two runs.
 
     Inside a batch, the first build-ending failure sets the stage's stop flag, so a
     sibling still in flight answers once and does not retry or wait out a Retry-After
