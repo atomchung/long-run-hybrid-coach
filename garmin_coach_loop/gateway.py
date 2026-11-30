@@ -167,6 +167,7 @@ from .source_intervals import (
     Fetcher,
     IntervalsCredentials,
     IntervalsEvidenceReader,
+    StepRowsCache,
     ProviderAuthError,
     ProviderBudgetExhaustedError,
     ProviderPermissionError,
@@ -2665,6 +2666,7 @@ class CoachGateway:
         self.surface = product_scope.surface(config.health_data, product=config.product)
         self.fetch = fetch
         self._reader_factory = evidence_reader_factory
+        self._step_rows = StepRowsCache()
         self._transport_factory = workout_transport_factory
         self._now = now or (lambda: dt.datetime.now(dt.timezone.utc))
         self.live_runs = LiveRunStore()
@@ -3427,7 +3429,17 @@ class CoachGateway:
     def _credentials(self, token: str) -> IntervalsCredentials:
         return IntervalsCredentials(token, OAUTH_ATHLETE_ID, "bearer")
 
-    def _evidence_reader(self, token: str) -> EvidenceReader:
+    def _evidence_reader(self, token: str, state_dir: Path | None = None) -> EvidenceReader:
+        if self._reader_factory is IntervalsEvidenceReader and state_dir is not None:
+            # One cache for this gateway's life, so a conversation's later builds reuse the
+            # structured runs it already aligned instead of downloading them again. Keyed
+            # by the owner's store: every hosted token reads as athlete "0", and an owner
+            # deleted and connected again comes back under a new store, so rows read for
+            # the deleted account are unreachable from the deletion on.
+            return IntervalsEvidenceReader(
+                self._credentials(token), self.fetch, step_cache=self._step_rows,
+                cache_namespace=str(state_dir),
+            )
         return self._reader_factory(self._credentials(token), self.fetch)
 
     def _workout_transport(self, token: str) -> WorkoutTransport:
@@ -7313,7 +7325,7 @@ class CoachGateway:
             request,
             state_dir=state_dir,
             source="intervals",
-            evidence_reader=self._evidence_reader(token) if domain is None else None,
+            evidence_reader=self._evidence_reader(token, state_dir) if domain is None else None,
             # The optional local evidence groups belong to one machine's owner, not to
             # whoever this request is serving.
             use_local_health_db=False,

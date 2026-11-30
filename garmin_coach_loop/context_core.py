@@ -161,7 +161,9 @@ class EvidenceReader(Protocol):
                     structured_dates: frozenset[dt.date], baseline_max_hr: Any,
                     read_recovery: bool,
                     match_pool: list[dict[str, Any]] | None = None,
-                    confirmed_matches: list[dict[str, str]] | None = None) -> SourceDomain: ...
+                    confirmed_matches: list[dict[str, str]] | None = None,
+                    earlier_sessions: list[dict[str, Any]] | None = None,
+                    cycle_start: str | None = None) -> SourceDomain: ...
 
 
 @dataclass(frozen=True)
@@ -252,13 +254,14 @@ class SourceDomain:
     # "the read failed" (AGENTS.md 3).
     best_efforts: dict[str, Any] | None = None
     best_efforts_read: bool = False
-    # The latest structured run's repetitions, read by the workout step the watch
-    # recorded each lap under (issue #562), or ``None`` when there was none to read or
-    # it could not be read -- the reader names which in ``extra_unknowns``. Apart from
-    # ``segment_execution`` because it is one session aligned to its prescription
-    # rather than the provider's grouping of every recent one, which is what lets it be
-    # small enough for the default read.
-    repetition_execution: dict[str, Any] | None = None
+    # The most recent structured runs' repetitions, read by the workout step the watch
+    # recorded each lap under (issues #562, #575): at most three, newest first, across
+    # the cycle boundary. An empty ``sessions`` list when the source looked and none was
+    # attached in its window; ``None`` when this source cannot produce it at all. A run
+    # that was attached and could not be read is named in ``extra_unknowns``. Apart from
+    # ``segment_execution`` because each session is aligned to its prescription rather
+    # than the provider's grouping of every recent run.
+    step_execution: dict[str, Any] | None = None
 
 
 # --------------------------------------------------------------------------------------
@@ -994,20 +997,37 @@ def prescribed_reps_dates(sessions: list[dict[str, Any]]) -> frozenset[dt.date]:
 STRONG_ATTACHMENTS = frozenset({"matched", "owned", "athlete_confirmed"})
 
 
-def repeat_run_steps(session: Any) -> list[dict[str, Any]] | None:
-    """A running session's steps when its plan holds a repeat block, otherwise ``None``.
+def structured_run_steps(session: Any) -> list[dict[str, Any]] | None:
+    """A running session's steps when its plan is structured, otherwise ``None``.
 
-    What ``repetition_execution`` aligns a run's laps to (issue #562): the watch writes
-    each lap under the index of the workout step it was in, and that index means
-    something only against the step list the product delivered.
+    Structured is a property of the plan, never a kind of session: any repeat block, or
+    more than one step with at least one whose target is not open (a pace or a
+    heart-rate ceiling). Intervals and hill repeats prescribed by pace, effort or heart
+    rate, and a tempo block between a warm-up and a cool-down, all qualify. A repeat of
+    a single step with nothing around it qualifies too, and ``fit_laps`` reports that its
+    passes share one step index and cannot be told apart. Left out: a one-step run,
+    whatever its target, because its execution is the whole-run average
+    ``recent_actuals`` already holds; and a run of several steps that are all open with
+    no repeat among them. What ``step_execution`` aligns a run's laps to
+    (issues #562, #575): the watch writes each lap under the index of the workout step
+    it was in, and that index means something only against this list.
     """
     if not isinstance(session, dict) or session.get("sport") != "running":
         return None
     plan = session.get("plan")
     steps = plan.get("steps") if isinstance(plan, dict) else None
-    if not isinstance(steps, list) or not any(
-        isinstance(step, dict) and step.get("kind") == "repeat" for step in steps
-    ):
+    if not isinstance(steps, list):
+        return None
+    work = [
+        child
+        for step in steps
+        if isinstance(step, dict)
+        for child in (step.get("steps") or [] if step.get("kind") == "repeat" else [step])
+        if isinstance(child, dict)
+    ]
+    has_repeat = any(isinstance(step, dict) and step.get("kind") == "repeat" for step in steps)
+    targeted = any((child.get("target") or {}).get("kind") not in (None, "open") for child in work)
+    if not (has_repeat or (len(work) >= 2 and targeted)):
         return None
     return steps
 
@@ -1051,6 +1071,70 @@ def strongly_attached_actuals(
             actuals, recent_actuals, match_pool, confirmed_pairs, []
         )
     return [actual for actual in actuals if actual.get("match_confidence") in STRONG_ATTACHMENTS]
+
+
+def earlier_cycle_attachments(
+    recent_actuals: list[dict[str, Any]],
+    entries: list[dict[str, Any]],
+) -> dict[tuple[str, str], tuple[dict[str, Any] | None, str]]:
+    """The activity each earlier cycle's session reads, and where that answer came from.
+
+    ``entries`` are ``store.recent_chain_sessions`` rows from cycles before the current
+    one. Their attachment was settled while their cycle was current, and that answer is
+    the one read: ``recorded`` when the chain holds the reconciliation or confirmation
+    that attached it -- with ``None`` for the actual when that activity is not in this
+    read, which stays recorded rather than being matched again. Only a session the chain records nothing for is matched now, by
+    the same matcher and the same strong attachments as the current cycle, and says
+    ``matched_now``: the two can differ, and saying which one this is keeps a re-match
+    from passing for what was settled at the time.
+
+    Read for display only. Nothing here reaches ``recent_actuals`` or reconciliation,
+    which write into the current week alone, so an earlier cycle's session can never
+    have a completion written against it from this.
+    """
+    by_activity = {
+        actual.get("activity_id"): actual for actual in recent_actuals if isinstance(actual, dict)
+    }
+    found: dict[tuple[str, str], tuple[dict[str, Any] | None, str]] = {}
+    claimed: set[str] = set()
+    for entry in entries:
+        recorded = entry.get("recorded_activity_id")
+        session = entry.get("session") or {}
+        if not isinstance(recorded, str):
+            continue
+        key = (entry["cycle_start"], session.get("session_id"))
+        claimed.add(recorded)
+        if recorded not in by_activity:
+            # Recorded, and not in this read -- deleted, merged or older than the window.
+            # The cycle's answer stands; another run that day is not offered in its place.
+            found[key] = (None, "recorded")
+            continue
+        actual = dict(by_activity[recorded])
+        # Reconciliation writes only the two strong attachments, and which one it was is
+        # the provider's pairing to this session's own delivered event or not.
+        external_id = (session.get("execution") or {}).get("external_id")
+        if entry.get("recorded_by") == "athlete_confirmation":
+            actual["match_confidence"] = "athlete_confirmed"
+        elif external_id is not None and str(actual.get("paired_event_id")) == str(external_id):
+            actual["match_confidence"] = "matched"
+        else:
+            actual["match_confidence"] = "owned"
+        actual["planned_session_id"] = session.get("session_id")
+        found[key] = (actual, "recorded")
+    # One cycle at a time: a session id names one session only inside its cycle. Every
+    # run is offered, recorded ones included, so the one-run test of a day counts the day
+    # as it was; a match that lands on a run another session recorded is dropped.
+    # Recorded sessions stay in the pool, so the one-session test of a day counts every
+    # prescription it held; what the matcher says about a recorded one is not used.
+    cycles: dict[str, list[dict[str, Any]]] = {}
+    for entry in entries:
+        cycles.setdefault(entry["cycle_start"], []).append(entry["session"])
+    for cycle_start, sessions in cycles.items():
+        for actual in strongly_attached_actuals(recent_actuals, sessions, None):
+            key = (cycle_start, actual.get("planned_session_id"))
+            if key not in found and actual.get("activity_id") not in claimed:
+                found[key] = (actual, "matched_now")
+    return found
 
 
 def build_window(request: ContextRequest, resolved_now: dt.datetime) -> BuildWindow:
@@ -2632,6 +2716,8 @@ def assemble_context(
     recovery_signals: dict[str, Any] | None = None,
     recovery_signals_unknown: str | None = None,
     cycle_sessions: list[dict[str, Any]] | None = None,
+    earlier_cycle_sessions: list[dict[str, Any]] | None = None,
+    earlier_rows_since: str | None = None,
     athlete_availability: dict[str, Any] | None = None,
     athlete_profile: dict[str, Any] | None = None,
     body_measurements: dict[str, Any] | None = None,
@@ -2966,11 +3052,12 @@ def assemble_context(
         actuals_window_start=domain.actuals_window_start,
         as_of=as_of_date,
     )
-    if domain.segment_execution is None:
+    if domain.segment_execution is None and not (domain.step_execution or {}).get("sessions"):
         # Said once, whichever way it came about -- a source that cannot produce
         # segments at all, or one that could and found none in the window. Both leave
         # the coach reading whole-session averages, and for a quality session that
-        # average spans the warm-up and the recoveries too.
+        # average spans the warm-up and the recoveries too. Not said when the sessions
+        # are read by step instead (step_execution), where the same laps are.
         unknowns.append(
             "segment_execution: no per-segment execution available; recent quality "
             "sessions readable only as whole-session averages"
@@ -3052,11 +3139,28 @@ def assemble_context(
     # for a rule that is not there.
     as_of_date = window.as_of.date()
     activity_id_horizon = as_of_date - dt.timedelta(days=as_of_date.weekday() + 7)
-    for session in cycle_sessions or []:
+    current_cycle_start = (plan.get("cycle") or {}).get("start")
+
+    def _stated_not_trained(session: dict[str, Any]) -> bool:
+        """Whether the athlete's not-trained statement is about this session.
+
+        A statement is stored by session id and names the session's own date, and a
+        session id may be used again by a later cycle, so the date is what places it.
+        """
+        statement = not_trained.get(session.get("session_id"))
+        return statement is not None and statement.get("date") == session.get("scheduled_date")
+
+    def _cycle_record(
+        session: dict[str, Any],
+        actual: dict[str, Any] | None,
+        earlier: tuple[str, str | None] | None = None,
+    ) -> dict[str, Any]:
+        """One row of planned-versus-actual. ``earlier`` is ``(cycle_start, source)``
+        for a session of an earlier cycle: a record, read for display, that nothing
+        here may settle -- no reduced row, no athlete statement applied to it."""
         scheduled_date = session.get("scheduled_date")
         parsed_date = _safe_date(scheduled_date)
         past_week = parsed_date is not None and parsed_date < activity_id_horizon
-        actual = attached_actuals.get(session.get("session_id"))
         activity: dict[str, Any] | None = None
         if actual is not None:
             # The activity's whole reading, not a teaser: the matching recent_actuals
@@ -3102,7 +3206,7 @@ def assemble_context(
             # settled. A probable attachment is a same-day candidate a human still
             # judges -- by reading its pace and heart rate against the prescription --
             # so its row keeps the full reading it is judged by.
-            if actual.get("match_confidence") in ("matched", "owned"):
+            if earlier is None and actual.get("match_confidence") in ("matched", "owned"):
                 reduced_row_ids.add(id(actual))
             activity_evidence = "attached"
         else:
@@ -3112,7 +3216,11 @@ def assemble_context(
             # not be reported as a missed session. The day is older than anything this
             # build read -- nothing was looked at, so nothing was found. Otherwise this
             # build did read that day and nothing of that sport came back.
-            if session.get("session_id") in not_trained:
+            if earlier is not None and earlier[1] == "recorded":
+                # The cycle recorded an activity for this session, and it is not in this
+                # read: the session was settled, and its run is simply not here now.
+                activity_evidence = "recorded_not_read"
+            elif _stated_not_trained(session):
                 # The most specific evidence there is about this session: the athlete
                 # answered for it by name. Deliberately its own value rather than folded
                 # into `none_found` -- that one says this build looked and nothing
@@ -3139,14 +3247,14 @@ def assemble_context(
                 activity_evidence = "none_found"
         match_status = session.get("match_status")
         session_id = session.get("session_id")
-        if session_id in not_trained:
+        if _stated_not_trained(session):
             if activity is None and match_status == _RESOLVABLE_MATCH_STATUS:
                 # The statement is the outcome the plan never got to record. `missed` is
                 # already a PlanState value and already what a coach reads a skipped
                 # session as -- there is no new status here, only a way for the athlete's
                 # answer to reach the field that was going to say `planned` for ever.
                 match_status = "missed"
-                if session_id in week_session_ids:
+                if earlier is None and session_id in week_session_ids:
                     # The session is still in the stored week, so `current_calendar`
                     # projects the plan's own `planned` for it -- and `current_calendar`
                     # is in the `today` read while `cycle_sessions` is not. Without this
@@ -3224,12 +3332,44 @@ def assemble_context(
             "prescription": session.get("prescription"),
             "activity": activity,
             "activity_evidence": activity_evidence,
+            # Which cycle prescribed this session. Rows of the current cycle are the ones
+            # a statement or a reconciliation may still act on; a row of an earlier
+            # cycle is a record of what was planned and done, carried so the first
+            # weeks of a cycle still read the weeks before it (issue #575).
+            "cycle_start": earlier[0] if earlier is not None else current_cycle_start,
         }
-        cycle_session_records.append(record)
+        if earlier is not None and activity is not None:
+            # Where an earlier cycle's attachment came from: the decision that settled it
+            # while its cycle was current, or a match made now for display. They can
+            # differ, and the row says which it is.
+            record["activity_source"] = earlier[1]
+        return record
+
+    for session in cycle_sessions or []:
+        cycle_session_records.append(
+            _cycle_record(session, attached_actuals.get(session.get("session_id")))
+        )
 
     measurement_evidence = _measurement_evidence(
         plan, plan_sessions, list(cycle_sessions or []), cycle_session_records
     )
+    # The earlier cycle's rows go in front, after the measurement is read: the
+    # measurement belongs to this cycle, and a reused session id must not stand in for it.
+    earlier_attached = earlier_cycle_attachments(
+        domain.recent_actuals, list(earlier_cycle_sessions or [])
+    )
+    cycle_session_records[:0] = [
+        _cycle_record(
+            entry["session"],
+            (earlier_attached.get((entry["cycle_start"], entry["session"].get("session_id"))) or (None, None))[0],
+            (
+                entry["cycle_start"],
+                (earlier_attached.get((entry["cycle_start"], entry["session"].get("session_id"))) or (None, None))[1],
+            ),
+        )
+        for entry in earlier_cycle_sessions or []
+        if earlier_rows_since is None or entry["session"].get("scheduled_date", "") >= earlier_rows_since
+    ]
     if measurement_evidence is None and (review_frame["cycle_day"] or 0) > 7:
         # The read-side half of issue #372. A null `measurement` is a real state and
         # `_measurement_evidence` is right to return nothing for it -- but for the first
@@ -3407,7 +3547,7 @@ def assemble_context(
         "strength_execution": strength_execution,
         "recovery_signals": recovery_signals,
         "segment_execution": domain.segment_execution,
-        "repetition_execution": domain.repetition_execution,
+        "step_execution": domain.step_execution,
         "run_drift": domain.run_drift,
         "set_structure": domain.set_structure,
         "movement_history": movement_history,

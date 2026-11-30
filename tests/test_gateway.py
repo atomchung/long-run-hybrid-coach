@@ -4848,11 +4848,10 @@ class OversizedReadRefusalTests(GatewayTestCase):
         """Under 66,000 at the projection, over it once envelope, as_of and plan_state
         are serialized into the client-facing result.
 
-        Compact JSON of the heavy `read: all` projection is 64,909 -- under the
-        ceiling, and the number the context-budget tests hold. The gateway result
-        for the same read is not that object: it carries the envelope, context_id,
-        as_of and the plan when this expansion is the first plan-bearing read.
-        If the ceiling compared the projection, this case would pass. It must not.
+        The heavy fixture's `read: all` projection is under the ceiling. The gateway result for the same read is
+        not that object: it carries the envelope, context_id, as_of and the plan when
+        this expansion is the first plan-bearing read. If the ceiling compared the
+        projection, this case would pass. It must not.
         """
         context = self._align_plan(copy.deepcopy(self.heavy))
         view, _ = context_view.project_context(context, context_view.ALL_GROUPS)
@@ -13132,6 +13131,37 @@ class GatewayProviderRequestBudgetTests(GatewayTestCase):
         self.assertEqual("passed", payload["status"])
         self.assertEqual(["/activities", "/wellness", "/pace-curves"], self.provider_gets())
 
+    def test_a_second_session_does_not_download_the_structured_run_again(self):
+        """The gateway keeps what a structured run's file aligned to (issue #575): the
+        next session of the same owner reads the provider again, but not that file."""
+        plan = publishable_plan()
+        quality = next(s for s in plan["week"]["sessions"] if s["session_id"] == "run-quality-01")
+        quality["execution"] = {
+            "publish_supported": True, "external_id": "ev-quality-01", "delivery_state": "intervals_accepted",
+        }
+        self.seed_owner(TOKEN_A, plan=plan)
+        self.fake.sport_settings = copy.deepcopy(RUN_SPORT_SETTINGS)
+        self.fake.activities = [{
+            "id": "i9100", "type": "Run", "start_date_local": "2026-08-13T07:00:00",
+            "moving_time": 3000, "distance": 10000.0, "average_speed": 3.33,
+            "average_heartrate": 160, "paired_event_id": "ev-quality-01",
+        }]
+        # Laps under the plan's own steps: warm-up 0, the repeat's two children 1 and 2
+        # five times over, cool-down 4. Only an alignment that read is kept.
+        self.fake.files_by_activity["i9100"] = fit_fixtures.fit_file_with_laps(
+            [(0, 720, 1700, 135, 142)]
+            + [lap for _ in range(5) for lap in ((1, 360, 1000, 165, 172), (2, 120, 250, 150, 158))]
+            + [(4, 480, 1050, 140, 146)]
+        )
+
+        self.route("session", body={"read": "all"}, token=TOKEN_A)
+        first = self.provider_gets().count("/activity/i9100/file")
+        self.route("session", body={"read": "all"}, token=TOKEN_A)
+
+        self.assertEqual(1, first)
+        self.assertEqual(1, self.provider_gets().count("/activity/i9100/file"))
+        self.assertEqual(2, self.provider_gets().count("/activities"))
+
     def test_a_session_that_reconciles_still_reads_each_endpoint_once(self):
         """The rebuild reads the moved plan, not the provider, a second time."""
         plan = publishable_plan()
@@ -13170,7 +13200,8 @@ class GatewayProviderRequestBudgetTests(GatewayTestCase):
         self.assertEqual(2, payload["plan_state"]["plan_version"])
         # The plan moved and the context was rebuilt against it, and none of that is
         # visible from the provider's side: one of each endpoint, not two. The file is
-        # the structured run's original upload, read for its repetitions (issue #562).
+        # the structured run's original upload, read for its steps (issues #562, #575),
+        # and read last, so a pool that runs dry there has no read after it to fail.
         self.assertEqual(
             [
                 "/activities",
@@ -13178,8 +13209,8 @@ class GatewayProviderRequestBudgetTests(GatewayTestCase):
                 "/activity/i9100/intervals",
                 "/activity/i9100/streams",
                 "/pace-curves",
-                "/activity/i9100/file",
                 "/sport-settings",
+                "/activity/i9100/file",
             ],
             self.provider_gets(),
         )

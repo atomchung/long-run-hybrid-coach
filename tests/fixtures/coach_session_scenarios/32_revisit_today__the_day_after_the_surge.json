@@ -9,8 +9,8 @@
     "GET /activity/i-quality-surge-01/intervals",
     "GET /activity/i-quality-surge-01/streams?types=heartrate,velocity_smooth,cadence,stance_time",
     "GET /pace-curves?type=Run&curves=r.2026-07-04.2026-08-14",
-    "GET /activity/i-quality-surge-01/file",
-    "GET /sport-settings"
+    "GET /sport-settings",
+    "GET /activity/i-quality-surge-01/file"
   ],
   "raised": null,
   "response": {
@@ -314,6 +314,7 @@
           "activity": null,
           "activity_evidence": "none_found",
           "cost": "moderate",
+          "cycle_start": "2026-08-10",
           "date": "2026-08-10",
           "match_status": "completed",
           "planned_minutes": 55,
@@ -326,6 +327,7 @@
           "activity": null,
           "activity_evidence": "none_found",
           "cost": "easy",
+          "cycle_start": "2026-08-10",
           "date": "2026-08-11",
           "match_status": "completed",
           "planned_minutes": 56,
@@ -338,6 +340,7 @@
           "activity": null,
           "activity_evidence": "none_found",
           "cost": "easy",
+          "cycle_start": "2026-08-10",
           "date": "2026-08-12",
           "match_status": "completed",
           "planned_minutes": 20,
@@ -360,6 +363,7 @@
           },
           "activity_evidence": "attached",
           "cost": "hard",
+          "cycle_start": "2026-08-10",
           "date": "2026-08-13",
           "match_status": "completed",
           "planned_minutes": 60,
@@ -436,135 +440,6 @@
           "status": "unknown"
         }
       },
-      "repetition_execution": {
-        "activity_id": "intervals:i-quality-surge-01",
-        "date": "2026-08-13",
-        "planned_session_id": "run-quality-01",
-        "recorded_indoors": false,
-        "rep_fields": [
-          "rep",
-          "timer_sec",
-          "distance_m",
-          "pace_sec_per_km",
-          "average_hr",
-          "max_hr"
-        ],
-        "repeats": [
-          {
-            "repetitions": 5,
-            "steps": [
-              {
-                "duration": {
-                  "kind": "distance",
-                  "meters": 1000
-                },
-                "name": "Interval",
-                "reps": [
-                  [
-                    1,
-                    358,
-                    1000,
-                    358,
-                    166,
-                    172
-                  ],
-                  [
-                    2,
-                    356,
-                    1000,
-                    356,
-                    168,
-                    175
-                  ],
-                  [
-                    3,
-                    384,
-                    1000,
-                    384,
-                    167,
-                    173
-                  ],
-                  [
-                    4,
-                    361,
-                    1000,
-                    361,
-                    170,
-                    176
-                  ],
-                  [
-                    5,
-                    331,
-                    1000,
-                    331,
-                    177,
-                    184
-                  ]
-                ],
-                "target": {
-                  "high_seconds_per_km": 360,
-                  "kind": "pace",
-                  "low_seconds_per_km": 360,
-                  "unit": "sec_per_km"
-                }
-              },
-              {
-                "duration": {
-                  "kind": "time",
-                  "seconds": 120
-                },
-                "name": "Jog recovery",
-                "reps": [
-                  [
-                    1,
-                    120,
-                    255,
-                    471,
-                    150,
-                    156
-                  ],
-                  [
-                    2,
-                    120,
-                    248,
-                    484,
-                    152,
-                    158
-                  ],
-                  [
-                    3,
-                    120,
-                    240,
-                    500,
-                    151,
-                    157
-                  ],
-                  [
-                    4,
-                    120,
-                    245,
-                    490,
-                    154,
-                    160
-                  ],
-                  [
-                    5,
-                    120,
-                    236,
-                    508,
-                    158,
-                    164
-                  ]
-                ],
-                "target": {
-                  "kind": "open"
-                }
-              }
-            ]
-          }
-        ],
-        "source": "intervals-icu-api"
-      },
       "reported_activities": null,
       "reported_recovery": null,
       "review_frame": {
@@ -580,170 +455,7 @@
       "run_drift": null,
       "schema_version": "1.2",
       "segment_execution": {
-        "activities": [
-          {
-            "activity_id": "intervals:i-quality-surge-01",
-            "date": "2026-08-13",
-            "recorded_indoors": false,
-            "segments": [
-              {
-                "average_hr": 134.0,
-                "average_pace_sec_per_km": 423,
-                "distance_m": 980.0,
-                "elevation_gain_m": null,
-                "index": 0,
-                "max_hr": 140.0,
-                "min_hr": 124.0,
-                "moving_time_sec": 415,
-                "provider_type": "WORK"
-              },
-              {
-                "average_hr": 143.0,
-                "average_pace_sec_per_km": 428,
-                "distance_m": 712.0,
-                "elevation_gain_m": null,
-                "index": 1,
-                "max_hr": 149.0,
-                "min_hr": 133.0,
-                "moving_time_sec": 305,
-                "provider_type": "WORK"
-              },
-              {
-                "average_hr": 166.0,
-                "average_pace_sec_per_km": 358,
-                "distance_m": 1000.0,
-                "elevation_gain_m": null,
-                "index": 2,
-                "max_hr": 172.0,
-                "min_hr": 148.0,
-                "moving_time_sec": 358,
-                "provider_type": "WORK"
-              },
-              {
-                "average_hr": 150.0,
-                "average_pace_sec_per_km": 471,
-                "distance_m": 255.0,
-                "elevation_gain_m": null,
-                "index": 3,
-                "max_hr": 156.0,
-                "min_hr": 140.0,
-                "moving_time_sec": 120,
-                "provider_type": "WORK"
-              },
-              {
-                "average_hr": 168.0,
-                "average_pace_sec_per_km": 356,
-                "distance_m": 1000.0,
-                "elevation_gain_m": null,
-                "index": 4,
-                "max_hr": 175.0,
-                "min_hr": 150.0,
-                "moving_time_sec": 356,
-                "provider_type": "WORK"
-              },
-              {
-                "average_hr": 152.0,
-                "average_pace_sec_per_km": 484,
-                "distance_m": 248.0,
-                "elevation_gain_m": null,
-                "index": 5,
-                "max_hr": 158.0,
-                "min_hr": 142.0,
-                "moving_time_sec": 120,
-                "provider_type": "WORK"
-              },
-              {
-                "average_hr": 167.0,
-                "average_pace_sec_per_km": 384,
-                "distance_m": 1000.0,
-                "elevation_gain_m": null,
-                "index": 6,
-                "max_hr": 173.0,
-                "min_hr": 151.0,
-                "moving_time_sec": 384,
-                "provider_type": "WORK"
-              },
-              {
-                "average_hr": 151.0,
-                "average_pace_sec_per_km": 500,
-                "distance_m": 240.0,
-                "elevation_gain_m": null,
-                "index": 7,
-                "max_hr": 157.0,
-                "min_hr": 141.0,
-                "moving_time_sec": 120,
-                "provider_type": "WORK"
-              },
-              {
-                "average_hr": 170.0,
-                "average_pace_sec_per_km": 361,
-                "distance_m": 1000.0,
-                "elevation_gain_m": null,
-                "index": 8,
-                "max_hr": 176.0,
-                "min_hr": 152.0,
-                "moving_time_sec": 361,
-                "provider_type": "WORK"
-              },
-              {
-                "average_hr": 154.0,
-                "average_pace_sec_per_km": 490,
-                "distance_m": 245.0,
-                "elevation_gain_m": null,
-                "index": 9,
-                "max_hr": 160.0,
-                "min_hr": 144.0,
-                "moving_time_sec": 120,
-                "provider_type": "WORK"
-              },
-              {
-                "average_hr": 177.0,
-                "average_pace_sec_per_km": 331,
-                "distance_m": 1000.0,
-                "elevation_gain_m": null,
-                "index": 10,
-                "max_hr": 184.0,
-                "min_hr": 153.0,
-                "moving_time_sec": 331,
-                "provider_type": "WORK"
-              },
-              {
-                "average_hr": 158.0,
-                "average_pace_sec_per_km": 508,
-                "distance_m": 236.0,
-                "elevation_gain_m": null,
-                "index": 11,
-                "max_hr": 164.0,
-                "min_hr": 148.0,
-                "moving_time_sec": 120,
-                "provider_type": "WORK"
-              },
-              {
-                "average_hr": 140.0,
-                "average_pace_sec_per_km": 475,
-                "distance_m": 1010.0,
-                "elevation_gain_m": null,
-                "index": 12,
-                "max_hr": 146.0,
-                "min_hr": 130.0,
-                "moving_time_sec": 480,
-                "provider_type": "WORK"
-              },
-              {
-                "average_hr": 124.0,
-                "average_pace_sec_per_km": 737,
-                "distance_m": 190.0,
-                "elevation_gain_m": null,
-                "index": 13,
-                "max_hr": 130.0,
-                "min_hr": 114.0,
-                "moving_time_sec": 140,
-                "provider_type": "WORK"
-              }
-            ],
-            "sport": "running"
-          }
-        ],
+        "activities": [],
         "full_detail_start": "2026-08-01",
         "source": "intervals-icu-api",
         "window_end": "2026-08-14",
@@ -768,6 +480,193 @@
           "source": "coach-loop-state-store"
         }
       ],
+      "step_execution": {
+        "row_fields": [
+          "pass",
+          "timer_sec",
+          "distance_m",
+          "pace_sec_per_km",
+          "average_hr",
+          "max_hr"
+        ],
+        "sessions": [
+          {
+            "activity_id": "intervals:i-quality-surge-01",
+            "activity_source": "reconciled",
+            "after_workout": [
+              1,
+              140,
+              190,
+              737,
+              124,
+              130
+            ],
+            "cycle_start": "2026-08-10",
+            "date": "2026-08-13",
+            "label": null,
+            "planned_session_id": "run-quality-01",
+            "recorded_indoors": false,
+            "steps": [
+              {
+                "duration": {
+                  "kind": "time",
+                  "seconds": 720
+                },
+                "name": "Warm-up",
+                "rows": [
+                  [
+                    1,
+                    720,
+                    1692,
+                    426,
+                    138,
+                    149
+                  ]
+                ],
+                "target": {
+                  "kind": "open"
+                }
+              },
+              {
+                "repetitions": 5,
+                "steps": [
+                  {
+                    "duration": {
+                      "kind": "distance",
+                      "meters": 1000
+                    },
+                    "name": "Interval",
+                    "rows": [
+                      [
+                        1,
+                        358,
+                        1000,
+                        358,
+                        166,
+                        172
+                      ],
+                      [
+                        2,
+                        356,
+                        1000,
+                        356,
+                        168,
+                        175
+                      ],
+                      [
+                        3,
+                        384,
+                        1000,
+                        384,
+                        167,
+                        173
+                      ],
+                      [
+                        4,
+                        361,
+                        1000,
+                        361,
+                        170,
+                        176
+                      ],
+                      [
+                        5,
+                        331,
+                        1000,
+                        331,
+                        177,
+                        184
+                      ]
+                    ],
+                    "target": {
+                      "high_seconds_per_km": 360,
+                      "kind": "pace",
+                      "low_seconds_per_km": 360,
+                      "unit": "sec_per_km"
+                    }
+                  },
+                  {
+                    "duration": {
+                      "kind": "time",
+                      "seconds": 120
+                    },
+                    "name": "Jog recovery",
+                    "rows": [
+                      [
+                        1,
+                        120,
+                        255,
+                        471,
+                        150,
+                        156
+                      ],
+                      [
+                        2,
+                        120,
+                        248,
+                        484,
+                        152,
+                        158
+                      ],
+                      [
+                        3,
+                        120,
+                        240,
+                        500,
+                        151,
+                        157
+                      ],
+                      [
+                        4,
+                        120,
+                        245,
+                        490,
+                        154,
+                        160
+                      ],
+                      [
+                        5,
+                        120,
+                        236,
+                        508,
+                        158,
+                        164
+                      ]
+                    ],
+                    "target": {
+                      "kind": "open"
+                    }
+                  }
+                ]
+              },
+              {
+                "duration": {
+                  "kind": "time",
+                  "seconds": 480
+                },
+                "name": "Cool-down",
+                "rows": [
+                  [
+                    1,
+                    480,
+                    1010,
+                    475,
+                    140,
+                    146
+                  ]
+                ],
+                "target": {
+                  "kind": "open"
+                }
+              }
+            ]
+          }
+        ],
+        "source": "intervals-icu-api",
+        "unreadable": [],
+        "window_end": "2026-08-14",
+        "window_start": "2026-07-04"
+      },
       "strength_execution": null,
       "subjective_states": null,
       "timezone": "Asia/Taipei",

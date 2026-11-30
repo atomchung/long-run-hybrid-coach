@@ -14,11 +14,15 @@ only the ``Authorization`` header carries it, and errors never include header va
 from __future__ import annotations
 
 import base64
+import collections
 import contextvars
+import copy
 import datetime as dt
+import hashlib
 import json
 import os
 import re
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -37,16 +41,17 @@ from .context_core import (
     _measured_number,
     _median_trend,
     _safe_float,
-    repeat_run_steps,
+    earlier_cycle_attachments,
     strongly_attached_actuals,
+    structured_run_steps,
 )
-from .fit_laps import RepetitionsUnreadable, repetition_execution
+from .fit_laps import StepsUnreadable, laps_after_workout, steps_from_laps
 from .fit_sets import FitParseError, summarise_sets
 from .store import REPO_ROOT
 from .validation import (
     BEST_EFFORT_ROW_FIELDS,
-    REPETITION_ROW_FIELDS,
-    _validate_repetition_execution,
+    STEP_ROW_FIELDS,
+    _validate_step_execution,
 )
 
 
@@ -1891,6 +1896,8 @@ def _build_set_structure(
     notes: list[str],
     *,
     fetch: Fetcher,
+    cache: StepRowsCache | None = None,
+    cache_namespace: str | None = None,
 ) -> dict[str, Any] | None:
     """Set structure for recent strength sessions, read out of the original upload.
 
@@ -1925,15 +1932,29 @@ def _build_set_structure(
     entries: list[dict[str, Any]] = []
     failed = 0
     for day, activity_id in candidates[:_MAX_SET_STRUCTURE_ACTIVITIES]:
-        try:
-            payload = _get_activity_bytes(activity_id, "/file", credentials, fetch=fetch)
-        except ContextBuildError as exc:
-            _propagate_required_provider_error(exc)
-            failed += 1
-            continue
-        try:
-            summary = summarise_sets(payload)
-        except FitParseError:
+        # A finished strength session's file does not change either, so the gateway keeps
+        # what it was read into beside the structured runs' rows (issue #575): a summary,
+        # or that it held none or could not be parsed -- never the file.
+        usable = cache if cache_namespace else None
+        key = (cache_namespace or "", activity_id, "set_structure")
+        held = usable.get(key) if usable is not None else None
+        if held is None:
+            try:
+                payload = _get_activity_bytes(activity_id, "/file", credentials, fetch=fetch)
+            except ContextBuildError as exc:
+                _propagate_required_provider_error(exc)
+                failed += 1
+                continue
+            try:
+                held = ("summary", summarise_sets(payload))
+            except FitParseError:
+                held = ("unparsed", None)
+            # Only a summary is kept: a file that held no sets or could not be parsed
+            # may have been a truncated download, so the next build asks again.
+            if usable is not None and held[1] is not None:
+                usable.put(key, *held)
+        kind, summary = held
+        if kind == "unparsed":
             failed += 1
             continue
         if summary is None:
@@ -1959,7 +1980,126 @@ def _build_set_structure(
     }
 
 
-def _build_repetition_execution(
+def _steps_digest(steps: list[dict[str, Any]]) -> str:
+    return hashlib.sha256(json.dumps(steps, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+class StepRowsCache:
+    """What original activity files were read into, kept in memory between builds.
+
+    A structured run's aligned step rows, and a strength session's set summary.
+
+    Held by the long-lived gateway (issue #575), so a conversation's second and third
+    build do not download the same files again. A finished activity's file does not
+    change and the rows depend only on it and on the session's steps, so the key is the
+    owner (the owner's store, as the gateway names it), the activity and a digest of the
+    steps: a plan revision that rewrites a session's steps is aligned again, and one
+    process serving many athletes never hands one owner's rows to another. Only what a
+    file was read into is kept -- never the file, which is parsed and dropped (AGENTS.md
+    2), and never a reason it could not be read, since a truncated download or an error
+    page reads the same way, so the next build downloads again. Nothing is written to
+    disk or to the owner store, and nothing is kept without the owner's namespace --
+    every hosted token reads as athlete "0".
+    """
+
+    # Twenty-four hours, and not longer, although nothing it holds goes stale: the key
+    # carries the session's steps, and a finished activity's original file does not change
+    # (a re-upload is a new activity). The bound is the other property -- how long a
+    # deleted account's rows may stay in this process. Deletion runs in another process
+    # (`delete-owner`), so it cannot reach this memory; from the deletion on the rows are
+    # unreachable, because the key's owner store is gone and a returning athlete gets a
+    # new one, and once a day has passed they are removed by the next read or write of
+    # this cache, whichever owner it is for. The cost is one cold build per athlete per
+    # day; 512 entries bound the memory either way.
+    def __init__(
+        self,
+        *,
+        ttl_seconds: float = 24 * 60 * 60,
+        max_entries: int = 512,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._ttl = ttl_seconds
+        self._max = max_entries
+        self._clock = clock
+        self._entries: collections.OrderedDict[tuple[str, str, str], tuple[float, str, Any]] = (
+            collections.OrderedDict()
+        )
+        self._lock = threading.Lock()
+
+    def _sweep(self, now: float) -> None:
+        # Every expired entry, on every read and write, not only the one asked for: rows
+        # of an owner nobody asks for again leave at the next use of this cache.
+        for stale in [k for k, (stored_at, _, _) in self._entries.items() if now - stored_at > self._ttl]:
+            del self._entries[stale]
+
+    def get(self, key: tuple[str, str, str]) -> tuple[str, Any] | None:
+        with self._lock:
+            self._sweep(self._clock())
+            held = self._entries.get(key)
+            if held is None:
+                return None
+            _, kind, value = held
+            self._entries.move_to_end(key)
+            return kind, copy.deepcopy(value)
+
+    def put(self, key: tuple[str, str, str], kind: str, value: Any) -> None:
+        with self._lock:
+            now = self._clock()
+            self._sweep(now)
+            self._entries[key] = (now, kind, copy.deepcopy(value))
+            self._entries.move_to_end(key)
+            while len(self._entries) > self._max:
+                self._entries.popitem(last=False)
+
+    def __len__(self) -> int:
+        with self._lock:
+            return len(self._entries)
+
+
+def _aligned_steps(
+    activity_id: str,
+    steps: list[dict[str, Any]],
+    credentials: IntervalsCredentials,
+    *,
+    fetch: Fetcher,
+    cache: StepRowsCache | None,
+    namespace: str | None = None,
+) -> tuple[str, Any]:
+    """``("rows", steps)``, or why there are none: ``("no_index", None)``,
+    ``("unparsed", None)`` or ``("unreadable", observed)``. A provider failure raises
+    ``ContextBuildError`` and is not remembered."""
+    usable = cache if namespace else None
+    key = (namespace or "", activity_id, _steps_digest(steps))
+    held = usable.get(key) if usable is not None else None
+    if held is not None:
+        return held
+    payload = _get_activity_bytes(activity_id, "/file", credentials, fetch=fetch)
+    try:
+        aligned = steps_from_laps(payload, steps)
+        outcome: tuple[str, Any] = (
+            ("no_index", None)
+            if aligned is None
+            else ("rows", {"steps": aligned, "after_workout": laps_after_workout(payload)})
+        )
+    except FitParseError:
+        outcome = ("unparsed", None)
+    except StepsUnreadable as exc:
+        outcome = ("unreadable", exc.observed)
+    if usable is not None and outcome[0] == "rows":
+        usable.put(key, *outcome)
+    return outcome
+
+
+# How many structured runs `step_execution` reads. Each is one original-file download
+# the first time a build reads it; the gateway keeps what an alignment read
+# (`StepRowsCache`), so later builds of the same owner download it again only once that
+# expires, while the CLI, which keeps nothing between builds, downloads it every build.
+# Three is what the planning reads were agreed to carry: the last three sessions a next
+# one is prescribed from (#575).
+_MAX_STEP_SESSIONS = 3
+
+
+def _build_step_execution(
     activities: list[dict[str, Any]],
     recent_actuals: list[dict[str, Any]],
     window: BuildWindow,
@@ -1969,84 +2109,162 @@ def _build_repetition_execution(
     fetch: Fetcher,
     match_pool: list[dict[str, Any]],
     confirmed_matches: list[dict[str, str]] | None,
+    earlier_sessions: list[dict[str, Any]],
+    cycle_start: str | None,
     segmented_ids: frozenset[str],
-) -> dict[str, Any] | None:
-    """The latest structured run's repetitions, aligned to its prescribed steps.
+    step_cache: StepRowsCache | None = None,
+    cache_namespace: str | None = None,
+) -> dict[str, Any]:
+    """Every step of the most recent structured runs, aligned to their prescription.
 
-    One run: the newest in the 7-day window that reconciliation attaches to a session
-    whose plan holds a repeat block -- provider pairing, the product's ownership rule or
-    the athlete's confirmation, never the calendar date alone, so intervals run a day
-    late or beside a second run that day are read for the run they were. It is read out
-    of its original upload (``fit_laps``): one request, and only when such a run exists.
-    It sits in the default read because "how did yesterday's session go" is asked of the
-    day after, when nothing prompts a second read (issue #562); older sessions stay in
-    ``segment_execution``.
+    Up to three runs, newest first, inside the provider's activity window: each one
+    attached to a session ``structured_run_steps`` accepts -- any repeat block, or more
+    than one step with one whose target is not open. A session of the current
+    cycle is attached by this build's reconciliation -- provider pairing, the
+    ownership rule or the athlete's confirmation, never the calendar date alone. A
+    session of an earlier cycle reads the activity the chain recorded for it while its
+    cycle was current, and is matched now only when the chain records nothing
+    (``earlier_cycle_attachments``); each session says which. Each is read out of its
+    original upload (``fit_laps``), one download unless ``step_cache`` already holds the
+    alignment for this owner.
 
-    Each way an attached run comes back empty is named in ``unknowns`` as what was
-    observed, and points at ``segment_execution`` only when that field holds the run.
-    The result is validated here, so an optional read that produced something the
-    contract refuses is reported as unreadable rather than failing the whole context.
+    ``sessions`` and ``unreadable`` both empty means the window held no attached
+    structured run. Every other one is in one of them: an attached run whose file reads
+    as no steps, a run the chain recorded that is no longer in this read, and the runs
+    left when the provider's request budget runs out are named in ``unreadable`` and in
+    ``unknowns``, which points at ``segment_execution`` only when that field holds the
+    run. The result
+    is validated here, so an optional read that produced something the contract refuses
+    is reported as unreadable rather than failing the whole context.
     """
-    if not match_pool:
-        return None
-    sessions = {
-        session.get("session_id"): session for session in match_pool if isinstance(session, dict)
+    group: dict[str, Any] = {
+        "source": SOURCE_NAME,
+        "window_start": window.window42_start.isoformat(),
+        "window_end": window.window42_end.isoformat(),
+        "row_fields": list(STEP_ROW_FIELDS),
+        "sessions": [],
+        "unreadable": [],
     }
     rows = {str(row.get("id")): row for row in activities if row.get("id")}
-    candidates: list[tuple[dt.date, str, str, str, list[dict[str, Any]]]] = []
-    for actual in strongly_attached_actuals(recent_actuals, match_pool, confirmed_matches):
-        session_id = actual.get("planned_session_id")
-        steps = repeat_run_steps(sessions.get(session_id))
+    candidates: dict[str, tuple[dt.date, str, dict[str, Any], str | None, str]] = {}
+
+    def offer(actual: dict[str, Any], session: dict[str, Any] | None, cycle: str | None, source: str) -> None:
+        steps = structured_run_steps(session)
         raw_id = str(actual.get("activity_id") or "").removeprefix("intervals:")
         row = rows.get(raw_id)
-        if steps is None or row is None:
-            continue
+        if steps is None or row is None or raw_id in candidates:
+            return
         day = _activity_date(row)
-        if day is None or not (window.window_start <= day <= window.window_end):
-            continue
-        candidates.append((day, str(row.get("start_date_local") or ""), raw_id, session_id, steps))
-    if not candidates:
-        return None
+        if day is None or not (window.window42_start <= day <= window.window42_end):
+            return
+        candidates[raw_id] = (day, str(row.get("start_date_local") or ""), session, cycle, source)
 
-    candidates.sort(key=lambda item: item[:3], reverse=True)
-    day, _, activity_id, session_id, steps = candidates[0]
-    label = f"repetition_execution: the structured run on {day.isoformat()}"
-    fallback = (
-        "; its segments are in segment_execution"
-        if f"intervals:{activity_id}" in segmented_ids
-        else ""
-    )
-    try:
-        payload = _get_activity_bytes(activity_id, "/file", credentials, fetch=fetch)
-    except ContextBuildError as exc:
-        _propagate_required_provider_error(exc)
-        notes.append(f"{label}: its original file could not be read{fallback}")
-        return None
-    try:
-        blocks = repetition_execution(payload, steps)
-    except FitParseError:
-        notes.append(f"{label}: its original file could not be parsed{fallback}")
-        return None
-    except RepetitionsUnreadable as exc:
-        notes.append(f"{label}: {exc.observed}{fallback}")
-        return None
-    if blocks is None:
-        notes.append(f"{label}: no lap carries a workout step{fallback}")
-        return None
-    group = {
-        "source": SOURCE_NAME,
-        "activity_id": f"intervals:{activity_id}",
-        "date": day.isoformat(),
-        "planned_session_id": session_id,
-        "recorded_indoors": _recorded_indoors(rows[activity_id]),
-        "rep_fields": list(REPETITION_ROW_FIELDS),
-        "repeats": blocks,
+    if match_pool:
+        sessions = {
+            session.get("session_id"): session for session in match_pool if isinstance(session, dict)
+        }
+        for actual in strongly_attached_actuals(recent_actuals, match_pool, confirmed_matches):
+            offer(actual, sessions.get(actual.get("planned_session_id")), cycle_start, "reconciled")
+    entries = {
+        (entry["cycle_start"], entry["session"].get("session_id")): entry for entry in earlier_sessions
     }
-    errors: list[str] = []
-    _validate_repetition_execution(group, "repetition_execution", errors)
-    if errors:
-        notes.append(f"{label}: its laps could not be read into repetitions{fallback}")
-        return None
+    gone: list[dict[str, Any]] = []
+    for key, (actual, source) in earlier_cycle_attachments(recent_actuals, earlier_sessions).items():
+        if actual is not None:
+            offer(actual, entries[key]["session"], key[0], source)
+            continue
+        # Recorded, and not in this read: nothing to download, and not nothing attached.
+        session = entries[key]["session"]
+        day = session.get("scheduled_date")
+        if structured_run_steps(session) is not None and isinstance(day, str) and (
+            window.window42_start.isoformat() <= day <= window.window42_end.isoformat()
+        ):
+            gone.append({
+                "activity_id": entries[key]["recorded_activity_id"],
+                "date": day,
+                "planned_session_id": session.get("session_id"),
+                "reason": "its recorded activity is not in this read",
+            })
+
+    newest = sorted(candidates.items(), key=lambda item: (item[1][0], item[1][1], item[0]), reverse=True)
+    for activity_id, (day, _, session, cycle, source) in newest[:_MAX_STEP_SESSIONS]:
+        label = f"step_execution: the structured run intervals:{activity_id} on {day.isoformat()}"
+        fallback = (
+            "; its segments are in segment_execution"
+            if f"intervals:{activity_id}" in segmented_ids
+            else ""
+        )
+
+        def unreadable(reason: str) -> None:
+            notes.append(f"{label}: {reason}{fallback}")
+            group["unreadable"].append({
+                "activity_id": f"intervals:{activity_id}",
+                "date": day.isoformat(),
+                "planned_session_id": session.get("session_id"),
+                "reason": reason,
+            })
+
+        try:
+            kind, blocks = _aligned_steps(
+                activity_id, structured_run_steps(session) or [], credentials,
+                fetch=fetch, cache=step_cache, namespace=cache_namespace,
+            )
+        except ProviderBudgetExhaustedError:
+            # The shared request budget ran out after every required read succeeded. This
+            # optional read gives way: this run and the older ones are named, and the
+            # build goes on rather than spending more of a pool that is already empty.
+            remaining = [item for item in newest[:_MAX_STEP_SESSIONS] if item[0] not in
+                         {entry["activity_id"].removeprefix("intervals:") for entry in group["sessions"]}
+                         and item[0] not in {entry["activity_id"].removeprefix("intervals:") for entry in group["unreadable"]}]
+            for skipped_id, (skipped_day, _, skipped_session, _, _) in remaining:
+                notes.append(
+                    f"step_execution: the structured run intervals:{skipped_id} on "
+                    f"{skipped_day.isoformat()}: not read, the provider's request budget ran out"
+                )
+                group["unreadable"].append({
+                    "activity_id": f"intervals:{skipped_id}",
+                    "date": skipped_day.isoformat(),
+                    "planned_session_id": skipped_session.get("session_id"),
+                    "reason": "not read: the provider's request budget ran out",
+                })
+            break
+        except ContextBuildError as exc:
+            _propagate_required_provider_error(exc)
+            unreadable("its original file could not be read")
+            continue
+        if kind == "unparsed":
+            unreadable("its original file could not be parsed")
+            continue
+        if kind == "unreadable":
+            unreadable(blocks)
+            continue
+        if kind == "no_index":
+            unreadable("no lap carries a workout step")
+            continue
+        entry = {
+            "activity_id": f"intervals:{activity_id}",
+            "date": day.isoformat(),
+            "planned_session_id": session.get("session_id"),
+            "label": session.get("label"),
+            "cycle_start": cycle,
+            "activity_source": source,
+            "recorded_indoors": _recorded_indoors(rows[activity_id]),
+            "steps": blocks["steps"],
+            "after_workout": blocks["after_workout"],
+        }
+        errors: list[str] = []
+        _validate_step_execution({**group, "sessions": [entry]}, "step_execution", errors)
+        if errors:
+            unreadable("its laps could not be read by step")
+            continue
+        group["sessions"].append(entry)
+    for item in sorted(gone, key=lambda row: row["date"], reverse=True):
+        notes.append(
+            f"step_execution: the structured run {item['activity_id']} on {item['date']}: "
+            f"{item['reason']}"
+        )
+        group["unreadable"].append(item)
+    group["unreadable"].sort(key=lambda row: row["date"], reverse=True)
     return group
 
 
@@ -2270,6 +2488,10 @@ def fetch_domain(
     read_wellness: bool = True,
     match_pool: list[dict[str, Any]] | None = None,
     confirmed_matches: list[dict[str, str]] | None = None,
+    earlier_sessions: list[dict[str, Any]] | None = None,
+    cycle_start: str | None = None,
+    step_cache: StepRowsCache | None = None,
+    cache_namespace: str | None = None,
 ) -> SourceDomain:
     """Fetch and map one CoachContext activity/recovery domain from intervals.icu.
 
@@ -2399,7 +2621,8 @@ def fetch_domain(
     )
     run_drift = _build_run_drift(activities, window, credentials, notes, fetch=active_fetch)
     set_structure = _build_set_structure(
-        activities, window, credentials, notes, fetch=active_fetch
+        activities, window, credentials, notes, fetch=active_fetch,
+        cache=step_cache, cache_namespace=cache_namespace,
     )
     # One request per build, whatever the plan holds: a pace claim is not the only thing
     # these rows inform -- a first pace target needs them as much -- and a read made only
@@ -2407,15 +2630,6 @@ def fetch_domain(
     # "the read failed".
     best_efforts = _build_best_efforts(
         activities, window, credentials, notes, fetch=active_fetch
-    )
-    repetitions = _build_repetition_execution(
-        activities, recent_actuals, window, credentials, notes, fetch=active_fetch,
-        match_pool=match_pool or [], confirmed_matches=confirmed_matches,
-        segmented_ids=frozenset(
-            item.get("activity_id")
-            for item in (segment_execution or {}).get("activities") or []
-            if isinstance(item, dict)
-        ),
     )
     # One more request, same credential, same read-only GET: the Run sport settings'
     # own max HR, so a later divergence check has both sides to compare (see
@@ -2442,6 +2656,29 @@ def fetch_domain(
             _propagate_required_provider_error(exc)
             notes.append(_optional_read_unknown(exc, label="run_sport_settings"))
 
+    # Last of the provider reads, on purpose (issue #575): each structured run's original
+    # file is an optional read, and when the shared request budget runs dry here it gives
+    # way and the build still completes -- nothing after it is left for a dry pool to fail.
+    repetitions = _build_step_execution(
+        activities, recent_actuals, window, credentials, notes, fetch=active_fetch,
+        match_pool=match_pool or [], confirmed_matches=confirmed_matches,
+        earlier_sessions=earlier_sessions or [], cycle_start=cycle_start,
+        step_cache=step_cache, cache_namespace=cache_namespace,
+        segmented_ids=frozenset(
+            item.get("activity_id")
+            for item in (segment_execution or {}).get("activities") or []
+            if isinstance(item, dict)
+        ),
+    )
+    # A run read by its steps is in step_execution and not here (issue #575): the same
+    # laps, grouped by the provider, would be its second copy. A run whose laps could
+    # not be read by step keeps its segments, so no session is left with neither.
+    stepped = {entry["activity_id"] for entry in repetitions["sessions"]}
+    if segment_execution is not None and stepped:
+        kept = [item for item in segment_execution["activities"] if item.get("activity_id") not in stepped]
+        # Kept as an object with what is left, possibly nothing: null would say no
+        # source could produce segments, and this one did.
+        segment_execution = {**segment_execution, "activities": kept}
     return SourceDomain(
         sources=[source_entry],
         freshness_activities="fresh",
@@ -2471,7 +2708,7 @@ def fetch_domain(
         other_activities=_build_other_activities(activities, window),
         best_efforts=best_efforts,
         best_efforts_read=True,
-        repetition_execution=repetitions,
+        step_execution=repetitions,
     )
 
 
@@ -2481,6 +2718,10 @@ class IntervalsEvidenceReader:
 
     credentials: IntervalsCredentials
     fetch: Fetcher | None = None
+    # The gateway's own, so builds inside one process share aligned rows (issue #575),
+    # and the owner they are kept under (see StepRowsCache).
+    step_cache: StepRowsCache | None = None
+    cache_namespace: str | None = None
 
     def recent_activity(self, window: BuildWindow) -> RecentActivity:
         return fetch_recent_activity(self.credentials, window, fetch=self.fetch)
@@ -2489,9 +2730,13 @@ class IntervalsEvidenceReader:
                     structured_dates: frozenset[dt.date], baseline_max_hr: Any,
                     read_recovery: bool,
                     match_pool: list[dict[str, Any]] | None = None,
-                    confirmed_matches: list[dict[str, str]] | None = None) -> SourceDomain:
+                    confirmed_matches: list[dict[str, str]] | None = None,
+                    earlier_sessions: list[dict[str, Any]] | None = None,
+                    cycle_start: str | None = None) -> SourceDomain:
         return fetch_domain(self.credentials, window, fetch=self.fetch,
                             threshold_sec_per_km=threshold_sec_per_km,
                             structured_dates=structured_dates, baseline_max_hr=baseline_max_hr,
                             read_wellness=read_recovery, match_pool=match_pool,
-                            confirmed_matches=confirmed_matches)
+                            confirmed_matches=confirmed_matches,
+                            earlier_sessions=earlier_sessions, cycle_start=cycle_start,
+                            step_cache=self.step_cache, cache_namespace=self.cache_namespace)

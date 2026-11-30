@@ -1465,14 +1465,35 @@ INTERVAL_SERIES_CURVE = {
 }
 
 
+def _interval_session_laps(rep_paces: tuple[int, ...], work_seconds: int = 120, work_hr: int = 168):
+    """The same session as the watch recorded it: each lap under its workout step.
+
+    The plan is warm-up, a repeat of work and recovery, cool-down -- indices 0, 1, 2, 3
+    (the repeat, no lap) and 4 -- and the numbers are ``interval_session_rows``' segments,
+    so the provider's grouping and the watch's agree.
+    """
+    laps = [(0, 420, 980, 132, 138), (0, 300, 705, 141, 147)]
+    for pace in rep_paces:
+        laps.append((1, work_seconds, round(work_seconds / pace * 1000), work_hr, work_hr + 6))
+        laps.append((2, 120, 250, 150, 156))
+    laps.append((4, 480, 1010, 139, 145))
+    return tuple(laps)
+
+
 def _interval_series_activities() -> Callable[[FakeIntervals], None]:
     rows = [interval_session_rows(a, d, rep_paces=paces) for a, d, paces in INTERVAL_SERIES]
     return _configure(
         _with_run_settings,
         _activities(*(row for row, _ in rows)),
         *(_segments(row["id"], *segments) for row, segments in rows),
+        *(_original_file(a, _interval_session_laps(paces)) for a, _, paces in INTERVAL_SERIES),
         _pace_curves(INTERVAL_SERIES_CURVE),
     )
+
+
+def _delivered(event_id: str) -> dict[str, Any]:
+    """A session the product put on the calendar, the way every interval session is."""
+    return {"publish_supported": True, "external_id": event_id, "delivery_state": "intervals_accepted"}
 
 
 def plan_opening_with_a_four_by_two_minute_session() -> dict[str, Any]:
@@ -1481,6 +1502,7 @@ def plan_opening_with_a_four_by_two_minute_session() -> dict[str, Any]:
     quality = next(s for s in plan["week"]["sessions"] if s["session_id"] == "run-quality-01")
     quality["plan"] = _interval_plan(4, 120, 330)
     quality["prescription"] = render_prescription(quality["plan"])
+    quality["execution"] = _delivered("ev-interval-01")
     _set_planned_minutes_from_plan(quality)
     return plan
 
@@ -1543,7 +1565,8 @@ def apply_a_new_cycle_after_three_interval_sessions(
                 _repeat_session(strength, "strength-full-02", "2026-08-17"),
                 _repeat_session(easy, "run-easy-02", "2026-08-18"),
                 _repeat_session(
-                    quality, "run-quality-02", "2026-08-20", plan=_interval_plan(4, 120, 325)
+                    quality, "run-quality-02", "2026-08-20", plan=_interval_plan(4, 120, 325),
+                    execution=_delivered("ev-interval-02"),
                 ),
                 _repeat_session(upper, "strength-upper-02", "2026-08-21"),
                 _repeat_session(
@@ -1558,7 +1581,8 @@ def apply_a_new_cycle_after_three_interval_sessions(
                 _repeat_session(strength, "strength-full-03", "2026-08-24"),
                 _repeat_session(easy, "run-easy-03", "2026-08-25"),
                 _repeat_session(
-                    quality, "run-quality-03", "2026-08-27", plan=_interval_plan(5, 120, 320)
+                    quality, "run-quality-03", "2026-08-27", plan=_interval_plan(5, 120, 320),
+                    execution=_delivered("ev-interval-03"),
                 ),
                 _repeat_session(upper, "strength-upper-03", "2026-08-28"),
                 _repeat_session(

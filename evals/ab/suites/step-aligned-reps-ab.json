@@ -8,28 +8,27 @@
   "question": "When a quality session's repetitions are in the read, does labelling each one by the prescribed step the watch recorded it under change what a coaching turn says about how the session went -- beyond what having the provider's unlabelled segments already buys?",
   "overlay_fields": [
     "segment_execution",
-    "repetition_execution",
-    "unknowns",
-    "step_execution"
+    "step_execution",
+    "unknowns"
   ],
   "arms": [
     {
       "arm_id": "average-only",
       "commit": null,
       "source": "frozen",
-      "summary": "The read with no per-repetition evidence: segment_execution and repetition_execution null, and the unknowns line saying recent quality sessions are readable only as whole-session averages. It is what the default today+week read carried for this session before repetition_execution, because segment_execution is in the session_detail group only."
+      "summary": "The read with no per-repetition evidence: segment_execution and step_execution null, and the unknowns line saying recent quality sessions are readable only as whole-session averages. It is what the default today+week read carried for this session before step_execution, because segment_execution is in the session_detail group only."
     },
     {
       "arm_id": "segments-and-prescription",
       "commit": null,
       "source": "live",
-      "summary": "This checkout: the provider's fourteen segments in provider order, every one typed WORK, none labelled, beside the session's own prescription and note -- and, since issue #562 was built, repetition_execution, the repetitions read by the watch's step index."
+      "summary": "This checkout: the provider's fourteen segments in provider order, every one typed WORK, none labelled, beside the session's own prescription and note -- and, since issues #562 and #575, step_execution: every step read by the watch's step index, with this session then left out of segment_execution."
     },
     {
       "arm_id": "step-aligned",
       "commit": null,
       "source": "frozen",
-      "summary": "Hand-built, not a historical commit: the same numbers regrouped by the prescribed step the watch recorded each lap under (FIT lap field wkt_step_index) -- warm-up, repetitions 1 to 5 of the interval step, recoveries 1 to 5, cool-down, and the stretch after the workout ended. segment_execution is null for this session, as the proposal in issue #562 would make it for a run read from the watch's laps. repetition_execution is null here, so the hand-built rows are the only per-repetition evidence this arm carries."
+      "summary": "Hand-built, not a historical commit: the same numbers regrouped by the prescribed step the watch recorded each lap under (FIT lap field wkt_step_index) -- warm-up, repetitions 1 to 5 of the interval step, recoveries 1 to 5, cool-down, and the stretch after the workout ended. segment_execution is null for this session, as the proposal in issue #562 would make it for a run read from the watch's laps. Its step_execution is that hand-built prototype, in the prototype's own shape, standing in for the field the product now builds (issue #575)."
     }
   ],
   "dimensions": [

@@ -345,16 +345,24 @@ def _build_cases() -> list[Case]:
         CD["set_structure_activity"], {"SET_STRUCTURE_ACTIVITY_FIELDS"},
     )
     add(
-        "REPETITION_EXECUTION_FIELDS", validation.REPETITION_EXECUTION_FIELDS, (),
-        CD["repetition_execution"], {"REPETITION_EXECUTION_FIELDS"},
+        "STEP_EXECUTION_FIELDS", validation.STEP_EXECUTION_FIELDS, ("omitted",),
+        CD["step_execution"], {"STEP_EXECUTION_FIELDS"},
     )
     add(
-        "REPETITION_BLOCK_FIELDS", validation.REPETITION_BLOCK_FIELDS, (),
-        CD["repetition_block"], {"REPETITION_BLOCK_FIELDS"},
+        "STEP_SESSION_FIELDS", validation.STEP_SESSION_FIELDS, (),
+        CD["step_session"], {"STEP_SESSION_FIELDS"},
     )
     add(
-        "REPETITION_STEP_FIELDS", validation.REPETITION_STEP_FIELDS, (),
-        CD["repetition_step"], {"REPETITION_STEP_FIELDS"},
+        "STEP_UNREADABLE_FIELDS", validation.STEP_UNREADABLE_FIELDS, (),
+        CD["step_unreadable"], {"STEP_UNREADABLE_FIELDS"},
+    )
+    add(
+        "STEP_REPEAT_FIELDS", validation.STEP_REPEAT_FIELDS, (),
+        CD["step_repeat"], {"STEP_REPEAT_FIELDS"},
+    )
+    add(
+        "STEP_FIELDS", validation.STEP_FIELDS, (),
+        CD["step_rows"], {"STEP_FIELDS"},
     )
 
     # -- the standalone conversational/reported evidence groups --
@@ -521,10 +529,10 @@ DELIBERATE_EXCEPTIONS: dict[str, str] = {
         "effort_fields' description; a positional row has no properties/required pair "
         "for this sweep to compare (issue #563)."
     ),
-    "REPETITION_ROW_FIELDS": (
-        "The declared column order for one repetition_step.reps row "
-        "(_validate_repetition_execution checks it positionally), documented in "
-        "repetition_execution's rep_fields prose. Positional, so there is no "
+    "STEP_ROW_FIELDS": (
+        "The declared column order for one step_rows.rows row and for a session's "
+        "after_workout row (_validate_step_execution checks both positionally), "
+        "documented in step_execution's row_fields prose. Positional, so there is no "
         "properties/required pair to compare -- the same standing as SEGMENT_ROW_FIELDS."
     ),
 }

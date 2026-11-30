@@ -4,8 +4,8 @@
   "commit": null,
   "note": "Built from this checkout with the scenario fixture serving no segments for the activity: segment_execution and unknowns are exactly what the builder emits then. Nothing else in the build differs.",
   "overlay": {
-    "repetition_execution": null,
     "segment_execution": null,
+    "step_execution": null,
     "unknowns": [
       "available_days_not_confirmed",
       "session_minutes_not_confirmed",
@@ -20,5 +20,5 @@
     ]
   },
   "scenario": "32_revisit_today__the_day_after_the_surge",
-  "untouched_sha256": "804d79dd18684919b5ecac1cdfed9f6895998c708bb172fe7df3f61ac4e2dcfd"
+  "untouched_sha256": "9fe394c371e165847047c0edf49e1d17d7e4dbeb26ca1d37e7c59d780088e76d"
 }

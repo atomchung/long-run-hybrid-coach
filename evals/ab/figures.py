@@ -104,13 +104,17 @@ def _walk(node: Any, key: str, into: set[str]) -> None:
             node.get("effort_fields"), list
         ):
             _walk_segment_rows(node["effort_fields"], node["efforts"], into)
-        # `repetition_execution` declares its columns once, at the top, for rows that
-        # sit two levels down -- one list per step of each repeat block (issue #562).
-        if isinstance(node.get("rep_fields"), list) and isinstance(node.get("repeats"), list):
-            for block in node["repeats"]:
-                for step in (block.get("steps") or []) if isinstance(block, dict) else []:
-                    if isinstance(step, dict) and isinstance(step.get("reps"), list):
-                        _walk_segment_rows(node["rep_fields"], step["reps"], into)
+        # The step rows declare their columns once, at the top, for rows that sit inside
+        # each session's steps -- a step's own rows, or each repeated step's (issues
+        # #562, #575).
+        if isinstance(node.get("row_fields"), list) and isinstance(node.get("sessions"), list):
+            for session in node["sessions"]:
+                for step in (session.get("steps") or []) if isinstance(session, dict) else []:
+                    if not isinstance(step, dict):
+                        continue
+                    for held in [step, *(step.get("steps") or [])]:
+                        if isinstance(held, dict) and isinstance(held.get("rows"), list):
+                            _walk_segment_rows(node["row_fields"], held["rows"], into)
         return
     if isinstance(node, list):
         for value in node:

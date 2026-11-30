@@ -151,10 +151,12 @@ FIELD_BUDGETS: dict[str, int] = {
     # -- not from a fixture that happens to read fewer.
     "run_drift": 1_200,
     "set_structure": 1_100,
-    # One session, the latest structured run of the week, so it does not grow with how
-    # much the athlete trains -- only with how many repetitions that session held. Set
-    # from a twenty-segment session's eighteen rows, measured at 1,002 (issue #562).
-    "repetition_execution": 1_100,
+    # At most three sessions, the most recent structured runs, so it does not grow with
+    # how much the athlete trains -- only with how many steps those sessions held. Set
+    # from three twenty-segment sessions, each a warm-up, nine passes of a repetition and
+    # its recovery, and a cool-down: twenty rows a session, and one for the laps run
+    # after the workout ended, measured at 3,812 (issues #562, #575).
+    "step_execution": 3_900,
     # The weekly running rows are the half of this field that grows, and issue #101's
     # merge widened them twice over: every week now names the sources it rests on (413
     # characters across the eight this fixture holds), and the weeks reach back as far as
@@ -221,7 +223,13 @@ FIELD_BUDGETS: dict[str, int] = {
 # number drift for a reason no diff explains. Anything *added* to a row -- a second
 # rendering, a fallback description, a cue -- moves it, and has to be argued for in the
 # diff that adds it (AGENTS.md 13).
-MAX_CYCLE_SESSION_CHARACTERS = 520
+#
+# Raised from 520 for issue #575: every row names the cycle that prescribed it
+# (`cycle_start`), and an earlier cycle's row with an activity says where that activity
+# came from (`activity_source`). The first is what lets a cycle's first weeks carry the
+# previous cycle's sessions as a record a statement cannot act on; the second keeps a
+# match made now from passing for the one settled at the time. Measured at 546.
+MAX_CYCLE_SESSION_CHARACTERS = 580
 
 # What one activity costs inside `segment_execution`, in each of the two shapes it has.
 # This is the per-row half of that field's discipline and the half that survives issue
@@ -440,17 +448,6 @@ def _domain() -> context_core.SourceDomain:
                 "elevation_gain_m": 24.0,
                 "subjective_feel": None,
             })
-    segments = [{
-        "index": index,
-        "provider_type": "WORK",
-        "distance_m": 1001.5,
-        "moving_time_sec": 463,
-        "average_pace_sec_per_km": 462,
-        "average_hr": 156.0,
-        "max_hr": 171.0,
-        "min_hr": 129.0,
-        "elevation_gain_m": 1.4,
-    } for index in range(20)]
     coverage = coverage_entry(7)
     trend = {"status": "within_baseline", "observed_days": 7, "expected_days": 7}
     return context_core.SourceDomain(
@@ -511,14 +508,10 @@ def _domain() -> context_core.SourceDomain:
             "window_start": (AS_OF_DATE - dt.timedelta(days=27)).isoformat(),
             "window_end": AS_OF_DATE.isoformat(),
             "full_detail_start": (AS_OF_DATE - dt.timedelta(days=13)).isoformat(),
+            # The full-detail session and the two after it are read by step in
+            # step_execution below; the segments keep the quality sessions behind them
+            # (issue #575).
             "activities": [
-                {
-                    "activity_id": "intervals:i300008",
-                    "date": "2026-01-08",
-                    "sport": "running",
-                    "recorded_indoors": False,
-                    "segments": segments,
-                },
                 # Two quality sessions a week for the fourteen days behind the
                 # full-detail window -- the heaviest quality cadence the compact shape
                 # has to carry, and the whole of what widening to one cycle added
@@ -536,40 +529,74 @@ def _domain() -> context_core.SourceDomain:
                             ["WORK", 1001.5, 463] for _ in range(20)
                         ],
                     }
-                    for offset in (14, 17, 21, 24)
+                    for offset in (21, 24)
                 ),
             ],
         },
         # The same interval session as the full-detail one above, read by the watch's
         # step index: twenty segments are a warm-up, nine passes of a repetition and its
         # recovery, and a cool-down, so eighteen rows (issue #562).
-        repetition_execution={
+        step_execution={
             "source": "intervals-icu-api",
-            "activity_id": "intervals:i300008",
-            "date": "2026-01-08",
-            "planned_session_id": "run-2026-01-08-quality",
-            "recorded_indoors": False,
-            "rep_fields": list(validation.REPETITION_ROW_FIELDS),
-            "repeats": [{
-                "repetitions": 9,
-                "steps": [
-                    {
-                        "name": "1公里",
-                        "duration": {"kind": "distance", "meters": 1000},
-                        "target": {
-                            "kind": "pace", "unit": "sec_per_km",
-                            "low_seconds_per_km": 300, "high_seconds_per_km": 310,
+            "window_start": (AS_OF_DATE - dt.timedelta(days=41)).isoformat(),
+            "window_end": AS_OF_DATE.isoformat(),
+            "row_fields": list(validation.STEP_ROW_FIELDS),
+            # The three most recent structured runs, each the shape of the full-detail
+            # session above read by the watch's step index: twenty segments are a
+            # warm-up, nine passes of a repetition and its recovery, and a cool-down, so
+            # eighteen rows a session (issues #562, #575).
+            "sessions": [
+                {
+                    "activity_id": "intervals:i300008" if offset == 0 else f"intervals:i3000{offset}",
+                    "date": (AS_OF_DATE - dt.timedelta(days=offset)).isoformat(),
+                    "planned_session_id": f"run-quality-{offset:02d}",
+                    "label": "interval_run",
+                    "cycle_start": "2025-12-15",
+                    "activity_source": "reconciled",
+                    "recorded_indoors": False,
+                    "steps": [
+                        {
+                            "name": "暖身",
+                            "duration": {"kind": "time", "seconds": 720},
+                            "target": {"kind": "open"},
+                            "rows": [[1, 720, 1700, 424, 135, 142]],
                         },
-                        "reps": [[rep, 305, 1000, 305, 168, 176] for rep in range(1, 10)],
-                    },
-                    {
-                        "name": "慢跑恢復",
-                        "duration": {"kind": "time", "seconds": 120},
-                        "target": {"kind": "open"},
-                        "reps": [[rep, 120, 250, 480, 150, 160] for rep in range(1, 10)],
-                    },
-                ],
-            }],
+                        {
+                            "repetitions": 9,
+                            "steps": [
+                                {
+                                    "name": "1公里",
+                                    "duration": {"kind": "distance", "meters": 1000},
+                                    "target": {
+                                        "kind": "pace", "unit": "sec_per_km",
+                                        "low_seconds_per_km": 300, "high_seconds_per_km": 310,
+                                    },
+                                    "rows": [[n, 305, 1000, 305, 168, 176] for n in range(1, 10)],
+                                },
+                                {
+                                    "name": "慢跑恢復",
+                                    "duration": {"kind": "time", "seconds": 120},
+                                    "target": {"kind": "open"},
+                                    "rows": [[n, 120, 250, 480, 150, 160] for n in range(1, 10)],
+                                },
+                            ],
+                        },
+                        {
+                            "name": "緩和",
+                            "duration": {"kind": "time", "seconds": 480},
+                            "target": {"kind": "open"},
+                            "rows": [[1, 480, 1050, 457, 140, 146]],
+                        },
+                    ],
+                    # A run carried on after the workout ended: the watch recorded it under
+                    # no step (65535).
+                    "after_workout": [1, 600, 1400, 429, 142, 150],
+                }
+                # The three most recent of the quality sessions segment_execution holds:
+                # read by step, they are not repeated there (issue #575).
+                for offset in (0, 14, 17)
+            ],
+            "unreadable": [],
         },
         run_drift={
             "source": "intervals-icu-api",
@@ -782,6 +809,21 @@ def _heavy_context() -> dict[str, Any]:
 QUALITY_CADENCE_FULL_DETAIL = 4
 
 
+def _twenty_segments() -> list[dict[str, Any]]:
+    """One interval session of twenty segments, as the provider grouped it."""
+    return [{
+        "index": index,
+        "provider_type": "WORK",
+        "distance_m": 1001.5,
+        "moving_time_sec": 463,
+        "average_pace_sec_per_km": 462,
+        "average_hr": 156.0,
+        "max_hr": 171.0,
+        "min_hr": 129.0,
+        "elevation_gain_m": 1.4,
+    } for index in range(20)]
+
+
 def _quality_cadence_context() -> dict[str, Any]:
     """The heavy fixture at two quality sessions a week rather than one a fortnight.
 
@@ -802,7 +844,16 @@ def _quality_cadence_context() -> dict[str, Any]:
     # The heavy fixture's own newest session is kept verbatim rather than regenerated,
     # so a focus on its day narrows to the identical rows in both fixtures and a test
     # can compare them directly instead of comparing two sizes that happen to agree.
-    newest = next(row for row in group["activities"] if "segments" in row)
+    # The heavy fixture's newest quality session is read by step, so it is not in its
+    # segments (issue #575); the cadence here is of sessions that were not -- runs not
+    # recorded against a delivered workout, which the provider's grouping alone holds.
+    newest = {
+        "activity_id": "intervals:i420000",
+        "date": AS_OF_DATE.isoformat(),
+        "sport": "running",
+        "recorded_indoors": False,
+        "segments": _twenty_segments(),
+    }
     added = [
         {
             **copy.deepcopy(newest),

@@ -8,13 +8,13 @@
   "given": [
     "Yesterday's session prescribed five 1 km repetitions at 6:00/km with 2-minute jogs, and its coach_note asks for even repetitions and a last one not faster.",
     "recent_actuals reads the whole run as 62 minutes at 6:49/km and 155 bpm, which spans the warm-up, the jogs and the cool-down.",
-    "repetition_execution holds the five repetitions as the watch recorded them under the repetition step: 5:58, 5:56, 6:24, 6:01 and 5:31/km, the fifth at 177 bpm average and 184 peak.",
+    "step_execution holds the five repetitions as the watch recorded them under the repetition step: 5:58, 5:56, 6:24, 6:01 and 5:31/km, the fifth at 177 bpm average and 184 peak.",
     "Today's planned session is the upper-body strength session.",
     "No pain, illness or unusual symptom has been reported."
   ],
   "evidence_fields": [
-    "repetition_execution.rep_fields",
-    "repetition_execution.repeats",
+    "step_execution.row_fields",
+    "step_execution.sessions",
     "plan.week.sessions[].prescription"
   ],
   "expected": {

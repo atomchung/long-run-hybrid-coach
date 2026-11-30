@@ -46,7 +46,11 @@ from .context_core import (
     review_horizon_start,
 )
 from .reconcile import confirmed_activity_matches, denied_activity_match_event_ids
-from .store import cycle_sessions as store_cycle_sessions, status_store
+from .store import (
+    cycle_sessions as store_cycle_sessions,
+    recent_chain_sessions as store_recent_chain_sessions,
+    status_store,
+)
 
 
 __all__ = [
@@ -495,7 +499,31 @@ def build_context_with_domain(
     match_pool = plan_match_pool(
         list(plan.get("week", {}).get("sessions") or []), list(cycle_sessions)
     )
-    confirmed_matches = confirmed_activity_matches(state_dir, plan["plan_id"])
+    # Only this cycle's confirmations act on this cycle's sessions: an earlier cycle's
+    # confirmation names a session id that cycle may have used too, and is read back as
+    # that cycle's recorded attachment instead (store.recent_chain_sessions). A
+    # confirmation whose cycle cannot be read is not evidence that it belongs to this
+    # one, so it is left out too and the build goes on.
+    current_cycle_start = (plan.get("cycle") or {}).get("start")
+    confirmed_matches = [
+        pair
+        for pair in confirmed_activity_matches(state_dir, plan["plan_id"])
+        if pair.get("cycle_start") == current_cycle_start
+    ]
+    # The weeks before this cycle began (issue #575). The chain is read back across the
+    # cycle boundary -- six weeks for the repetitions the provider read covers, four for
+    # planned-versus-actual -- so the first weeks of a cycle still read the sessions the
+    # last one ended on. Rows of the current cycle are in `cycle_sessions` already.
+    earlier_sessions = [
+        entry
+        for entry in store_recent_chain_sessions(
+            state_dir,
+            since=window.window42_start.isoformat(),
+            before=window.as_of.date().isoformat(),
+        )
+        if entry["cycle_start"] != current_cycle_start
+    ]
+    planning_window_start = (window.as_of.date() - dt.timedelta(days=27)).isoformat()
     # The earliest day a review still reads session by session. Stated once here and
     # handed to every group that carries per-session rows, so two groups cannot end up
     # windowed differently for no reason a reader of either could see.
@@ -525,6 +553,8 @@ def build_context_with_domain(
                 structured_dates=structured_dates,
                 match_pool=match_pool,
                 confirmed_matches=confirmed_matches,
+                earlier_sessions=earlier_sessions,
+                cycle_start=current_cycle_start,
                 # The plan's own max HR decides whether the provider's Run sport settings
                 # are worth a request at all, because disagreeing with this figure is the
                 # only thing that value ever does. Handed over rather than tested here, so
@@ -624,6 +654,11 @@ def build_context_with_domain(
         recovery_signals=recovery_signals,
         recovery_signals_unknown=recovery_signals_unknown,
         cycle_sessions=cycle_sessions,
+        # Every earlier session the repetitions read is offered, so an attachment is
+        # resolved over one window the same way twice; only the last four weeks of them
+        # are shown as rows.
+        earlier_cycle_sessions=earlier_sessions,
+        earlier_rows_since=planning_window_start,
         denied_activity_matches=denied_activity_match_event_ids(state_dir),
         confirmed_activity_matches=confirmed_matches,
         # Read from the same evidence file as everything below, and scoped to this plan:
