@@ -8,7 +8,7 @@
     "url": "https://github.com/atomchung/long-run-hybrid-coach",
     "source": "github"
   },
-  "version": "1.4.12",
+  "version": "1.4.13",
   "remotes": [
     {
       "type": "streamable-http",
