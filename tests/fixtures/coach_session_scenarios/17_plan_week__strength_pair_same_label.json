@@ -12,6 +12,7 @@
     "GET /activity/i-easy-03/streams?types=heartrate,velocity_smooth,cadence,stance_time",
     "GET /activity/i-strength-upper-01/file",
     "GET /activity/i-strength-lower-01/file",
+    "GET /pace-curves?type=Run&curves=r.2026-07-21.2026-08-31",
     "GET /sport-settings"
   ],
   "raised": null,
@@ -265,6 +266,41 @@
           "window_start": "2026-07-21"
         }
       ],
+      "best_efforts": {
+        "effort_fields": [
+          "distance_m",
+          "pace_sec_per_km",
+          "date",
+          "activity_id",
+          "recorded_indoors"
+        ],
+        "efforts": [
+          [
+            1000,
+            333,
+            "2026-08-27",
+            "intervals:i-quality-03",
+            false
+          ],
+          [
+            5000,
+            333,
+            "2026-08-27",
+            "intervals:i-quality-03",
+            false
+          ],
+          [
+            10000,
+            400,
+            "2026-08-30",
+            "intervals:i-long-03",
+            false
+          ]
+        ],
+        "source": "intervals-icu-api",
+        "window_end": "2026-08-31",
+        "window_start": "2026-07-21"
+      },
       "body_measurements": null,
       "constraints": {
         "availability_source": null,

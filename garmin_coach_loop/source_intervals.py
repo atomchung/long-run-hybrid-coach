@@ -39,6 +39,7 @@ from .context_core import (
     _safe_float,
 )
 from .fit_sets import FitParseError, summarise_sets
+from .validation import BEST_EFFORT_ROW_FIELDS
 from .store import REPO_ROOT
 
 
@@ -1138,6 +1139,142 @@ def _build_recent_actuals(
     return recent
 
 
+# The distances a best-effort row is reported at. Three, not the provider's whole curve:
+# the curve has 86 points from about 46 m upward, and its shortest ones are where its
+# headline "best pace" lives -- tens of metres, which say nothing about a threshold. One
+# kilometre is a repetition's length, five and ten are where a threshold claim is
+# usually checked. Three rather than four because a new field is paid for out of the
+# whole-context budget (tests/test_context_budget.py), and a 3 km row bought least: it is
+# the distance most likely to span an interval session's recoveries.
+BEST_EFFORT_DISTANCES_M: tuple[int, ...] = (1000, 5000, 10000)
+
+
+def _build_best_efforts(
+    activities: list[dict[str, Any]],
+    window: BuildWindow,
+    credentials: IntervalsCredentials,
+    notes: list[str],
+    *,
+    fetch: Fetcher,
+) -> dict[str, Any] | None:
+    """The fastest continuous effort the provider recorded at each standard distance,
+    over the same window the activity read covers -- or ``None`` when the read failed.
+
+    Issue #563. The plan's threshold-pace claim was only ever set beside whole-run
+    averages (``baseline_evidence``), and a whole-run average of a quality session spans
+    its warm-up and every recovery jog, so nothing a coach read could contradict a claim
+    the athlete no longer runs near. intervals.icu already computes the athlete's pace
+    curve -- verified live 2026-11-29 on ``GET /athlete/{id}/pace-curves?type=Run`` -- and
+    one request returns it for a stated date range (``curves=r.<start>.<end>``, end
+    inclusive), which is how this read is kept to exactly the activity window: every row's
+    source run is then a row of ``/activities`` too, so its date and its indoor flag come
+    from the record this context already reads rather than from a second account of it.
+
+    Each row carries the observation and its provenance and nothing else: distance, the
+    pace it was covered at, the date, the run it came from, and whether that run was
+    recorded indoors -- positional, in ``validation.BEST_EFFORT_ROW_FIELDS``' order, the
+    compact shape ``segment_execution`` already uses for its older rows. No derived threshold, no gap to the claim, no stale flag -- whether
+    an effort is a fair reading of what the athlete can hold is the coach's call
+    (AGENTS.md 4). The provenance is what makes that call possible. A best effort over a
+    distance longer than one repetition can come from inside an interval session and
+    then includes the recoveries between repetitions, and a best effort run on a
+    treadmill rests on the machine's distance.
+
+    A distance the curve does not reach has no row; a curve that reaches none of them is
+    an empty list, which is a read that found nothing. A failed read is ``None`` and is
+    named in ``unknowns`` -- never an empty list, which would claim the athlete ran no
+    effort at all (AGENTS.md 3).
+    """
+    start = window.window42_start.isoformat()
+    end = window.window42_end.isoformat()
+    try:
+        payload = _get_json(
+            f"/pace-curves?type=Run&curves=r.{start}.{end}", credentials, fetch=fetch
+        )
+        curve = _first_pace_curve(payload)
+    except ContextBuildError as exc:
+        _propagate_required_provider_error(exc)
+        notes.append(_optional_read_unknown(exc, label="best_efforts"))
+        return None
+
+    by_id = {str(row.get("id")): row for row in activities if row.get("id")}
+    named = payload.get("activities") if isinstance(payload.get("activities"), dict) else {}
+    efforts: list[list[Any]] = []
+    for target in BEST_EFFORT_DISTANCES_M:
+        point = _curve_point(curve, target)
+        if point is None:
+            continue
+        seconds, raw_id = point
+        row = by_id.get(raw_id)
+        day = _activity_date(row) if row is not None else None
+        if day is None:
+            other = named.get(raw_id)
+            day = _activity_date(other) if isinstance(other, dict) else None
+        efforts.append(
+            [
+                target,
+                round(seconds * 1000 / target),
+                day.isoformat() if day is not None else None,
+                f"intervals:{raw_id}",
+                _recorded_indoors(row) if row is not None else None,
+            ]
+        )
+    return {
+        "source": SOURCE_NAME,
+        "window_start": start,
+        "window_end": end,
+        "effort_fields": list(BEST_EFFORT_ROW_FIELDS),
+        "efforts": efforts,
+    }
+
+
+def _first_pace_curve(payload: Any) -> dict[str, Any]:
+    """The one curve a single-range request returns, or a shape error.
+
+    Field names verified live 2026-11-29: the body is ``{"list": [curve], "activities":
+    {id: {...}}}``, and a pace curve carries parallel ``distance`` (metres), ``values``
+    (seconds to cover that distance) and ``activity_id`` arrays.
+    """
+    if not isinstance(payload, dict):
+        raise ProviderResponseShapeError(
+            f"intervals.icu /pace-curves did not return an object (got {_json_type_name(payload)})"
+        )
+    curves = payload.get("list")
+    if not isinstance(curves, list) or not curves or not isinstance(curves[0], dict):
+        raise ProviderResponseShapeError("intervals.icu /pace-curves returned no curve")
+    curve = curves[0]
+    for key in ("distance", "values", "activity_id"):
+        if not isinstance(curve.get(key), list):
+            raise ProviderResponseShapeError(
+                f"intervals.icu /pace-curves curve has no {key} array"
+            )
+    if not len(curve["distance"]) == len(curve["values"]) == len(curve["activity_id"]):
+        raise ProviderResponseShapeError(
+            "intervals.icu /pace-curves curve arrays differ in length"
+        )
+    return curve
+
+
+def _curve_point(curve: dict[str, Any], target_m: int) -> tuple[int, str] | None:
+    """Seconds and source activity at exactly ``target_m``, or ``None`` if not reached.
+
+    Exact to half a metre: the provider lists the standard distances themselves (1000.0,
+    5000.0, ...) among its points, and interpolating between neighbours would report an
+    effort nobody ran.
+    """
+    for distance, seconds, raw_id in zip(
+        curve["distance"], curve["values"], curve["activity_id"]
+    ):
+        number = _safe_float(distance)
+        if number is None or abs(number - target_m) > 0.5:
+            continue
+        value = _safe_float(seconds)
+        if value is None or value <= 0 or not raw_id:
+            return None
+        return round(value), str(raw_id)
+    return None
+
+
 def _build_other_activities(
     activities: list[dict[str, Any]], window: BuildWindow
 ) -> list[dict[str, Any]]:
@@ -2167,6 +2304,13 @@ def fetch_domain(
     set_structure = _build_set_structure(
         activities, window, credentials, notes, fetch=active_fetch
     )
+    # One request per build, whatever the plan holds: a pace claim is not the only thing
+    # these rows inform -- a first pace target needs them as much -- and a read made only
+    # when a claim exists would leave a null that means "not asked" beside one that means
+    # "the read failed".
+    best_efforts = _build_best_efforts(
+        activities, window, credentials, notes, fetch=active_fetch
+    )
     # One more request, same credential, same read-only GET: the Run sport settings'
     # own max HR, so a later divergence check has both sides to compare (see
     # context_core._max_hr_divergence_note). Authentication and a dry request budget
@@ -2219,6 +2363,8 @@ def fetch_domain(
         extra_unknowns=list(notes),
         recovery_days=_recovery_days(wellness, window),
         other_activities=_build_other_activities(activities, window),
+        best_efforts=best_efforts,
+        best_efforts_read=True,
     )
 
 

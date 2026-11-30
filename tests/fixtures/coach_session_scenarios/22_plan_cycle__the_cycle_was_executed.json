@@ -16,6 +16,7 @@
     "GET /activity/i-str-07/file",
     "GET /activity/i-str-06/file",
     "GET /activity/i-str-05/file",
+    "GET /pace-curves?type=Run&curves=r.2026-07-25.2026-09-04",
     "GET /sport-settings"
   ],
   "raised": null,
@@ -199,6 +200,41 @@
           "window_start": null
         }
       ],
+      "best_efforts": {
+        "effort_fields": [
+          "distance_m",
+          "pace_sec_per_km",
+          "date",
+          "activity_id",
+          "recorded_indoors"
+        ],
+        "efforts": [
+          [
+            1000,
+            327,
+            "2026-09-03",
+            "intervals:i-comparison-01",
+            false
+          ],
+          [
+            5000,
+            327,
+            "2026-09-03",
+            "intervals:i-comparison-01",
+            false
+          ],
+          [
+            10000,
+            330,
+            "2026-08-27",
+            "intervals:i-quality-03",
+            false
+          ]
+        ],
+        "source": "intervals-icu-api",
+        "window_end": "2026-09-04",
+        "window_start": "2026-07-25"
+      },
       "body_measurements": null,
       "constraints": {
         "availability_source": null,

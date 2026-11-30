@@ -97,6 +97,13 @@ def _walk(node: Any, key: str, into: set[str]) -> None:
             node.get("segment_fields"), list
         ):
             _walk_segment_rows(node["segment_fields"], node["segment_rows"], into)
+        # `best_efforts` is the same positional shape under its own pair of names
+        # (issue #563): without this a pace it carries as `pace_sec_per_km` would be
+        # reported as a figure the context did not carry.
+        if isinstance(node.get("efforts"), list) and isinstance(
+            node.get("effort_fields"), list
+        ):
+            _walk_segment_rows(node["effort_fields"], node["efforts"], into)
         return
     if isinstance(node, list):
         for value in node:

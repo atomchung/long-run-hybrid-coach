@@ -297,7 +297,10 @@ second copy of them.
 structurally cannot answer, and `training_breaks` for the one it also cannot: a stop
 that begins inside one month and ends inside another leaves both months reading as
 light and the stop itself in neither. `evidence_expectations`, `freshness`,
-`athlete_baseline`, `body_measurements`.
+`athlete_baseline`, `body_measurements`. `best_efforts` beside the threshold claim
+(issue #563): the fastest 1, 5 and 10 km the provider recorded over the window, each
+with its source run, so a claim no recent run came near is visible -- read as efforts,
+never as a measured threshold.
 
 **Must not participate.** A wearable proxy standing in for the declared
 protocol. A high completion rate as the headline. An absent stream as a reason to

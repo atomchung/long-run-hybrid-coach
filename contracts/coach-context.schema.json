@@ -450,6 +450,17 @@
         "$ref": "#/$defs/baseline_evidence_row"
       }
     },
+    "best_efforts": {
+      "description": "The fastest continuous run the provider recorded at 1, 5 and 10 km over the activity window, each with the run it came from: observations, never a threshold. null when the read was made and failed (unknowns says why), absent when the source has no such read. A best effort is the fastest the athlete happened to run, which reads slower than their ability when nothing in the window was run hard. Over a distance longer than one repetition it can come from inside an interval session and then includes the recoveries between repetitions, so read the source run before comparing it to a continuous pace. Indoor rows rest on a treadmill's distance. What an effort says about athlete_baseline.threshold_pace_sec_per_km is the coach's reading.",
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "$ref": "#/$defs/best_efforts"
+        }
+      ]
+    },
     "recent_actuals": {
       "description": "Every session the provider holds from review_frame.detail_horizon_start onward, one row each, with the planned session it was matched to when it was matched. The provider is read over a longer window than this: matching, the cycle record and baseline_evidence all run against six weeks, and baseline_evidence states that span per claim. What starts at the horizon is what is reported session by session, because that is where a review starts reading. Older provider evidence is in training_history by month. A row whose settled attachment put its reading on a cycle_sessions record is reduced to its reconciliation identity; read the attached record's activity for its measurements.",
       "type": "array",
@@ -3676,6 +3687,45 @@
             "null"
           ],
           "exclusiveMinimum": 0
+        }
+      }
+    },
+    "best_efforts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source",
+        "window_start",
+        "window_end",
+        "effort_fields",
+        "efforts"
+      ],
+      "properties": {
+        "source": {
+          "type": "string",
+          "minLength": 1
+        },
+        "window_start": {
+          "type": "string",
+          "format": "date"
+        },
+        "window_end": {
+          "type": "string",
+          "format": "date"
+        },
+        "effort_fields": {
+          "description": "The column order of every efforts row: exactly distance_m, pace_sec_per_km, date, activity_id, recorded_indoors. date is the day of the source run, or null when the provider did not say; activity_id is that run in the form recent_actuals uses; recorded_indoors is whether its recording device said it was indoors, or null when the record does not say.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "efforts": {
+          "description": "One positional row per distance the window reached, shortest first, columns in effort_fields' order; empty when the read found no run that long.",
+          "type": "array",
+          "items": {
+            "type": "array"
+          }
         }
       }
     }

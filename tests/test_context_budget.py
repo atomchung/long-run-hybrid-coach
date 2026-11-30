@@ -120,6 +120,11 @@ FIELD_BUDGETS: dict[str, int] = {
     # buys is issue #558 -- without it a week holding a 105-minute workout read as a week
     # with no activity at all.
     "other_activities": 3_000,
+    # Three positional rows at most -- 1, 5 and 10 km -- measured at 336 with every
+    # distance reached. It grows with nothing; the line is here because the fixed-size
+    # allowance below had 300 characters left and this field is what spent them. What it
+    # buys is issue #563: the threshold claim beside efforts the athlete actually ran.
+    "best_efforts": 400,
     "strength_execution": 7_000,
     "training_history": 6_000,
     # What this line is, after issue #441: the shape of this fixture's field, and not a
@@ -488,6 +493,24 @@ def _domain() -> context_core.SourceDomain:
             for offset in range(41, -1, -1)
             if offset % 7 in (2, 5)
         ],
+        # Every distance reached, which is the most rows the field can hold (issue #563).
+        best_efforts={
+            "source": "intervals-icu-api",
+            "window_start": (AS_OF_DATE - dt.timedelta(days=41)).isoformat(),
+            "window_end": AS_OF_DATE.isoformat(),
+            "effort_fields": list(validation.BEST_EFFORT_ROW_FIELDS),
+            "efforts": [
+                [
+                    distance,
+                    pace,
+                    (AS_OF_DATE - dt.timedelta(days=offset)).isoformat(),
+                    f"intervals:i3000{offset:02d}",
+                    False,
+                ]
+                for distance, pace, offset in ((1000, 396, 8), (5000, 405, 15), (10000, 429, 22))
+            ],
+        },
+        best_efforts_read=True,
         segment_execution={
             "source": "intervals-icu-api",
             "window_start": (AS_OF_DATE - dt.timedelta(days=27)).isoformat(),

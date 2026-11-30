@@ -7,6 +7,7 @@
     "GET /activities?oldest=2026-07-25&newest=2026-09-04",
     "GET /wellness?oldest=2026-07-25&newest=2026-09-04",
     "GET /activity/i-double-01/intervals",
+    "GET /pace-curves?type=Run&curves=r.2026-07-25.2026-09-04",
     "GET /sport-settings"
   ],
   "raised": null,
@@ -187,6 +188,34 @@
           "window_start": null
         }
       ],
+      "best_efforts": {
+        "effort_fields": [
+          "distance_m",
+          "pace_sec_per_km",
+          "date",
+          "activity_id",
+          "recorded_indoors"
+        ],
+        "efforts": [
+          [
+            1000,
+            333,
+            "2026-08-13",
+            "intervals:i-double-01",
+            false
+          ],
+          [
+            5000,
+            333,
+            "2026-08-13",
+            "intervals:i-double-01",
+            false
+          ]
+        ],
+        "source": "intervals-icu-api",
+        "window_end": "2026-09-04",
+        "window_start": "2026-07-25"
+      },
       "body_measurements": null,
       "constraints": {
         "availability_source": null,
