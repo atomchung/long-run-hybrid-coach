@@ -239,6 +239,15 @@ MAX_REQUEST_BYTES = 1 * 1024 * 1024
 # A refused body still has to be consumed, or the client gets a connection reset instead
 # of the reason it was refused. The budget is bounded so consuming it is never the attack.
 MAX_DRAIN_BYTES = 2 * MAX_REQUEST_BYTES
+# How long the client socket may go with nothing arriving or leaving, at any point in a
+# request: the request line, the headers, the body, or the response being written. The
+# hosted edge closes an idle connection after about a minute, but that bound is the
+# platform's; this one is the application's own, so a different host cannot remove it.
+CLIENT_IDLE_TIMEOUT_SECONDS = 30.0
+# The most time reading one request body may take in all, a drained one included, so a
+# client sending a byte just inside the idle timeout cannot hold its thread either. Every
+# body this product accepts is small JSON or a form and arrives in milliseconds.
+REQUEST_BODY_DEADLINE_SECONDS = 60.0
 
 # The transport terminates at the furthest hop this product can observe. Intervals ->
 # Garmin Connect -> device are external hops it cannot read back, so no response ever
@@ -843,6 +852,53 @@ _CHUNK_COUNT_LIMIT = 65536
 # RFC 9112 section 7.1: ``chunk-size [ chunk-ext ] CRLF``. Whitespace may stand only before
 # an extension's ``;``; a bare LF is accepted as a line end, as section 2.2 allows.
 _CHUNK_SIZE_LINE = re.compile(rb"([0-9A-Fa-f]{1,16})(?:[ \t]*;[^\r\n]*)?\r?\n")
+
+
+class DeadlineReader:
+    """The client's body stream, with one total deadline over every read from it.
+
+    A socket timeout bounds a single wait, not a sequence of them: a body arriving one
+    byte per wait never trips it. So each read here first narrows the socket's timeout to
+    whatever is left of the deadline, and reads at most what is already buffered or one
+    receive's worth (``read1`` / ``peek``), never a loop inside the buffer that would wait
+    again on the old value. A missed deadline raises ``TimeoutError``, as the socket does.
+    """
+
+    def __init__(self, rfile: Any, connection: Any, *, deadline: float, idle: float | None):
+        self._rfile = rfile
+        self._connection = connection
+        self._deadline = deadline
+        self._idle = idle
+
+    def _arm(self) -> None:
+        remaining = self._deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("request body deadline passed")
+        self._connection.settimeout(remaining if self._idle is None else min(remaining, self._idle))
+
+    def read(self, size: int) -> bytes:
+        data = bytearray()
+        while len(data) < size:
+            self._arm()
+            piece = self._rfile.read1(size - len(data))
+            if not piece:
+                break
+            data += piece
+        return bytes(data)
+
+    def readline(self, limit: int) -> bytes:
+        line = bytearray()
+        while len(line) < limit:
+            self._arm()
+            buffered = self._rfile.peek(1)[: limit - len(line)]
+            if not buffered:
+                break
+            end = buffered.find(b"\n")
+            take = len(buffered) if end < 0 else end + 1
+            line += self._rfile.read(take)
+            if end >= 0:
+                break
+        return bytes(line)
 
 
 def read_chunked_body(stream: Any, *, limit: int, drain_limit: int) -> bytes:
@@ -8346,6 +8402,9 @@ class CoachGatewayHandler(BaseHTTPRequestHandler):
 
     server_version = "garmin-coach-loop-gateway"
     sys_version = ""
+    # ``StreamRequestHandler.setup`` puts this on the client socket before the request
+    # line is read, and ``handle_one_request`` closes a connection that times out there.
+    timeout = CLIENT_IDLE_TIMEOUT_SECONDS
 
     def do_GET(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler naming
         self._dispatch("GET")
@@ -8903,11 +8962,45 @@ class CoachGatewayHandler(BaseHTTPRequestHandler):
         A route that knows its own body cannot be large says so here, so the refusal
         costs a header check instead of a full parse of something it was always going
         to reject.
+
+        A body that does not arrive within ``REQUEST_BODY_DEADLINE_SECONDS`` is a ``408``
+        and the connection is closed: what is left of it on the socket cannot be found
+        again, and waiting for it is the thread this bound exists to release.
         """
+        try:
+            return self._read_body_within_deadline(expected_type, max_bytes)
+        except TimeoutError:
+            self._body_read = True
+            self.close_connection = True
+            raise GatewayError(HTTPStatus.REQUEST_TIMEOUT, "request_timeout") from None
+        finally:
+            self._restore_idle_timeout()
+
+    def _body_stream(self) -> DeadlineReader:
+        """The one reader for this request's body; its deadline starts at the first read."""
+        stream = getattr(self, "_body_reader", None)
+        if stream is None:
+            stream = DeadlineReader(
+                self.rfile,
+                self.connection,
+                deadline=time.monotonic() + REQUEST_BODY_DEADLINE_SECONDS,
+                idle=self.timeout,
+            )
+            self._body_reader = stream
+        return stream
+
+    def _restore_idle_timeout(self) -> None:
+        """Put the idle timeout back, so the response is not written against a spent deadline."""
+        try:
+            self.connection.settimeout(self.timeout)
+        except OSError:
+            pass
+
+    def _read_body_within_deadline(self, expected_type: str, max_bytes: int) -> bytes:
         if self._body_is_chunked():
             self._body_read = True
             limit = min(max_bytes, MAX_REQUEST_BYTES)
-            data = read_chunked_body(self.rfile, limit=limit, drain_limit=MAX_DRAIN_BYTES)
+            data = read_chunked_body(self._body_stream(), limit=limit, drain_limit=MAX_DRAIN_BYTES)
             if not data:
                 return b""
             media_type = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
@@ -8930,8 +9023,8 @@ class CoachGatewayHandler(BaseHTTPRequestHandler):
         media_type = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
         if media_type != expected_type:
             raise GatewayError(HTTPStatus.UNSUPPORTED_MEDIA_TYPE, "unsupported_media_type")
-        data = self.rfile.read(length)
         self._body_read = True
+        data = self._body_stream().read(length)
         if len(data) != length:
             raise _invalid("request body was truncated")
         return data
@@ -8980,27 +9073,39 @@ class CoachGatewayHandler(BaseHTTPRequestHandler):
         return True
 
     def _drain(self) -> None:
-        """Consume an unread body so the client can read the response instead of a reset."""
+        """Consume an unread body so the client can read the response instead of a reset.
+
+        Under the same deadline as a body that is read: a body that does not arrive in
+        time is abandoned and the connection closed, rather than waited for on the way to
+        answering.
+        """
         if getattr(self, "_body_read", False):
             return
         self._body_read = True
+        try:
+            self._drain_within_deadline()
+        except (GatewayError, OSError):
+            # ``TimeoutError`` is an ``OSError``: either way the rest of the body is lost.
+            self.close_connection = True
+        finally:
+            self._restore_idle_timeout()
+
+    def _drain_within_deadline(self) -> None:
         try:
             chunked = self._body_is_chunked()
         except GatewayError:
             return
         if chunked:
-            try:
-                read_chunked_body(self.rfile, limit=0, drain_limit=MAX_DRAIN_BYTES)
-            except (GatewayError, OSError):
-                pass
+            read_chunked_body(self._body_stream(), limit=0, drain_limit=MAX_DRAIN_BYTES)
             return
         try:
             length = int(self.headers.get("Content-Length") or 0)
         except ValueError:
             return
         remaining = min(max(length, 0), MAX_DRAIN_BYTES)
+        stream = self._body_stream()
         while remaining > 0:
-            chunk = self.rfile.read(min(remaining, 65536))
+            chunk = stream.read(min(remaining, 65536))
             if not chunk:
                 return
             remaining -= len(chunk)
@@ -9086,10 +9191,12 @@ class CoachGatewayServer(ThreadingHTTPServer):
     # request that is already running gets to finish and send its response, not get cut
     # off the instant the accept loop stops. ``False`` makes ``ThreadingMixIn``'s own
     # ``server_close()`` join every request thread it started before returning (see
-    # ``run_gateway``); each of those threads is itself bounded by
-    # ``source_intervals.REQUEST_TIMEOUT_SECONDS``, so the join is bounded too, and the
-    # host platform's own kill timeout remains the hard backstop for anything that still
-    # overruns it.
+    # ``run_gateway``). A thread waiting on its client is bounded by
+    # ``CLIENT_IDLE_TIMEOUT_SECONDS`` per wait and ``REQUEST_BODY_DEADLINE_SECONDS`` per
+    # body, and one waiting on Intervals by ``source_intervals.REQUEST_TIMEOUT_SECONDS``
+    # per call, so a stalled client cannot hold the join open. A tool call's total time is
+    # still the provider's (``SdkTransport.dispatch`` deliberately sets none of its own),
+    # and the host platform's kill timeout remains the hard backstop for that.
     daemon_threads = False
 
     def __init__(self, address: tuple[str, int], handler_class: type, *, gateway: CoachGateway):
