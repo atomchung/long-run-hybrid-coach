@@ -833,11 +833,16 @@ def _invalid(detail: str) -> GatewayError:
     return GatewayError(HTTPStatus.BAD_REQUEST, "invalid_request", detail)
 
 
-# A chunk-size line or a trailer field longer than this is refused rather than buffered:
-# the size line is a handful of hex digits, and this product reads no trailer at all.
-_CHUNK_LINE_LIMIT = 4096
+# Bounds on the framing itself, not only on the body it carries: a size line is a handful
+# of hex digits and this product reads no extension or trailer, so anything longer is
+# refused rather than buffered. The chunk count bounds the per-chunk interpreter work a
+# body of tiny chunks would otherwise cost under one wire budget.
+_CHUNK_LINE_LIMIT = 1024
 _CHUNK_TRAILER_LIMIT = 32
-_HEX_DIGITS = frozenset(b"0123456789abcdefABCDEF")
+_CHUNK_COUNT_LIMIT = 65536
+# RFC 9112 section 7.1: ``chunk-size [ chunk-ext ] CRLF``. Whitespace may stand only before
+# an extension's ``;``; a bare LF is accepted as a line end, as section 2.2 allows.
+_CHUNK_SIZE_LINE = re.compile(rb"([0-9A-Fa-f]{1,16})(?:[ \t]*;[^\r\n]*)?\r?\n")
 
 
 def read_chunked_body(stream: Any, *, limit: int, drain_limit: int) -> bytes:
@@ -848,46 +853,63 @@ def read_chunked_body(stream: Any, *, limit: int, drain_limit: int) -> bytes:
     arrives here as nothing at all (issue #565). Chunk extensions and trailer fields are
     read past and discarded; nothing this product does depends on either.
 
-    ``limit`` is the most this route keeps. A body over it is still consumed, up to
-    ``drain_limit``, so the client reads the ``413`` instead of a connection reset -- the
-    same budget ``_drain`` spends on a declared length. Malformed framing is a ``400``:
-    once a chunk boundary is lost there is no telling where the body ends.
+    ``limit`` is the most decoded body this route keeps. ``drain_limit`` bounds every byte
+    read off the wire -- size lines, extensions, data, line ends and trailers alike -- so
+    the budget ``_drain`` spends on a declared length is the same one spent here. A body
+    over ``limit`` but within that budget is consumed and answered ``413``, so the client
+    reads the answer instead of a connection reset. Malformed framing is a ``400``: once a
+    chunk boundary is lost there is no telling where the body ends.
     """
-    parts: list[bytes] = []
-    total = 0
-    while True:
+    body = bytearray()
+    decoded = 0
+    wire = 0
+
+    def too_large() -> GatewayError:
+        return GatewayError(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "payload_too_large")
+
+    def read_line(what: str) -> bytes:
+        nonlocal wire
         line = stream.readline(_CHUNK_LINE_LIMIT + 1)
+        wire += len(line)
+        if wire > drain_limit:
+            raise too_large()
         if not line.endswith(b"\n"):
             if len(line) > _CHUNK_LINE_LIMIT:
-                raise _invalid("chunk size line is too long")
+                raise _invalid(f"{what} is too long")
             raise _invalid("request body was truncated")
-        size_text = line.split(b";", 1)[0].strip()
-        if not size_text or len(size_text) > 16 or not set(size_text) <= _HEX_DIGITS:
+        return line
+
+    for _ in range(_CHUNK_COUNT_LIMIT + 1):
+        match = _CHUNK_SIZE_LINE.fullmatch(read_line("chunk size line"))
+        if match is None:
             raise _invalid("chunk size must be hexadecimal")
-        size = int(size_text, 16)
+        size = int(match.group(1), 16)
         if size == 0:
             break
-        if total + size > drain_limit:
-            raise GatewayError(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "payload_too_large")
+        if wire + size > drain_limit:
+            raise too_large()
+        keep = decoded + size <= limit
         remaining = size
         while remaining > 0:
             data = stream.read(min(remaining, 65536))
             if not data:
                 raise _invalid("request body was truncated")
-            if total + size <= limit:
-                parts.append(data)
+            if keep:
+                body += data
             remaining -= len(data)
-        total += size
-        if stream.readline(3) not in (b"\r\n", b"\n"):
+            wire += len(data)
+        decoded += size
+        line_end = stream.readline(3)
+        wire += len(line_end)
+        if line_end not in (b"\r\n", b"\n"):
             raise _invalid("chunk data must end with CRLF")
-    for _ in range(_CHUNK_TRAILER_LIMIT):
-        line = stream.readline(_CHUNK_LINE_LIMIT + 1)
-        if line in (b"\r\n", b"\n"):
-            if total > limit:
-                raise GatewayError(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "payload_too_large")
-            return b"".join(parts)
-        if not line.endswith(b"\n"):
-            raise _invalid("request body was truncated")
+    else:
+        raise too_large()
+    for _ in range(_CHUNK_TRAILER_LIMIT + 1):
+        if read_line("trailer field") in (b"\r\n", b"\n"):
+            if decoded > limit:
+                raise too_large()
+            return bytes(body)
     raise _invalid("too many trailer fields")
 
 
