@@ -110,9 +110,10 @@ function pastedCodeLines() {
 }
 
 // The Coach running field. A full data page: the heart-rate zone on the top arc, heart rate
-// large, pace, time and distance under icons, and the mascot running a mountain trail that
-// scrolls past at the runner's real speed. There are no words on it; the pairing code and the
-// account it sends to are the only text, and only before the run.
+// large, pace, time and distance under icons, and the mascot running a scene that scrolls
+// past at the runner's real speed. Faster than this run's own median for a while, it takes a
+// speed form (Ride) with a scene of its own. There are no words on it; the pairing code and
+// the account it sends to are the only text, and only before the run.
 //
 // Underneath: unpaired, it shows nothing about pairing unless the athlete turned on "Show
 // pairing code on the watch" (CodeSetting) or pasted a code in its settings; paired, it sends
@@ -145,6 +146,9 @@ class LiveCoachField extends WatchUi.DataField {
     private var unit = 1000.0;
     private var paceUnit = 1000.0;
     private var cadence as CadenceMedian;
+    private var ride as Ride;
+    // Seconds in a row the run has not been running: walking, standing or a missing speed.
+    private var still = 0;
     private var hr = null;
     private var speed = null;
     private var timerMs = 0;
@@ -170,6 +174,7 @@ class LiveCoachField extends WatchUi.DataField {
     function initialize() {
         DataField.initialize();
         cadence = new CadenceMedian();
+        ride = newRide();
         var settings = System.getDeviceSettings();
         unit = (settings.distanceUnits == System.UNIT_STATUTE) ? 1609.344 : 1000.0;
         paceUnit = (settings.paceUnits == System.UNIT_STATUTE) ? 1609.344 : 1000.0;
@@ -198,6 +203,12 @@ class LiveCoachField extends WatchUi.DataField {
 
     function newPairing(origin) {
         return new Pairing(origin);
+    }
+
+    // Speed forms from a 15-second average against the run's median, once a minute of running
+    // has set that median, each form held at least 20 seconds.
+    function newRide() {
+        return new Ride(15, 60, 20);
     }
 
     function newUpload(endpoint, credential) {
@@ -232,6 +243,16 @@ class LiveCoachField extends WatchUi.DataField {
             frame += 1;
         }
         walking = moving && cadence.walking(info.currentCadence);
+        // A second without a reading does not end a form; three, a walk or a pause does.
+        if (moving && !walking) {
+            ride.add(speed);
+            still = 0;
+        } else {
+            still += 1;
+            if (still >= 3 || timer != Activity.TIMER_STATE_ON) {
+                ride.settle();
+            }
+        }
         var whole = RunMath.marksPassed(metres, unit);
         if (timer != Activity.TIMER_STATE_OFF) {
             if (!counting) {
@@ -377,26 +398,54 @@ class LiveCoachField extends WatchUi.DataField {
         } else {
             Face.banner(p, hr, lines[0], lines[1]);
         }
-        // The lane: the trail, the next and the last whole-km flags, the mascot, then events.
+        // The lane: the scene of the current speed form, the next and the last whole-km flags on
+        // the trail, the mascot or its form, then events.
         dc.setClip(p.x(0), p.y(298), p.len(454), p.len(160));
-        var scroll = metres * Face.PX_PER_M;
-        Trail.draw(p, scroll);
-        if (timer != Activity.TIMER_STATE_OFF) {
-            for (var m = passed; m <= passed + 1; m += 1) {
-                if (m < 1) {
-                    continue;
-                }
-                var fx = Face.RUN_X + (m * unit - metres) * Face.PX_PER_M;
-                if (fx > -60 && fx < 470) {
-                    Face.flag(p, fx, m, m <= passed);
+        var g = metres * Face.PX_PER_M;
+        var riding = moving && !walking;
+        var level = riding ? ride.level : 0;
+        var phase = riding ? ride.phase() : null;
+        var form = level;
+        if (phase == null) {
+            scene(p, level, g);
+        } else if (level == 3 || ride.from == 3) {
+            // Rising into the stars the road falls away below; coming down it rises back.
+            var up = level == 3;
+            scene(p, 3, g);
+            scene(p.shifted(up ? [70, 165][phase] : [150, 60][phase]), up ? ride.from : level, g);
+            form = (up || phase == 0) ? 3 : level;
+        } else {
+            // The next scene comes in from ahead, the way the PacePal face brings in the next
+            // place, and the form changes as its edge passes the cyclops.
+            var edge = [330, 110][phase];
+            dc.setClip(p.x(0), p.y(298), p.len(edge), p.len(160));
+            scene(p, ride.from, g);
+            dc.setClip(p.x(edge), p.y(298), p.len(454 - edge), p.len(160));
+            scene(p, level, g);
+            dc.setClip(p.x(0), p.y(298), p.len(454), p.len(160));
+            form = (phase == 0) ? ride.from : level;
+        }
+        if (form == 0) {
+            if (timer != Activity.TIMER_STATE_OFF && phase == null) {
+                for (var m = passed; m <= passed + 1; m += 1) {
+                    if (m < 1) {
+                        continue;
+                    }
+                    var fx = Face.RUN_X + (m * unit - metres) * Face.PX_PER_M;
+                    if (fx > -60 && fx < 470) {
+                        Face.flag(p, fx, m, m <= passed);
+                    }
                 }
             }
-        }
-        var sprite = spriteFor(zone, ticks);
-        var surge = (moving && !walking && frame % 2 == 1) ? 3 : (moving && !walking ? -3 : 0);
-        dc.drawBitmap(p.x(Face.SPRITE_X + surge), p.y(Face.SPRITE_Y), bitmap(sprite));
-        if (eye != null) {
-            Face.pupil(dc, p.x(Face.SPRITE_X + surge), p.y(Face.SPRITE_Y), p.k, eye, look(ticks));
+            var sprite = spriteFor(ticks);
+            var surge = (moving && !walking && frame % 2 == 1) ? 3 : (moving && !walking ? -3 : 0);
+            dc.drawBitmap(p.x(Face.SPRITE_X + surge), p.y(Face.SPRITE_Y), bitmap(sprite));
+            if (eye != null) {
+                Face.pupil(dc, p.x(Face.SPRITE_X + surge), p.y(Face.SPRITE_Y), p.k, eye, look(ticks));
+            }
+        } else {
+            eye = null;
+            dc.drawBitmap(p.x(SpriteEyes.RIDE_X), p.y(SpriteEyes.RIDE_Y), bitmap(rideSprite(form)));
         }
         if (ticks < doneUntil) {
             Face.done(p);
@@ -460,7 +509,7 @@ class LiveCoachField extends WatchUi.DataField {
         var left = 0;
         if (h >= spriteH && w >= spriteW * 2) {
             var ticks = System.getTimer();
-            dc.drawBitmap(w / 2 - spriteW - 4, (h - spriteH) / 2, bitmap(spriteFor(zone, ticks)));
+            dc.drawBitmap(w / 2 - spriteW - 4, (h - spriteH) / 2, bitmap(spriteFor(ticks)));
             if (eye != null) {
                 Face.pupil(dc, w / 2 - spriteW - 4, (h - spriteH) / 2, screen / 454.0, eye, look(ticks));
             }
@@ -490,15 +539,15 @@ class LiveCoachField extends WatchUi.DataField {
         }
     }
 
-    private function spriteFor(zone, ticks) {
-        var z = (zone == null) ? 1 : zone;
+    // The cyclops itself, one look whatever the heart rate: sitting through a pause, cheering
+    // a km or the last workout step, standing still, walking or running.
+    private function spriteFor(ticks) {
         eye = null;
         if (timer == Activity.TIMER_STATE_PAUSED || timer == Activity.TIMER_STATE_STOPPED) {
             return Rez.Drawables.Sit;
         }
         if (ticks < cheerUntil || ticks < doneUntil) {
-            return [Rez.Drawables.CheerZ1, Rez.Drawables.CheerZ2, Rez.Drawables.CheerZ3,
-                    Rez.Drawables.CheerZ4, Rez.Drawables.CheerZ5][z - 1];
+            return Rez.Drawables.Cheer;
         }
         if (!moving) {
             return Rez.Drawables.Stand;
@@ -508,18 +557,29 @@ class LiveCoachField extends WatchUi.DataField {
             rest = :scenery;
             return (frame % 2 == 0) ? Rez.Drawables.Walk0 : Rez.Drawables.Walk1;
         }
-        var run = [
-            [Rez.Drawables.RunZ1P0, Rez.Drawables.RunZ1P1, Rez.Drawables.RunZ1P2, Rez.Drawables.RunZ1P3],
-            [Rez.Drawables.RunZ2P0, Rez.Drawables.RunZ2P1, Rez.Drawables.RunZ2P2, Rez.Drawables.RunZ2P3],
-            [Rez.Drawables.RunZ3P0, Rez.Drawables.RunZ3P1, Rez.Drawables.RunZ3P2, Rez.Drawables.RunZ3P3],
-            [Rez.Drawables.RunZ4P0, Rez.Drawables.RunZ4P1, Rez.Drawables.RunZ4P2, Rez.Drawables.RunZ4P3],
-            [Rez.Drawables.RunZ5P0, Rez.Drawables.RunZ5P1, Rez.Drawables.RunZ5P2, Rez.Drawables.RunZ5P3]
-        ];
-        if (z <= 2) {
-            eye = SpriteEyes.RUN[z - 1][frame % 4];
-            rest = (z == 1) ? :scenery : :level;
+        eye = SpriteEyes.RUN[frame % 4];
+        rest = :level;
+        return [Rez.Drawables.RunP0, Rez.Drawables.RunP1, Rez.Drawables.RunP2, Rez.Drawables.RunP3][frame % 4];
+    }
+
+    // A speed form's frame: 1 the scooter, 2 the box car, 3 the cape.
+    private function rideSprite(level) {
+        var frames = [[Rez.Drawables.Scooter0, Rez.Drawables.Scooter1], [Rez.Drawables.Boxcar0, Rez.Drawables.Boxcar1],
+                      [Rez.Drawables.Cape0, Rez.Drawables.Cape1]];
+        return frames[level - 1][frame % 2];
+    }
+
+    // The scene of a level: 0 the trail, 1 the street, 2 the road, 3 the stars.
+    private function scene(p as Painter, level, g) as Void {
+        if (level == 1) {
+            Scene.street(p, g);
+        } else if (level == 2) {
+            Scene.road(p, g, bitmap(Rez.Drawables.Pines));
+        } else if (level == 3) {
+            Scene.space(p, g);
+        } else {
+            Scene.trail(p, g, bitmap(Rez.Drawables.Pines));
         }
-        return run[z - 1][frame % 4];
     }
 
     // Where the drawn pupil looks this second (RunMath.gaze), with :rest resolved.
@@ -548,6 +608,7 @@ class LiveCoachField extends WatchUi.DataField {
     function completedStepCount() { return completedSteps; }
     function linkState() { return link; }
     function setPlannedSteps(value) as Void { plannedSteps = value; }
+    function rideLevel() { return ride.level; }
 
     // "done" while the check for the last planned step shows, "stamp" for any other
     // completed step, or null.
@@ -603,6 +664,8 @@ class LiveCoachField extends WatchUi.DataField {
         stampUntil = 0;
         doneUntil = 0;
         cadence.reset();
+        ride.reset();
+        still = 0;
         allowRunning = false;
         if (upload != null) {
             upload.changeTo("ended", Time.now().value(), System.getTimer());

@@ -22,23 +22,36 @@ There are no words on the field, so nothing needs translating.
   Roboto Condensed (`Graphics.getVectorFont`), which fits more height into a cell than the
   system fonts; a watch without that face gets the system fonts. On a Forerunner 570 47 mm
   the digits are about 79 px for heart rate, 47 for the row under the hour and 36 past it.
-- **Bottom strip:** the mascot runs while a mountain trail scrolls past. The near layer moves
-  12 design pixels per metre run, so the scene keeps the runner's real speed and stops when
-  they stop.
-  - **Mascot:** one form per zone, heating up from dark hatching to solid coral. It walks
-    below 80% of the run's median moving cadence (the `live_run.py` rule), stands when not
-    moving, and sits while the timer is paused.
-  - **Eye:** in zones 1 and 2 and while walking the field draws the pupil itself, so it moves
-    only when something happens. It rests looking up at the scenery (straight ahead in zone
-    2), turns to the next km flag once the flag is on screen and lower as it nears, and looks
-    at the athlete during a step stamp and for two seconds after a cheer. Zones 3 to 5 keep a
-    fixed stare.
-  - **Kilometre flags:** a flag for each whole kilometre (mile on an imperial watch) scrolls
-    in and turns gold as it passes. The mascot cheers for five seconds. A field that starts
-    mid-run counts the distance already run as passed, so it does not cheer for it.
+- **Bottom strip:** the mascot runs while its scene scrolls past. The ground moves 20 design
+  pixels per metre run, so the scene keeps the runner's real speed and stops when they stop;
+  farther layers move a fraction of that. The cyclops has one look whatever the heart rate
+  (the zone is on the arc).
+  - **Running:** a trail in the PacePal watch face's style: far hills, its hatched pines at
+    half the ground's speed, stones and grass at the ground's. The mascot walks below 80% of
+    the run's median moving cadence (the `live_run.py` rule), stands when not moving, and
+    sits while the timer is paused.
+  - **Speed forms (`Ride`):** faster than this run's own median for a while, the cyclops
+    rides, one level at a time: 6% faster a kick scooter in a street, 12% a cardboard box car
+    on a road, 20% rising with a cape among the stars. The level is decided from the average
+    speed of the last 15 moving seconds against the median of every moving second so far,
+    once a minute of running has set that median; each level plays at least 20 seconds
+    before the next decision, and leaving one takes the average three points below what
+    entering it took, so a pace on a threshold does not flicker. Walking, three seconds
+    without running, or a pause end a form at once.
+  - **Changes:** the next scene comes in from ahead over two seconds, the way the watch face
+    brings in its next place, and the form changes as its edge passes the cyclops. Rising
+    into the stars, the road falls away below; coming down, it rises back.
+  - **Eye:** running and walking, the field draws the pupil itself, so it moves only when
+    something happens. It rests looking straight ahead (up at the scenery while walking),
+    turns to the next km flag once the flag is on screen and lower as it nears, and looks at
+    the athlete during a step stamp and for two seconds after a cheer.
+  - **Kilometre flags:** on the trail, a flag for each whole kilometre (mile on an imperial
+    watch) scrolls in and turns gold as it passes, and the mascot cheers for five seconds. A
+    field that starts mid-run counts the distance already run as passed, so it does not
+    cheer for it.
   - **Workout steps:** each completed step shows a cream stamp. When the step count reaches
     the `planned_steps` an upload receipt reported, a gold check with confetti shows instead.
-- **Unreadable heart rate:** "--", a dark arc, and the zone-1 mascot.
+- **Unreadable heart rate:** "--" and a dark arc.
 - **Smaller slots:** heart rate with a zone bar, and the mascot where it fits.
 - **Before the run:** pace, time and distance all read zero, so that row can show something
   else. A paired field shows the masked email of the account it sends to on two lines, the
@@ -52,7 +65,9 @@ The data field redraws once a second (`View.onUpdate`); `WatchUi.animate`, layer
 are not available to data fields, so every animation runs at one frame a second. The
 mascot sprites in `resources/drawables/sprites/` are drawn for a 454-pixel screen and scaled
 per device by the resource compiler (`scaleRelativeTo="screen"`). `source/SpriteEyes.mc`, where
-each sprite with a drawn pupil has its eye, comes from the same generator.
+each sprite with a drawn pupil has its eye and where the speed forms' own box starts, comes
+from the same generator. The scenes are drawn in code (`source/Scene.mc`); the pines are the
+watch face's own strip, scaled to the field's cyclops.
 
 ## Pairing
 
@@ -201,10 +216,11 @@ a day with two Coach runs, shows stamps only.
 python3 -B build.py --test --output-dir "$HOME/Library/Caches/CoachFieldBuilds"
 connectiq
 monkeydo "$HOME/Library/Caches/CoachFieldBuilds/fr57042mm/CoachTest.prg" fr57042mm -t
-# A scripted 80-second run that loops: the code (shown whatever the setting says), the
-# paired account, the timer passing the hour, zones 2 and 5, a km flag, a stamp, the gold
-# check, walking, a pause and no heart rate. It never uses the network, so it is also the
-# way to take store screenshots.
+# A scripted 140-second run that loops: the code (shown whatever the setting says), the
+# paired account, the timer passing the hour, every speed form up and back down (on a short
+# clock, with the median fixed), zones 2 and 5, a km flag, a stamp, the gold check, walking,
+# a pause and no heart rate. It never uses the network, so it is also the way to take store
+# screenshots.
 python3 -B build.py --demo --device fr57047mm --output-dir "$HOME/Library/Caches/CoachFieldBuilds"
 monkeydo "$HOME/Library/Caches/CoachFieldBuilds/fr57047mm/CoachDemo.prg" fr57047mm
 ```
