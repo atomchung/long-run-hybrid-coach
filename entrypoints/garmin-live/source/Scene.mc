@@ -38,7 +38,7 @@ module Scene {
 
     function pines(p as Painter, bitmap, g, f, bottom) as Void {
         var off = wrap(g * f, PINE_PERIOD);
-        for (var k = -1; k <= 1; k += 1) {
+        for (var k = 0; k <= 1; k += 1) {
             p.dc.drawBitmap(p.x(PINE_X - off + k * PINE_PERIOD), p.y(bottom - PINE_H), bitmap);
         }
     }
@@ -98,7 +98,7 @@ module Scene {
         p.pen(3, Ink.CREAM);
         p.line(-20, G, 480, G);
         p.pen(2, Ink.OFF);
-        for (var q = -60 - wrap(g, 56); q < 520; q += 56) {
+        for (var q = -200 - wrap(g, 200); q < 520; q += 200) {
             p.line(q, G + 6, q - 10, G + 32);
         }
         p.line(-20, G + 34, 480, G + 34);
@@ -138,7 +138,7 @@ module Scene {
             first = false;
         }
         p.pen(3, Ink.DIM);
-        for (var q = -64 - wrap(g * 0.7, 64); q < 520; q += 64) {
+        for (var q = -230 - wrap(g * 0.7, 230); q < 520; q += 230) {
             p.line(q, G - 34, q, G - 4);
         }
         p.pen(4, Ink.CREAM);
@@ -148,8 +148,8 @@ module Scene {
         p.pen(3, Ink.CREAM);
         p.line(-20, G, 480, G);
         p.pen(5, Ink.CREAM);
-        for (var q = -130 - wrap(g * 1.4, 130); q < 560; q += 130) {
-            p.line(q, G + 21, q + 60, G + 21);
+        for (var q = -460 - wrap(g * 1.4, 460); q < 560; q += 460) {
+            p.line(q, G + 21, q + 90, G + 21);
         }
         p.pen(3, Ink.DIM);
         p.line(-20, G + 42, 480, G + 42);

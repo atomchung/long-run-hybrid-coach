@@ -53,9 +53,9 @@ function aFormNeedsTheAverageNotOneFastSecond(logger) {
 
 (:test)
 function formsStepOneLevelAtATimeAndHold(logger) {
-    var ride = new FixedRide(5, 5, 6);
+    var ride = new FixedRide(1, 5, 6);
     feed(ride, 2.5, 10);
-    feed(ride, 4.0, 1); // far above every threshold, yet only one level up
+    feed(ride, 4.0, 1); // 1.5 times the median, above every threshold, yet only one level up
     Test.assert(ride.level == 1 && ride.from == 0 && ride.since == 0);
     Test.assert(ride.phase() == 0);
     feed(ride, 4.0, 1);
@@ -72,6 +72,7 @@ function formsStepOneLevelAtATimeAndHold(logger) {
     Test.assert(ride.level == 3); // there is nothing above the cape
     feed(ride, 2.5, 6);
     Test.assert(ride.level == 2 && ride.from == 3); // down one level at a time as well
+    Test.assert(ride.phase() == null);
     feed(ride, 2.5, 6);
     Test.assert(ride.level == 1);
     feed(ride, 2.5, 6);
@@ -112,8 +113,44 @@ function missingSpeedsAreSkipped(logger) {
     var ride = new FixedRide(5, 5, 6);
     feed(ride, null, 20);
     feed(ride, 0, 20);
-    Test.assert(ride.level == 0 && ride.median() == 2.5);
+    Test.assert(ride.level == 0 && ride.since == 0);
     feed(ride, 99.0, 10); // faster than the histogram reaches still counts, in its last bucket
     Test.assert(ride.level == 1);
+    return true;
+}
+
+(:test)
+function oneGpsSpikeDoesNotStartAForm(logger) {
+    var ride = new FixedRide(15, 15, 6);
+    feed(ride, 2.5, 30);
+    feed(ride, 2.5 * 1.9, 1); // counted as 1.5 times the median, so the average stays under 6%
+    Test.assert(ride.level == 0);
+    return true;
+}
+
+(:test)
+function aBreakRightAfterAChangeDrawsNoTransition(logger) {
+    var ride = new FixedRide(1, 5, 6);
+    feed(ride, 2.5, 10);
+    feed(ride, 2.5 * 1.07, 7); // the scooter, held
+    feed(ride, 2.5, 1);
+    Test.assert(ride.level == 0 && ride.phase() == 0); // the street is still leaving
+    ride.settle();
+    Test.assert(ride.phase() == null);
+    return true;
+}
+
+(:test)
+function stayingInAFormNeedsOnlyTheLowerThreshold(logger) {
+    var ride = new FixedRide(1, 5, 6);
+    feed(ride, 2.5, 10);
+    feed(ride, 2.5 * 1.25, 20);
+    Test.assert(ride.level == 3);
+    feed(ride, 2.5 * 1.18, 20); // under the 20% that started the cape, over the 17% that ends it
+    Test.assert(ride.level == 3);
+    feed(ride, 2.5 * 1.10, 6); // under 17%: one level down, to the car, which 10% still holds
+    Test.assert(ride.level == 2);
+    feed(ride, 2.5 * 1.10, 20);
+    Test.assert(ride.level == 2);
     return true;
 }

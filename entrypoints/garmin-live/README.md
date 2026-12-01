@@ -33,11 +33,12 @@ There are no words on the field, so nothing needs translating.
   - **Speed forms (`Ride`):** faster than this run's own median for a while, the cyclops
     rides, one level at a time: 6% faster a kick scooter in a street, 12% a cardboard box car
     on a road, 20% rising with a cape among the stars. The level is decided from the average
-    speed of the last 15 moving seconds against the median of every moving second so far,
-    once a minute of running has set that median; each level plays at least 20 seconds
-    before the next decision, and leaving one takes the average three points below what
-    entering it took, so a pace on a threshold does not flicker. Walking, three seconds
-    without running, or a pause end a form at once.
+    speed of the last 15 running seconds against the median of every running second so far,
+    once a minute of running has set that median; a second above 1.5 times the median counts
+    as 1.5 times it, so a GPS spike does not start a form. Each level plays at least 20
+    seconds before the next decision, and leaving one takes the average three points below
+    what entering it took, so a pace on a threshold does not flicker. Walking or a pause ends
+    a form at once; a second or two without a speed does not, three do.
   - **Changes:** the next scene comes in from ahead over two seconds, the way the watch face
     brings in its next place, and the form changes as its edge passes the cyclops. Rising
     into the stars, the road falls away below; coming down, it rises back.

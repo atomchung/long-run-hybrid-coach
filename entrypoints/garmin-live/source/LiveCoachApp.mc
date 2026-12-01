@@ -243,13 +243,14 @@ class LiveCoachField extends WatchUi.DataField {
             frame += 1;
         }
         walking = moving && cadence.walking(info.currentCadence);
-        // A second without a reading does not end a form; three, a walk or a pause does.
+        // Walking or a pause ends a form at once; a second or two without a speed does not,
+        // three do.
         if (moving && !walking) {
             ride.add(speed);
             still = 0;
         } else {
             still += 1;
-            if (still >= 3 || timer != Activity.TIMER_STATE_ON) {
+            if (walking || still >= 3 || timer != Activity.TIMER_STATE_ON) {
                 ride.settle();
             }
         }
@@ -402,9 +403,8 @@ class LiveCoachField extends WatchUi.DataField {
         // the trail, the mascot or its form, then events.
         dc.setClip(p.x(0), p.y(298), p.len(454), p.len(160));
         var g = metres * Face.PX_PER_M;
-        var riding = moving && !walking;
-        var level = riding ? ride.level : 0;
-        var phase = riding ? ride.phase() : null;
+        var level = ride.level;
+        var phase = ride.phase();
         var form = level;
         if (phase == null) {
             scene(p, level, g);
@@ -418,9 +418,9 @@ class LiveCoachField extends WatchUi.DataField {
             // The next scene comes in from ahead, the way the PacePal face brings in the next
             // place, and the form changes as its edge passes the cyclops.
             var edge = [330, 110][phase];
-            dc.setClip(p.x(0), p.y(298), p.len(edge), p.len(160));
+            dc.setClip(p.x(0), p.y(298), p.x(edge) - p.x(0), p.len(160));
             scene(p, ride.from, g);
-            dc.setClip(p.x(edge), p.y(298), p.len(454 - edge), p.len(160));
+            dc.setClip(p.x(edge), p.y(298), p.x(454) - p.x(edge), p.len(160));
             scene(p, level, g);
             dc.setClip(p.x(0), p.y(298), p.len(454), p.len(160));
             form = (phase == 0) ? ride.from : level;

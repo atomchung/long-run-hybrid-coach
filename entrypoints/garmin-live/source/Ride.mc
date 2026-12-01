@@ -5,10 +5,12 @@ import Toybox.Lang;
 //
 // Levels: 0 running on the trail, 1 the scooter in the street, 2 the box car on the road,
 // 3 the cape rising into the stars. A level is decided from the average speed of the last
-// `window` moving seconds, compared with the median speed of every moving second so far; once
+// `window` running seconds, compared with the median speed of every running second so far; once
 // a level starts it plays for at least `hold` seconds, its two transition seconds included,
 // and the next decision moves one level up or down, never more. Leaving a level takes the
 // average three points below what entering it took, so a pace on a threshold does not flicker.
+// A second faster than 1.5 times the median counts as 1.5 times it in the average, so one GPS
+// spike does not start a form.
 class Ride {
     static const UP = [1.06, 1.12, 1.20];
     static const DOWN = [1.03, 1.09, 1.17];
@@ -18,6 +20,7 @@ class Ride {
     // The median is kept as a count per 0.02 m/s, up to 10 m/s.
     static const STEP = 0.02;
     static const BUCKETS = 500;
+    static const SPIKE = 1.5;
 
     var level = 0;
     // The level before the last change, and the moving seconds since it.
@@ -53,7 +56,7 @@ class Ride {
         sum = 0.0;
         level = 0;
         from = 0;
-        since = TRANSITION;
+        since = 0;
     }
 
     // One moving, running second at speed metres per second. Walking, standing and pauses are
@@ -62,26 +65,27 @@ class Ride {
         if (speed == null || speed <= 0) {
             return;
         }
-        var bucket = (speed / STEP).toNumber();
+        var v = speed.toFloat();
+        var bucket = (v / STEP).toNumber();
         if (bucket >= BUCKETS) {
             bucket = BUCKETS - 1;
         }
         counts[bucket] += 1;
         total += 1;
+        var m = median();
+        if (m != null && v > m * SPIKE) {
+            v = m * SPIKE;
+        }
         if (filled == window) {
             sum -= recent[head];
         } else {
             filled += 1;
         }
-        recent[head] = speed.toFloat();
-        sum += speed.toFloat();
+        recent[head] = v;
+        sum += v;
         head = (head + 1) % window;
         since += 1;
-        if (filled < window || total < minSamples || since < hold) {
-            return;
-        }
-        var m = median();
-        if (m == null || m <= 0) {
+        if (filled < window || total < minSamples || since < hold || m == null || m <= 0) {
             return;
         }
         var want = levelFor((sum / filled) / m);
@@ -107,13 +111,11 @@ class Ride {
     }
 
     // Walking, stopping or a pause ends any form at once, without a transition: the run has
-    // broken off, and what it does next starts from the trail.
+    // broken off, and what it does next starts from the trail and holds it again.
     function settle() as Void {
-        if (level != 0) {
-            from = 0;
-            level = 0;
-            since = TRANSITION;
-        }
+        from = 0;
+        level = 0;
+        since = 0;
     }
 
     // 0 or 1 during the two seconds after a change, null when the scene is steady.
