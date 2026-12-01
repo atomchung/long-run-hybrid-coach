@@ -13,12 +13,15 @@ There are no words on the field, so nothing needs translating.
 - **Top arc:** the heart-rate zone, in five colours from the athlete's own Garmin zones
   (`UserProfile.getHeartRateZones`, which is why the manifest asks for the `UserProfile`
   permission). Only the current zone is lit.
-- **Numbers:** heart rate large, then pace, timer time and distance under a shoe, a
-  stopwatch and a map pin. Units follow the watch's settings. The three share one size, the
-  largest in which each fits its cell (`Face.rowFont`: 114 of the 454 design units for pace
-  and distance, 132 for time, 11 clear of each rule), so a timer past the hour (h:mm:ss)
-  makes all three smaller instead of running into the other two. On a Forerunner 570 that
-  is the medium font under the hour and the tiny one past it.
+- **Numbers:** heart rate the largest, then pace, timer time and distance under a grey shoe,
+  stopwatch and map pin; the heart is the only coral mark. Units follow the watch's
+  settings. The three share one size, the largest in which each fits its cell
+  (`Face.rowFont`: 120 of the 454 design units for pace and distance, 146 for time, 7 clear
+  of each rule), so a timer past the hour (h:mm:ss, every digit the same size) makes all
+  three smaller instead of running into the other two. They are drawn in the watch's own
+  Roboto Condensed (`Graphics.getVectorFont`), which fits more height into a cell than the
+  system fonts; a watch without that face gets the system fonts. On a Forerunner 570 47 mm
+  the digits are about 79 px for heart rate, 47 for the row under the hour and 36 past it.
 - **Bottom strip:** the mascot runs while a mountain trail scrolls past. The near layer moves
   12 design pixels per metre run, so the scene keeps the runner's real speed and stops when
   they stop.
