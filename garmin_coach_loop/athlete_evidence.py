@@ -1864,7 +1864,7 @@ def record_training_preference(
         )
         return {"starts_on": held.isoformat()} if held is not None else {}
 
-    record, replaced, _ = _upsert_standing(
+    record, replaced, records = _upsert_standing(
         state_dir,
         container="training_preferences",
         key_field="topic",
@@ -1873,7 +1873,9 @@ def record_training_preference(
         now=now,
         carry_from=standing_start if starts_on is None else None,
     )
-    evidence = load_evidence(state_dir)
+    # The notes come from the rows the write itself held under its lock, so ``note``
+    # and ``training_notes`` are one snapshot: a later write cannot slip between them.
+    evidence = {"training_preferences": records}
     return {
         "athlete_evidence_version": ATHLETE_EVIDENCE_VERSION,
         "note": record,

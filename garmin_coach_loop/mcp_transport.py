@@ -1338,7 +1338,8 @@ _AVAILABILITY_RECORD_OUTPUT = _output(
         "effective_this_week": {
             "type": ["object", "null"],
             "description": (
-                "The days that hold this week, or null when no day is on record for it."
+                "What holds this week: the days and any note for it; null when nothing "
+                "is on record for the week."
             ),
         },
     }

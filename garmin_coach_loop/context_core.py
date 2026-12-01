@@ -2379,9 +2379,10 @@ def _weekly_training(
     The weeks are ``_covered_weeks`` over every sport, which is the running rows' own
     rule: every Monday from ``window_start`` to ``window_end`` is a covered week, and a
     week with no row for a sport is a week in which no session of it was recorded.
-    Weeks starting on or after ``provider_weeks_from`` are covered by the provider read;
-    earlier ones only by the athlete's own records, which state what they hold and
-    nothing more. ``None`` when no week is covered.
+    Weeks starting on or after ``provider_weeks_from`` are covered by the provider read.
+    Earlier weeks are listed only when the athlete's own records reach them, and hold
+    what is on record and nothing more: a sport with no row there is unknown, not
+    untrained. ``None`` when no week is covered.
 
     ``unmapped_rows`` counts the provider's own activity types no sport here maps, each
     under its own name, over the provider-covered weeks. It is ``None`` when the source

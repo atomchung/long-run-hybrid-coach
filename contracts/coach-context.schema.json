@@ -3469,7 +3469,7 @@
           "format": "date"
         },
         "provider_weeks_from": {
-          "description": "Weeks starting on or after this Monday are covered by the provider read: a sport with no row in one of them had no session of it recorded. Earlier weeks are covered only by the athlete's own records, which state what they hold and nothing more.",
+          "description": "Weeks starting on or after this Monday are covered by the provider read: a sport with no row in one of them had no session of it recorded. Earlier weeks are listed only when the athlete's own records reach them, and hold what is on record and nothing more: a sport with no row there is unknown, not untrained.",
           "type": "string",
           "format": "date"
         },

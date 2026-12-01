@@ -12,6 +12,7 @@ import datetime as dt
 import json
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 from typing import Any
 
@@ -2521,6 +2522,35 @@ class TrainingNoteTests(unittest.TestCase):
         # The record tool answers with every note in the shape a read carries them.
         self.assertEqual(["出差"], [row["topic"] for row in result["training_notes"]["notes"]])
         self.assertIn("review_due", result["training_notes"]["notes"][0])
+
+    def test_the_answer_is_the_snapshot_the_write_held(self):
+        """`note` and `training_notes` come from one snapshot, taken under the lock.
+
+        A retraction landing between the write and a second read would otherwise leave
+        `training_notes` null beside the note just written, which the declared output
+        refuses after the write has already committed. Every read after the first one
+        here sees the note gone.
+        """
+        from garmin_coach_loop import athlete_evidence as module
+
+        real = module.load_evidence
+        calls = {"count": 0}
+
+        def first_read_only(state_dir):
+            calls["count"] += 1
+            if calls["count"] == 1:
+                return real(state_dir)
+            return module.empty_evidence()
+
+        with mock.patch.object(module, "load_evidence", side_effect=first_read_only):
+            result = record_training_preference(
+                self.state_dir, topic="出差", statement="出差一週", now=NOW
+            )
+
+        self.assertEqual(
+            ["出差"], [row["topic"] for row in result["training_notes"]["notes"]]
+        )
+        self.assertEqual("出差", result["note"]["topic"])
 
     def test_a_note_carries_the_days_it_was_given(self):
         note = record_training_preference(
