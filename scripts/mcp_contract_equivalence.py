@@ -29,6 +29,11 @@ when the product profile's reviewed pins (``TOOL_CATALOGUE_SHA256`` and
 and only a difference those pins cover -- the tools and the instructions. The difference
 is still printed in full. A pin left behind, a pin moved to anything but the served
 bytes, a moved prompt or server name, or two protocol eras that disagree still fail.
+
+One prompt difference is the instructions pin's own: ``coach_orchestration`` is the
+served instructions inside a fixed description, so a declared instructions change always
+moves it. It passes only while it still carries exactly those instructions and nothing
+else about it moved. The training-judgment prompt has no pin and is not covered.
 """
 
 from __future__ import annotations
@@ -389,6 +394,50 @@ def covered_by_pins(differences: list[str]) -> bool:
     return all(_PINNED_DIFFERENCE.match(item) for item in differences)
 
 
+# The prompt whose body is the served instructions. A literal rather than an import: the
+# comparison also reads a base ref, and the name is part of what is being compared.
+ORCHESTRATION_PROMPT = "coach_orchestration"
+
+
+def _prompt_text(body: Any) -> str | None:
+    """The text of a one-message prompt body; None for any other shape."""
+    try:
+        (message,) = body["messages"]
+        text = message["content"]["text"]
+    except (KeyError, TypeError, ValueError):
+        return None
+    return text if isinstance(text, str) else None
+
+
+def restates_pinned_instructions(base: dict[str, Any], served: dict[str, Any]) -> bool:
+    """Whether the orchestration prompt moved only because the instructions it carries did.
+
+    True when the prompt held the base instructions, now holds the served ones, and is
+    otherwise byte for byte what the base ref served -- so ``INSTRUCTIONS_SHA256`` states
+    the whole of its change. A prompt carrying any other text, or one whose description or
+    message shape moved, is a difference no pin declares.
+    """
+    was = _without_era_envelope(base["prompt_bodies"].get(ORCHESTRATION_PROMPT))
+    now = _without_era_envelope(served["prompt_bodies"].get(ORCHESTRATION_PROMPT))
+    if _prompt_text(was) != base["instructions"] or _prompt_text(now) != served["instructions"]:
+        return False
+    restated = json.loads(json.dumps(was))
+    restated["messages"][0]["content"]["text"] = served["instructions"]
+    return _canonical(restated) == _canonical(now)
+
+
+def without_restated_prompt(
+    differences: list[str], base: dict[str, Any], readings: dict[str, dict[str, Any]]
+) -> list[str]:
+    """``differences`` less the orchestration prompt restating pinned instructions."""
+    restated = tuple(
+        f"{era}: prompt {ORCHESTRATION_PROMPT} changed:"
+        for era in ("legacy", "modern")
+        if restates_pinned_instructions(base, readings[era])
+    )
+    return [item for item in differences if not (restated and item.startswith(restated))]
+
+
 def declared_change(
     base_pins: dict[str, str], head_pins: dict[str, str], served: dict[str, Any]
 ) -> bool:
@@ -447,7 +496,7 @@ def main() -> int:
         and arguments.accept_declared
         and eras_agree
         and health_data is None
-        and covered_by_pins(differences)
+        and covered_by_pins(without_restated_prompt(differences, base, readings))
         and declared_change(
             base_profile_pins(arguments.base, arguments.product),
             profile_pins((ROOT / "garmin_coach_loop" / f"profile_{arguments.product}.py").read_text(encoding="utf-8")),
