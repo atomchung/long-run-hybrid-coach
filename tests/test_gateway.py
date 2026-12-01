@@ -1707,6 +1707,9 @@ class GatewayStateTests(GatewayTestCase):
         )
         # The first-plan offer exists only while there is no plan.
         self.assertNotIn("first_plan", payload)
+        _, permissions = self.route("permissions", token=TOKEN_A)
+        self.assertEqual("passed", permissions["status"], permissions)
+        self.assertNotIn("first_plan", permissions)
         _, session = self.route("session", body={"read": ["today"]}, token=TOKEN_A)
         self.assertEqual("passed", session["status"], session)
         self.assertNotIn("first_plan", session)
@@ -2730,6 +2733,32 @@ class GatewayInitializationTests(GatewayTestCase):
         self.assertIn("session_id", detail)
         self.assertIn("sessions[1]", detail)
         self.assertIn("measures", detail)
+
+    def test_a_first_plan_takes_the_goals_it_serves_as_a_later_change_does(self):
+        """Issue #611: the tool schema offers `goal.serves` and a first plan refused it, so
+        every first plan cost a refused call. An empty list and a named metric both pass,
+        and the named one is kept on the plan."""
+        prepared = {}
+        for serves in ([], ["半馬"]):
+            with self.subTest(serves=serves):
+                request = copy.deepcopy(ONBOARDING)
+                request["goal"]["serves"] = serves
+                status, prepared = self.prepare(request)
+                self.assertEqual(200, status, prepared)
+                self.assertEqual("passed", prepared["status"], prepared)
+        self.initialize(prepared["proposal"])
+        _, session = self.route("session", body={"read": "all"}, token=TOKEN_A)
+        self.assertEqual(["半馬"], session["context"]["goal_context"]["serves"])
+
+    def test_a_first_plan_still_refuses_a_malformed_serves(self):
+        """The false-positive control: the list is checked as it is on a change."""
+        for serves, words in ((["半馬", "半馬"], "must not repeat"), ("半馬", "serves")):
+            with self.subTest(serves=serves):
+                request = copy.deepcopy(ONBOARDING)
+                request["goal"]["serves"] = serves
+                status, payload = self.prepare(request)
+                self.assertEqual(400, payload.get("status_code", status), payload)
+                self.assertIn(words, str(payload.get("detail")))
 
     def test_a_first_plan_refuses_goal_measurement_rather_than_accepting_it_for_parity(self):
         request = copy.deepcopy(ONBOARDING)
@@ -11449,6 +11478,22 @@ class PrePlanObservationTests(GatewayTestCase):
                 payload["first_plan"]["replies"],
             )
         self.assertEqual({"missing": []}, both["first_plan"])
+
+    def test_asking_whether_it_is_connected_offers_the_same_answers(self):
+        """"Am I connected?" on a new account is answered with the permission check, and
+        that answer ended at "connected" (issue #578). It carries the offer the status read
+        makes, reads no training to do it, and creates no store."""
+        _, state = self.route("state", token=TOKEN_A)
+        self.fake.calls.clear()
+
+        status, payload = self.route("permissions", token=TOKEN_A)
+
+        self.assertEqual(200, status, payload)
+        self.assertEqual(state["first_plan"], payload["first_plan"])
+        self.assertFalse(
+            [url for _, url in self.fake.calls if "/activities" in url or "/wellness" in url]
+        )
+        self.assertFalse(self.state_dir.exists())
 
     def test_the_status_read_offers_the_same_answers_without_reading_intervals(self):
         """A status check on a new account ended in the same open questions. It offers

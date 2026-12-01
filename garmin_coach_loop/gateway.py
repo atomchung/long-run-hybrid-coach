@@ -4938,7 +4938,7 @@ class CoachGateway:
         del body
         fingerprint = token_fingerprint(token, hmac_key=self.config.token_hmac_key)
         scopes = scopes_for_fingerprint(self.config.identity_db_path, fingerprint)
-        return {
+        answer = {
             "status": "passed",
             **self._envelope(),
             "scopes_recorded_at_authorization": list(scopes) if scopes is not None else None,
@@ -4950,6 +4950,20 @@ class CoachGateway:
             # the wrong calendar (issue #396).
             "connected_account": self._connected_account(owner_id, token),
         }
+        # "Am I connected?" is how a new athlete's first conversation often opens, and
+        # models answer it with this tool rather than the status read -- so without this
+        # the one-line ways to a first plan never reached them (issue #578). The same
+        # offer the status read makes: stored records only, no activity read. A store it
+        # cannot locate or read costs only the offer; the diagnostic still answers.
+        try:
+            state_dir = self._state_dir(owner_id)
+            if not (state_dir / "store.json").is_file():
+                answer["first_plan"] = _first_plan(
+                    athlete_evidence.load_evidence(state_dir), training_seen=None
+                )
+        except (StateStoreError, AthleteEvidenceError):
+            pass
+        return answer
 
     def _registered_athlete_id(self, owner_id: str) -> str | None:
         """Which provider athlete this owner is, or ``None`` when the registry cannot say.
