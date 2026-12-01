@@ -6906,7 +6906,9 @@ class CoachGateway:
 
     @staticmethod
     def _publish_new_workouts(body: dict[str, Any]) -> bool:
-        value = body.get("publish_new_workouts", False)
+        # Unstated means send: confirming a plan puts this week's remaining sessions on
+        # the calendar under the same approval. False is the athlete declining that half.
+        value = body.get("publish_new_workouts", True)
         if not isinstance(value, bool):
             raise _invalid("publish_new_workouts must be a boolean")
         return value

@@ -2339,12 +2339,14 @@ class GatewayInitializationTests(GatewayTestCase):
     def prepare(
         self, request: dict[str, Any] | None = None, *, token: str | None = TOKEN_A
     ):
+        # These tests are about the plan write; a declined send keeps the calendar out.
         return self.route(
             "decision_prepare",
             body={
                 "change_request": as_change_request(
                     ONBOARDING if request is None else request
-                )
+                ),
+                "publish_new_workouts": False,
             },
             token=token,
         )
@@ -9915,7 +9917,7 @@ class NonChineseAthleteJourneyTests(GatewayTestCase):
     def _initialize(self) -> dict[str, Any]:
         status, prepared = self.route(
             "decision_prepare",
-            body={"change_request": as_change_request(ONBOARDING)},
+            body={"change_request": as_change_request(ONBOARDING), "publish_new_workouts": False},
             token=TOKEN_A,
         )
         self.assertEqual(200, status, prepared)
@@ -11778,6 +11780,8 @@ class EndToEndLoopTests(GatewayTestCase):
             "plan_version": current["plan_state"]["plan_version"],
             "context": current["context"],
             "change_request": change_request,
+            # This loop delivers in its own step, as an athlete who declined does.
+            "publish_new_workouts": False,
         }
         status, prepared = self.route(
             "decision_prepare", body=body, token=TOKEN_A
@@ -13008,6 +13012,8 @@ class TwoAthleteJourneyTests(GatewayTestCase):
             "plan_version": current["plan_state"]["plan_version"],
             "context": current["context"],
             "change_request": change_request,
+            # Each athlete delivers in a step of its own, as one who declined does.
+            "publish_new_workouts": False,
         }
         status, prepared = self.route(
             "decision_prepare", body=body, token=token
@@ -13090,7 +13096,10 @@ class TwoAthleteJourneyTests(GatewayTestCase):
         #    one open-effort running session -- the minimum the contract accepts.
         status, prepared_b = self.route(
             "decision_prepare",
-            body={"change_request": as_change_request(SECOND_ATHLETE_ONBOARDING)},
+            body={
+                "change_request": as_change_request(SECOND_ATHLETE_ONBOARDING),
+                "publish_new_workouts": False,
+            },
             token=TOKEN_B,
         )
         self.assertEqual(200, status, prepared_b)

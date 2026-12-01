@@ -420,6 +420,7 @@ class ReplayApplyTests(IsolatedHomeMixin, GatewayTestCase):
                 "plan_version": session["plan_state"]["plan_version"],
                 "context": {"context_id": session["context"]["context_id"]},
                 "change_request": WEEKLY_CHANGE,
+                "publish_new_workouts": False,
             },
             token=TOKEN_A,
         )
@@ -579,6 +580,7 @@ class WrongOwnerTests(IsolatedHomeMixin, GatewayTestCase):
                 "plan_version": session["plan_state"]["plan_version"],
                 "context": {"context_id": session["context"]["context_id"]},
                 "change_request": WEEKLY_CHANGE,
+                "publish_new_workouts": False,
             },
             token=TOKEN_A,
         )
