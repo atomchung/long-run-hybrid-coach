@@ -25,6 +25,11 @@ class LiveCoachApp extends Application.AppBase {
         return [new PhonePairingService()];
     }
 
+    // The field's menu on the watch, from the run's menu: "Show pairing code on the watch".
+    function getSettingsView() {
+        return [new CodeSettingMenu(), new CodeSettingDelegate()];
+    }
+
     // Installed or updated from the phone, the field starts looking for a pasted code in
     // the background, Run closed, for up to a week; Run opening unpaired or a setting
     // changed while it is open adds an hour of quick looks. Paired, it stops.
@@ -109,8 +114,9 @@ function pastedCodeLines() {
 // scrolls past at the runner's real speed. There are no words on it; the pairing code and the
 // account it sends to are the only text, and only before the run.
 //
-// Underneath, the upload is unchanged: unpaired before a run it shows a code to say in the
-// Coach conversation; paired, it sends a sample about every five seconds while running.
+// Underneath: unpaired, it shows nothing about pairing unless the athlete turned on "Show
+// pairing code on the watch" (CodeSetting) or pasted a code in its settings; paired, it sends
+// a sample about every five seconds while running.
 class LiveCoachField extends WatchUi.DataField {
     static const SAMPLES_PATH = "/v1/live-run/samples";
 
@@ -123,7 +129,9 @@ class LiveCoachField extends WatchUi.DataField {
         LINK_RETRY,
         LINK_NONE,
         LINK_FAILING,
-        LINK_BROKEN
+        LINK_BROKEN,
+        // Unpaired with the code switched off: nothing about pairing is drawn.
+        LINK_HIDDEN
     }
 
     private var server = null;
@@ -250,6 +258,10 @@ class LiveCoachField extends WatchUi.DataField {
             return;
         }
         code = null;
+        // Paired, the switch has done its job; whoever pairs next turns it on again.
+        if (CodeSetting.on()) {
+            CodeSetting.set(false);
+        }
         if (timer == Activity.TIMER_STATE_OFF) {
             up.changeTo("ended", now, ticks);
         } else if (timer == Activity.TIMER_STATE_STOPPED || timer == Activity.TIMER_STATE_PAUSED) {
@@ -305,10 +317,21 @@ class LiveCoachField extends WatchUi.DataField {
         };
     }
 
-    // Pairing happens before a run starts. A field that is not paired during a run sends
-    // nothing; a code from before the start is not polled any more, so it is not shown either.
+    // Whether "Show pairing code on the watch" is on. The demo shows its code regardless.
+    function codeSwitchedOn() {
+        return CodeSetting.on();
+    }
+
+    // Pairing happens before a run starts, and only when the athlete asked for the code:
+    // switched off, the field asks for nothing and shows nothing about pairing. A field that
+    // is not paired during a run sends nothing; a code from before the start is not polled
+    // any more, so it is not shown either.
     function unpaired(beforeRun, ticks) as Void {
         code = null;
+        if (!codeSwitchedOn()) {
+            link = LINK_HIDDEN;
+            return;
+        }
         if (!beforeRun) {
             link = LINK_NONE;
             return;
@@ -413,7 +436,7 @@ class LiveCoachField extends WatchUi.DataField {
 
     // Beside the trail: three dots while a code is asked for, a link icon for a paired account
     // with no address, and a crossed-out link when pairing is resting or failing, or when
-    // uploads have failed for 30 seconds during the run.
+    // uploads have failed for 30 seconds during the run. Nothing while the code is switched off.
     private function drawLink(p as Painter) as Void {
         if (link == LINK_CONNECTING) {
             Face.waiting(p, 316, 352, (System.getTimer() / 1000).toNumber());

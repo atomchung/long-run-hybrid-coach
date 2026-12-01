@@ -53,6 +53,14 @@ class BetaBuildTest(unittest.TestCase):
                 with unittest.mock.patch("sys.stderr"):
                     build.main()
 
+    def test_a_test_deployment_names_its_own_connector_url_in_the_settings(self):
+        text = (ROOT / "resources" / "settings" / "properties.xml").read_text(encoding="utf-8")
+        moved = build.with_connector(text, "https://staging.example.com")
+        self.assertIn(">https://staging.example.com/mcp<", moved)
+        self.assertNotIn("mcp.paceandstaystrong.com", moved)
+        with self.assertRaises(ValueError):
+            build.with_connector(moved, "https://other.example.com")
+
     def test_a_manifest_without_the_store_id_is_refused(self):
         with self.assertRaises(ValueError):
             build.beta_manifest("<iq:products></iq:products>", ["fr57047mm"])
