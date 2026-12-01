@@ -151,7 +151,8 @@
         "primary_goal",
         "maintenance_goal",
         "measurement_protocol",
-        "measurement"
+        "measurement",
+        "serves"
       ],
       "properties": {
         "plan_id": {
@@ -202,6 +203,18 @@
               "type": "string",
               "minLength": 1
             }
+          }
+        },
+        "serves": {
+          "description": "The metrics of the long-term goals this cycle serves, as PlanState stores them (issue #575): null when the plan does not say, an empty list when it says the cycle serves none.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
           }
         }
       }

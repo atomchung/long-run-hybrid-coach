@@ -3023,6 +3023,9 @@ def assemble_context(
         # exactly, so whether either reading is in yet is an observation and lives in
         # `measurement_evidence` beside the other observations.
         "measurement": (plan["goal"].get("measurement") or None),
+        # Which long-term goals this cycle serves, as the plan stores them: null when the
+        # plan does not say, an empty list when it says it serves none. Never `or None`.
+        "serves": plan["goal"].get("serves"),
     }
 
     # The athlete's week runs Monday to Sunday. No other window in this context does:

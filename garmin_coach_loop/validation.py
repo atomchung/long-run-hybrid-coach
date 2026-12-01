@@ -2213,6 +2213,7 @@ def validate_coach_context(context: dict[str, Any]) -> dict[str, Any]:
             "maintenance_goal",
             "measurement_protocol",
             "measurement",
+            "serves",
         ),
         errors,
     )
@@ -2234,6 +2235,10 @@ def validate_coach_context(context: dict[str, Any]) -> dict[str, Any]:
             ("reference_session_id", "measurement_week_start", "compare"),
             errors,
         )
+    # Present and nullable like measurement: null says the plan does not state which
+    # long-term goal the cycle serves, an empty list says it serves none.
+    if goal.get("serves") is not None:
+        _string_array(goal["serves"], "context.goal_context.serves", errors)
     _validate_measurement_evidence(context, goal, errors)
 
     # The natural-week and cycle coordinates a review is framed on. Dates only: which week
@@ -3356,8 +3361,13 @@ def validate_plan_state(plan: dict[str, Any]) -> dict[str, Any]:
         errors,
         # Optional so a cycle already in flight, which declared its protocol in prose
         # before any of this existed, is not invalidated by the change (issue #13).
-        optional=("measurement",),
+        optional=("measurement", "serves"),
     )
+    # Optional so every plan written before the field stays valid. Absent is "not
+    # stated"; an empty list is "serves none". Whether a name is on the athlete's
+    # long-term list is a warning at preparation, never a plan error.
+    if "serves" in goal:
+        _string_array(goal["serves"], "plan.goal.serves", errors)
     _nonempty(goal.get("outcome"), "plan.goal.outcome", errors)
     _nonempty(goal.get("measurement_protocol"), "plan.goal.measurement_protocol", errors)
 
@@ -3580,6 +3590,8 @@ def _expected_goal_context(plan: dict[str, Any]) -> dict[str, Any]:
         # Verbatim, and bound like the rest: a review reading a measurement the plan no
         # longer declares would be judging the outcome against a protocol nobody set.
         "measurement": goal.get("measurement") or None,
+        # As stored: absent is null (not stated), an empty list stays an empty list.
+        "serves": goal.get("serves"),
     }
 
 
@@ -4908,6 +4920,33 @@ def _check_athlete_activity_match_semantics(
         errors.append("athlete confirmation requires the probable activity to be completed")
 
 
+def _unlinked_serves_warnings(context: dict[str, Any], after: dict[str, Any]) -> list[str]:
+    """Name each ``plan.goal.serves`` entry that is not on the athlete's long-term list.
+
+    A warning and never an error: the list is written by a separate act, so a cycle may
+    name a goal the athlete has not recorded yet, and the model decides what to do with
+    that. Identity is the list's own (``statement_key``), so case, punctuation and
+    spacing do not make a listed goal look unlinked.
+    """
+    # Imported here because athlete_evidence imports this module at load time.
+    from .athlete_evidence import statement_key
+
+    serves = (after.get("goal") or {}).get("serves")
+    if not isinstance(serves, list):
+        return []
+    goals = (context.get("long_term_goals") or {}).get("goals")
+    listed = {
+        statement_key(goal["metric"])
+        for goal in (goals if isinstance(goals, list) else [])
+        if isinstance(goal, dict) and isinstance(goal.get("metric"), str)
+    }
+    return [
+        f"plan.goal.serves names {metric!r}, which is not on the long-term goal list"
+        for metric in serves
+        if isinstance(metric, str) and statement_key(metric) not in listed
+    ]
+
+
 def validate_bundle(
     context: dict[str, Any],
     before: dict[str, Any],
@@ -4924,6 +4963,8 @@ def validate_bundle(
     }
     errors = [f"{name}: {error}" for name, report in reports.items() for error in report["errors"]]
     warnings = [f"{name}: {warning}" for name, report in reports.items() for warning in report["warnings"]]
+
+    warnings.extend(_unlinked_serves_warnings(context, after))
 
     plan_id = before.get("plan_id")
     if after.get("plan_id") != plan_id or event.get("plan_id") != plan_id:

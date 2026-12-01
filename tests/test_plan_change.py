@@ -1611,6 +1611,47 @@ class WeekAndCycleAreSeparateDecisionsTests(PlanChangeTestCase):
         self.assertEqual("2026-08-14", projection["preview"]["sessions"][0]["after"]["scheduled_date"])
         self.assertEqual(self.before["version"] + 1, projection["after_plan"]["version"])
 
+    def test_goal_serves_is_replaced_with_the_goal_like_a_measurement(self):
+        """Restating a goal without `serves` drops it, exactly as it drops `measurement`."""
+        with_serves = {**self.before["goal"], "serves": ["VO2max"]}
+        self.before["goal"] = with_serves
+
+        kept = self.project(coaching_request(decision_scope="cycle", goal=with_serves))
+        omitted = self.project(coaching_request(
+            decision_scope="cycle", goal={**with_serves, "serves": None}
+        ))
+        restated_bare = self.project(coaching_request(
+            decision_scope="cycle",
+            goal={k: v for k, v in with_serves.items() if k != "serves"},
+        ))
+
+        self.assertEqual(["VO2max"], kept["after_plan"]["goal"]["serves"])
+        self.assertNotIn("serves", omitted["after_plan"]["goal"])
+        self.assertNotIn("serves", restated_bare["after_plan"]["goal"])
+
+    def test_plan_validation_takes_absent_and_empty_serves_and_refuses_other_shapes(self):
+        self.assertNotIn("serves", self.before["goal"])
+        self.assertEqual([], validate_plan_state(self.before)["errors"])
+        for good in ([], ["VO2max"]):
+            with self.subTest(serves=good):
+                plan = copy.deepcopy(self.before)
+                plan["goal"]["serves"] = good
+                self.assertEqual([], validate_plan_state(plan)["errors"])
+        for bad in (None, "VO2max", [3], [""], ["VO2max", "VO2max"]):
+            with self.subTest(serves=bad):
+                plan = copy.deepcopy(self.before)
+                plan["goal"]["serves"] = bad
+                self.assertEqual("blocked", validate_plan_state(plan)["status"])
+
+    def test_goal_serves_must_be_a_list_of_distinct_names(self):
+        for bad in ("VO2max", [3], ["VO2max", "VO2max"], [""]):
+            with self.subTest(serves=bad), self.assertRaisesRegex(
+                ChangeRequestError, "change_request.goal.serves"
+            ):
+                self.project(coaching_request(
+                    decision_scope="cycle", goal={**self.before["goal"], "serves": bad}
+                ))
+
     def test_explicit_week_cannot_change_a_cycle_even_with_the_week_untouched(self):
         for field, value in (("cycle", {"primary_adaptation": "vo2"}),
                              ("goal", {**self.before["goal"], "outcome": "新目標"})):

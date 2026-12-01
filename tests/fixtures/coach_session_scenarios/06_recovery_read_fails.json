@@ -330,7 +330,8 @@
         "measurement_protocol": "Repeat the same controlled 5K route in comparable conditions at Day 0 and Day 28",
         "plan_id": "fixture-plan-001",
         "plan_version": 1,
-        "primary_goal": "threshold — improve repeatable 5K performance while maintaining lower-body strength"
+        "primary_goal": "threshold — improve repeatable 5K performance while maintaining lower-body strength",
+        "serves": null
       },
       "long_term_goals": null,
       "measurement_evidence": null,

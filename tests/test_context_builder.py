@@ -480,6 +480,7 @@ class ContextBuilderTests(unittest.TestCase):
                     # This fixture's cycle declares its protocol in prose only, which is
                     # the state every cycle written before #13 is in. Null says so.
                     "measurement": None,
+                    "serves": None,
                 },
                 context["goal_context"],
             )

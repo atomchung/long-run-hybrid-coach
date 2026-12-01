@@ -55,6 +55,10 @@ _MEASUREMENT = (
     "session is one this same request is creating, and its id is derived after the "
     "request is read"
 )
+_SERVES = (
+    "a first plan states no `serves`; it is declared at a later decision, and the "
+    "warning for a name off the long-term list reads a context a first plan does not have"
+)
 _PLAN_OPAQUE = (
     "first-plan copies plan as an object; validate_plan_state owns the kind-specific "
     "shape after projection"
@@ -143,6 +147,7 @@ FIRST_PLAN_INVENTORY: dict[tuple[Any, ...], dict[str, tuple[str, str]]] = {
         "outcome": _d(ACCEPTED, "carried"),
         "measurement_protocol": _d(ACCEPTED, "carried"),
         "measurement": _d(FORBIDDEN, _MEASUREMENT),
+        "serves": _d(FORBIDDEN, _SERVES),
     },
     ("change_request", "goal", "measurement"): {
         "reference_session_id": _d(FORBIDDEN, _MEASUREMENT),
@@ -384,7 +389,7 @@ RUNTIME_KNOWN: dict[tuple[Any, ...], frozenset[str]] = {
     ),
     ("change_request", "availability"): frozenset(plan_init._AVAILABILITY_FIELDS),
     ("change_request", "evidence", "[]"): frozenset(("field", "observation")),
-    ("change_request", "goal"): frozenset(("outcome", "measurement_protocol", "measurement")),
+    ("change_request", "goal"): frozenset(("outcome", "measurement_protocol", "measurement", "serves")),
     ("change_request", "goal", "measurement"): frozenset(plan_change._MEASUREMENT_FIELDS),
     ("change_request", "goal_effect"): frozenset(("week", "cycle")),
     ("change_request", "cycle"): frozenset(
