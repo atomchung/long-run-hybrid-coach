@@ -9,5 +9,8 @@
         <property id="setupUrl" type="string">https://paceandstaystrong.com/#setup</property>
         <property id="pairingCode" type="string"></property>
         <property id="showPairingCode" type="boolean">false</property>
+        <!-- Written by the field each time it starts (source/AppVersion.mc), so the settings
+             show the version on the watch rather than the store's newest. -->
+        <property id="appVersion" type="string"></property>
     </properties>
 </resources>
