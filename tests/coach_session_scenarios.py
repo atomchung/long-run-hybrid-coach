@@ -64,6 +64,7 @@ from garmin_coach_loop import store as store_module
 from garmin_coach_loop import validation as validation_module
 from garmin_coach_loop.context_core import ContextBuildError
 from garmin_coach_loop.gateway import CoachGateway, GatewayConfig
+from garmin_coach_loop.live_run import LiveRunStore
 from garmin_coach_loop.prescription import render_prescription
 
 from garmin_coach_loop.source_intervals import ProviderResponse
@@ -1818,6 +1819,9 @@ class Scenario:
     seed_store: Callable[[Path, dict[str, Any], dt.datetime], None] | None = None
     seed_evidence: Callable[[Path], None] | None = None
     wrap_fetch: Callable[[FakeIntervals], Callable] | None = None
+    # What a paired watch sent before this read, put in front of it the way the gateway
+    # does for every read of an account with a watch.
+    watch_samples: Callable[[dt.datetime], list[dict[str, Any]]] | None = None
 
 
 def _with_run_settings(fake: FakeIntervals) -> None:
@@ -1836,6 +1840,43 @@ def _configure(*steps: Callable[[FakeIntervals], None]) -> Callable[[FakeInterva
             step(fake)
 
     return apply
+
+
+def interval_session_on_the_watch(now: dt.datetime) -> list[dict[str, Any]]:
+    """Thursday's 5x1 km session as the PacePal Run field sent it, ending eight minutes ago.
+
+    Five-second samples through a 12-minute warm-up, five 1 km repetitions near 6:00/km
+    with 2-minute jogs, and an 8-minute cool-down, then the end the field sends at the
+    save. The step count is the watch's own: warm-up, ten repetition and jog steps,
+    cool-down.
+    """
+    phases = [(720, 2.38, 128, 82)]
+    for _ in range(5):
+        phases += [(360, 2.78, 160, 90), (120, 2.0, 141, 80)]
+    phases.append((480, 2.3, 131, 81))
+    total = sum(seconds for seconds, *_ in phases)
+    start = int(now.timestamp()) - 8 * 60 - total - 3
+    samples: list[dict[str, Any]] = []
+    seq = timer_ms = 0
+    metres = 0.0
+    for done, (seconds, speed, heart_rate, cadence) in enumerate(phases):
+        for _ in range(seconds // 5):
+            seq += 1
+            timer_ms += 5000
+            metres += speed * 5
+            samples.append({
+                "session_id": "scenario-run", "seq": seq, "observed_at": start + timer_ms // 1000,
+                "state": "running", "heart_rate_bpm": heart_rate, "cadence_rpm": cadence,
+                "speed_mps": speed, "timer_ms": timer_ms, "distance_m": round(metres, 1),
+                "altitude_m": 12.0, "ascent_m": 0, "descent_m": 0, "power_w": None,
+                "steps_done": done,
+            })
+    samples.append({
+        "session_id": "scenario-run", "seq": seq + 1, "observed_at": start + total + 3,
+        "state": "ended", "heart_rate_bpm": None, "cadence_rpm": None, "speed_mps": None,
+        "timer_ms": timer_ms, "distance_m": round(metres, 1), "steps_done": len(phases),
+    })
+    return samples
 
 
 def _activities(*rows: dict[str, Any]) -> Callable[[FakeIntervals], None]:
@@ -3252,6 +3293,29 @@ def scenarios() -> list[Scenario]:
             seed_store=roll_the_week_to_the_measurement_week,
             seed_evidence=seed_a_half_marathon_goal_only,
         ),
+        # Pinned by no frozen A/B arm. The only read here a paired watch sends a run into.
+        Scenario(
+            name="38_revisit_today__a_run_only_the_watch_has",
+            modes=("revisit_today",),
+            purpose=(
+                "Eight minutes after Thursday's 5x1 km session ends. The PacePal Run field "
+                "sent the whole run; Intervals has not listed it, and its latest run is "
+                "Tuesday's easy run"
+            ),
+            now=NOW_TODAY,
+            plan=publishable_plan,
+            body={},
+            configure_fake=_configure(
+                _with_run_settings,
+                _activities(
+                    activity_row(
+                        "i-easy-tue", "2026-08-11", minutes=52, distance_m=8000,
+                        avg_speed=2.56, hr=138,
+                    )
+                ),
+            ),
+            watch_samples=interval_session_on_the_watch,
+        ),
     ]
 
 
@@ -3341,6 +3405,12 @@ def run_response(
                 "message": str(exc),
                 "upstream_status": exc.upstream_status,
             }
+        if response is not None and scenario.watch_samples is not None:
+            at = scenario.now.timestamp()
+            gateway.live_runs = LiveRunStore(clock=lambda: at, monotonic=lambda: 0.0)
+            for sample in scenario.watch_samples(scenario.now):
+                gateway.live_runs.ingest(OWNER_ID, sample)
+            response = gateway._with_watch_run(OWNER_ID, response)
         sent = [f"{method} {_endpoint(url)}" for method, url in fake.calls]
         _require_step_files_last(sent, response)
         # Sorted, duplicates kept: a build sends its independent requests together (issue

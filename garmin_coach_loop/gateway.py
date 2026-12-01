@@ -106,7 +106,7 @@ from .delivery import (
     withdraw_approved_set,
 )
 from . import owner_data
-from .live_run import LiveRunStore, planned_steps_for_day
+from .live_run import LiveRunStore, hand_off, planned_steps_for_day
 from .rate_limit import RateLimiter
 from .identity import (
     WATCH_PAIRING_INVALID,
@@ -2866,13 +2866,7 @@ class CoachGateway:
                 if disclosure is not None:
                     answer = {**answer, "client_disclosure": disclosure}
             if kind in {"session", "state"} and self.config.watch_pairing:
-                # Beside the answer, never inside the context: no count, plan match or
-                # delivery reads it, and nothing writes it to the store. Present for an
-                # account with a paired watch -- null while no run is held -- and absent
-                # for every other account, whose reads stay what they were.
-                recap = self.live_runs.recap(owner_id)
-                if recap is not None or self._watch_paired(owner_id):
-                    answer = {**answer, "watch_run": recap}
+                answer = self._with_watch_run(owner_id, answer)
             _refuse_oversized_read(kind, answer)
             return answer
         except GatewayError:
@@ -3106,6 +3100,31 @@ class CoachGateway:
                 HTTPStatus.TOO_MANY_REQUESTS, "rate_limited", headers={"Retry-After": str(wait)}
             )
         return owner_id
+
+    def _with_watch_run(self, owner_id: str, answer: dict[str, Any]) -> dict[str, Any]:
+        """One read with the athlete's latest watch run put in front of it.
+
+        Beside the answer, never inside the context: no count, plan match or delivery reads
+        it, and nothing writes it to the store. Present for an account with a paired watch
+        -- null while no run is held -- and absent for every other account, whose reads
+        stay what they were. First, so a run only the watch has is the first thing read
+        rather than the last; ``live_run.hand_off`` decides how much of it this read needs.
+        """
+        recap = self.live_runs.recap(owner_id)
+        if recap is None and not self._watch_paired(owner_id):
+            return answer
+        return {"watch_run": hand_off(recap, self._built_context(owner_id, answer)), **answer}
+
+    def _built_context(self, owner_id: str, answer: dict[str, Any]) -> dict[str, Any] | None:
+        """The whole context this read built and returned, or ``None`` when it built none.
+
+        Only this read's own: a context held from an earlier read would answer "is this run
+        in Intervals yet" from before the sync that may since have happened.
+        """
+        context_id = answer.get("context_id")
+        if not isinstance(context_id, str) or not context_id:
+            return None
+        return self._retained_context(owner_id, context_id=context_id)
 
     def _watch_paired(self, owner_id: str) -> bool:
         """Whether this account has a paired watch; a registry it cannot read says no."""
