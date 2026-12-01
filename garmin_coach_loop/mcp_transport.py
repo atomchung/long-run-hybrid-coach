@@ -662,7 +662,7 @@ _COACH_CHANGE_REQUEST: dict[str, Any] = {
             "type": "object",
             "description": (
                 "Send with cycle scope when the outcome or measurement changes; both prose fields "
-                "are then required. It replaces the goal whole, so a measurement that "
+                "are then required. It replaces the goal whole, so a measurement or serves that "
                 "still holds has to be restated with it."
             ),
             "required": ["outcome", "measurement_protocol"],
@@ -670,6 +670,14 @@ _COACH_CHANGE_REQUEST: dict[str, Any] = {
                 "outcome": {"type": "string"},
                 "measurement_protocol": {"type": "string"},
                 "measurement": _MEASUREMENT,
+                "serves": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": (
+                        "The metric of each long-term goal this cycle serves, as the "
+                        "long-term goal list holds it. An empty list says it serves none."
+                    ),
+                },
             },
         },
         "cycle": {

@@ -73,12 +73,16 @@ STORE_SCHEMA_VERSION = "1.0"
 # it, which travels to Intervals inside the delivered description. Optional, and the bump
 # is for the reason 3, 4 and 5 were: `validate_plan_state` refuses an unexpected key on a
 # session, so one plan carrying a note is one store an older checkout cannot open at all.
+# 7 (issue #575): `plan.goal` may carry `serves`, the metrics of the long-term goals the
+# cycle serves, an empty list meaning none. Optional, and the bump is for the reason 3
+# to 6 were: `validate_plan_state` refuses an unexpected key in `goal`, so one plan
+# carrying it is one store an older checkout cannot open at all.
 #
 # Optional `initialization_availability` on the initial commit receipt (issue #281) is
 # recovery bookkeeping for the post-commit availability write, the same way
 # `confirmed_delivery` is bookkeeping for calendar effects. It is not a PlanState field
 # and does not move this number.
-WRITER_CONTRACT_VERSION = 6
+WRITER_CONTRACT_VERSION = 7
 
 # One delivery may be writing to Intervals at a time, and while it is, the plan it was
 # bound to may not change underneath it (archived issue #110). The reservation lives in a file

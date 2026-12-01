@@ -102,6 +102,7 @@ _CYCLE_FIELDS = (
 )
 _WEEK_FIELDS = ("start", "intent")
 _OUTLOOK_FIELDS = ("week_start", "intent", "key_sessions", "relation_to_primary")
+_GOAL_OPTIONAL = ("measurement", "serves")
 _MEASUREMENT_FIELDS = ("reference_session_id", "measurement_week_start", "compare")
 
 # No operation accepts `prescription`: it is rendered from `plan` (archived issue #93), so a
@@ -392,7 +393,7 @@ def _apply_goal(after: dict[str, Any], value: Any) -> None:
     if value is None:
         return
     goal = _object(value, "change_request.goal")
-    _keys(goal, "change_request.goal", ("outcome", "measurement_protocol"), ("measurement",))
+    _keys(goal, "change_request.goal", ("outcome", "measurement_protocol"), _GOAL_OPTIONAL)
     rewritten = {
         "outcome": _text(goal.get("outcome"), "change_request.goal.outcome"),
         "measurement_protocol": _text(
@@ -403,7 +404,17 @@ def _apply_goal(after: dict[str, Any], value: Any) -> None:
         rewritten["measurement"] = _measurement(
             goal["measurement"], "change_request.goal.measurement"
         )
+    if goal.get("serves") is not None:
+        rewritten["serves"] = _serves(goal["serves"], "change_request.goal.serves")
     after["goal"] = rewritten
+
+
+def _serves(value: Any, field: str) -> list[str]:
+    """The long-term goal metrics a cycle serves; an empty list says it serves none."""
+    metrics = _text_array(value, field)
+    if len(set(metrics)) != len(metrics):
+        raise ChangeRequestError(f"{field} must not repeat a metric")
+    return metrics
 
 
 def _apply_cycle(after: dict[str, Any], value: Any) -> None:
@@ -955,9 +966,10 @@ def _nullable_text(value, field):
 def _check_direction_fields(request, errors):
     """Request-only fields; stored-week refusal stays in the projection below."""
     specs = {
-        "goal": (("outcome", "measurement_protocol"), ("measurement",), {
+        "goal": (("outcome", "measurement_protocol"), _GOAL_OPTIONAL, {
             "outcome": _text, "measurement_protocol": _text,
             "measurement": lambda v, f: None if v is None else _measurement(v, f),
+            "serves": lambda v, f: None if v is None else _serves(v, f),
         }),
         "week": ((), _WEEK_FIELDS, {"start": _date, "intent": _text}),
         "cycle": ((), _CYCLE_FIELDS, {

@@ -1,5 +1,5 @@
 {
-  "context_hash": "a4b625a8b0606d2e5b11c0a0e7bd506f565fa8b3eaaa75188f7e01dc74f1e872",
+  "context_hash": "161c0ccd77d31235d29d1ebd609b3c3a7c8a4f5f3e452a92f271c638d7ee28d7",
   "created_at": "2026-08-13T07:45:00+08:00",
   "event_hash": "ccea7a54eb5dd8fe2e8522662f962e14d8329135ee4e1f6343db69774ac4f41a",
   "event_id": "fixture-decision-2026-08-13-001",
@@ -7,7 +7,7 @@
   "plan_hash": "4a5c536ad728007152c9ebed0b048de9f5f899be58d28b352b61e50d798f2654",
   "plan_id": "fixture-plan-001",
   "plan_version": 2,
-  "receipt_hash": "155620a68f960b27a753f3c60b72d05a4d29a5a6541ba61620c86dc5e88db1de",
+  "receipt_hash": "b0bd9b8e0630e0b5c68ef1c9daea4bc3996c80494c4d521a1c715c3ff7c3a21b",
   "schema_version": "1.0",
   "sequence": 2
 }

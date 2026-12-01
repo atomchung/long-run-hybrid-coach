@@ -226,6 +226,58 @@ class TheIndexSaysWhatIsMissingTests(unittest.TestCase):
     def test_a_read_of_everything_has_no_index_at_all(self):
         self.assertIsNone(evidence_index(self.context, ALL_GROUPS))
 
+    def _counted(self, field: str, value: dict) -> set:
+        """The `rows` every withheld group reports for one field."""
+        context = {key: item for key, item in self.context.items()}
+        context[field] = value
+        index = evidence_index(context, ("records",))
+        return {
+            entry["rows"]
+            for group in index["not_loaded"]
+            for entry in group["holds"]
+            if entry["field"] == field
+        }
+
+    def test_the_column_names_beside_the_rows_are_not_counted_as_rows(self):
+        """Issue #596: a field's `*_fields` list names its columns and is not a row.
+
+        Each field below carries fewer rows than it has column names, which is the case
+        the longest-list rule got wrong: the index then said the field held as many rows
+        as it has columns.
+        """
+        cases = {
+            "step_execution": {
+                "row_fields": ["pass", "timer_sec", "distance_m", "pace_sec_per_km",
+                               "average_hr", "max_hr"],
+                "sessions": [{"activity_id": f"a{n}"} for n in range(3)],
+            },
+            "best_efforts": {
+                "effort_fields": ["distance_m", "pace_sec_per_km", "date", "activity_id",
+                                  "recorded_indoors"],
+                "efforts": [{"distance_m": 1000}, {"distance_m": 5000}, {"distance_m": 10000}],
+            },
+            "weekly_training": {
+                "row_fields": ["week_start", "sport", "sessions", "minutes",
+                               "sessions_missing_minutes"],
+                "rows": [["2026-08-03", "run", 3, 120, 0], ["2026-08-10", "run", 3, 130, 0],
+                         ["2026-08-17", "run", 2, 90, 0]],
+                "unmapped_rows": [],
+            },
+        }
+        for field, value in cases.items():
+            with self.subTest(field=field):
+                self.assertEqual({3}, self._counted(field, value))
+
+    def test_a_field_with_two_row_lists_is_still_counted_by_its_longest(self):
+        """False-positive control: only column-name lists leave the count."""
+        value = {
+            "row_fields": ["a", "b"],
+            "rows": [[1, 2]] * 2,
+            "unmapped_rows": [[1, 2]] * 4,
+        }
+
+        self.assertEqual({4}, self._counted("weekly_training", value))
+
 
 class ExpandingReturnsTheSameEvidenceTests(unittest.TestCase):
     @classmethod

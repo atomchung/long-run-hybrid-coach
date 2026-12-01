@@ -291,7 +291,7 @@ whether the cycle's two readings are in. Without the measurement, progress is
 unproven and nothing substitutes: no wearable proxy, no completion rate.
 `review_frame.cycle_day`, uncapped, which past the cycle length is what says the
 measurement has come due. `cycle_sessions[]` across the block.
-`long_term_goals` — the cycle goal is one 28-day step toward these and is never a
+`long_term_goals` — the cycle goal is one 28-day step toward these (`goal_context.serves` names which) and is never a
 second copy of them.
 
 **Supporting.** `training_history` for the year-scale question `recent_actuals`

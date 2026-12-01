@@ -5129,6 +5129,99 @@ class GatewayDecisionTests(GatewayTestCase):
             for session in after["week"]["sessions"]
         ))
 
+    def _cycle_request(self, **goal_fields: Any) -> dict[str, Any]:
+        return {
+            **copy.deepcopy(WEEKLY_CHANGE),
+            "decision_scope": "cycle",
+            "goal": {**self.before["goal"], **goal_fields},
+        }
+
+    def _state_long_term_goal(self, metric: str) -> None:
+        """Stated first, then read: the context a change is reasoned from must carry it."""
+        athlete_evidence.record_long_term_goal(
+            self.state_dir, metric=metric, target="50", now=NOW
+        )
+        _, session = self.route("session", body={"read": "all", "all_clear": True}, token=TOKEN_A)
+        self.context = session["context"]
+
+    def _prepare_and_apply(self, request: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+        status, prepared = self.prepare(request)
+        self.assertEqual(200, status, prepared)
+        status, applied = self.apply(prepared["proposal"])
+        self.assertEqual(200, status, applied)
+        return prepared, applied
+
+    @staticmethod
+    def _serves_warnings(prepared: dict[str, Any]) -> list[str]:
+        """Only this field's warnings: the fixture week already carries unrelated ones."""
+        return [warning for warning in prepared["warnings"] if "serves" in warning]
+
+    def _goal_context_serves(self) -> Any:
+        _, session = self.route("session", body={"read": "all", "all_clear": True}, token=TOKEN_A)
+        return session["context"]["goal_context"]["serves"]
+
+    def test_a_cycle_goal_naming_a_listed_goal_survives_prepare_apply_and_a_reopen(self):
+        self._state_long_term_goal("VO2max")
+
+        prepared, _ = self._prepare_and_apply(self._cycle_request(serves=["VO2max"]))
+
+        self.assertEqual([], self._serves_warnings(prepared))
+        self.assertEqual(["VO2max"], prepared["preview"]["goal"]["after"]["serves"])
+        reopened = read_current_plan(self.state_dir)["current_plan"]
+        self.assertEqual(["VO2max"], reopened["goal"]["serves"])
+        self.assertEqual("passed", doctor_store(self.state_dir)["status"])
+        self.assertEqual(["VO2max"], self._goal_context_serves())
+
+    def test_a_plan_that_does_not_say_what_it_serves_reads_null_not_empty(self):
+        self.assertNotIn("serves", self.before["goal"])
+        self.assertIsNone(self.context["goal_context"]["serves"])
+
+        self._prepare_and_apply(self._cycle_request())
+
+        self.assertNotIn("serves", read_current_plan(self.state_dir)["current_plan"]["goal"])
+        self.assertIsNone(self._goal_context_serves())
+
+    def test_an_empty_serves_is_kept_as_an_empty_list_not_as_null(self):
+        prepared, _ = self._prepare_and_apply(self._cycle_request(serves=[]))
+
+        self.assertEqual([], self._serves_warnings(prepared))
+        self.assertEqual([], read_current_plan(self.state_dir)["current_plan"]["goal"]["serves"])
+        self.assertEqual([], self._goal_context_serves())
+
+    def test_a_serves_name_off_the_list_warns_and_the_decision_still_applies(self):
+        self._state_long_term_goal("VO2max")
+
+        prepared, _ = self._prepare_and_apply(self._cycle_request(serves=["VO2max", "半馬完賽"]))
+
+        self.assertEqual(1, len(self._serves_warnings(prepared)), prepared["warnings"])
+        self.assertIn("半馬完賽", self._serves_warnings(prepared)[0])
+        self.assertIn("when this session read it", self._serves_warnings(prepared)[0])
+        self.assertNotIn("VO2max", self._serves_warnings(prepared)[0])
+        self.assertEqual(
+            ["VO2max", "半馬完賽"], read_current_plan(self.state_dir)["current_plan"]["goal"]["serves"]
+        )
+
+    def test_a_serves_name_with_no_list_at_all_warns_the_same_way(self):
+        prepared, _ = self._prepare_and_apply(self._cycle_request(serves=["VO2max"]))
+
+        self.assertEqual(1, len(self._serves_warnings(prepared)), prepared["warnings"])
+        self.assertIn("VO2max", self._serves_warnings(prepared)[0])
+
+    def test_the_lists_own_identity_rule_decides_whether_a_name_is_on_it(self):
+        """False-positive control: case, punctuation and spacing do not make a goal unlinked."""
+        self._state_long_term_goal("VO2max")
+        for spelling in ("vo2 max", "VO2-Max", "  VO2MAX "):
+            with self.subTest(spelling=spelling):
+                status, prepared = self.prepare(self._cycle_request(serves=[spelling]))
+                self.assertEqual(200, status, prepared)
+                self.assertEqual([], self._serves_warnings(prepared))
+
+    def test_a_malformed_serves_is_refused_as_a_request_error(self):
+        for bad in ("VO2max", [3], ["VO2max", "VO2max"], [""]):
+            with self.subTest(serves=bad):
+                status, refused = self.prepare(self._cycle_request(serves=bad))
+                self.assertEqual(400, status, refused)
+
     def test_redeclaring_scope_after_preview_requires_confirmation_of_the_new_scope(self):
         request = {**copy.deepcopy(WEEKLY_CHANGE), "decision_scope": "week"}
         status, prepared = self.prepare(request)

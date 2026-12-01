@@ -41,7 +41,8 @@
     "primary_goal": "threshold — improve repeatable 5K performance while maintaining lower-body strength",
     "maintenance_goal": "strength",
     "measurement_protocol": "Repeat the same controlled 5K route in comparable conditions at Day 0 and Day 28",
-    "measurement": null
+    "measurement": null,
+    "serves": null
   },
   "review_frame": {
     "week_start": "2026-08-10",
