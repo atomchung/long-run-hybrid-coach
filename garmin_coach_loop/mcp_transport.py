@@ -751,7 +751,17 @@ _COACH_CHANGE_REQUEST: dict[str, Any] = {
             "description": "Send only the week fields that change.",
             "properties": {
                 "start": {"type": "string"},
-                "intent": {"type": "string"},
+                # Issue #602: a week checked only Monday to Sunday copies a fixed menu
+                # across the seam without seeing it. Asking the intent to say how the
+                # week's last days meet the next week's first named that seam in 3 of 3
+                # answers, against 1 of 3 without it (evals/ab/README.md).
+                "intent": {
+                    "type": "string",
+                    "description": (
+                        "What this week is for, including how its last days meet the "
+                        "first days of the week after it."
+                    ),
+                },
             },
         },
     },

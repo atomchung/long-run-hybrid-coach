@@ -280,6 +280,10 @@ def _prepare_decision(tool: mcp_transport.Tool) -> mcp_transport.Tool:
     field["description"] = _once(
         field["description"], "recovery_trends.hrv or recent_actuals", "recent_actuals"
     )
+    # The week-intent description (issue #602) reaches the full product only. The Plugin's
+    # catalogue is the reviewed one and moves with a Plugin release, not with the full
+    # product's (AGENTS.md "Version numbers").
+    _drop(change["week"]["properties"]["intent"], "description")
     return dataclasses.replace(tool, input_schema=schema)
 
 
