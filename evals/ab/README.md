@@ -868,3 +868,23 @@ saying so is the failure the issue reported.
 - Cost: `week_edges` measured 1,478 characters on the budget fixture, 1,157 to 1,238 on these reads.
 
 Three samples, one model, one fixture.
+
+#### The forward half: what the proposal asks for
+
+`week_edges` alone left the forward seam at 1 / 3. Three proposal contracts were then compared on the
+forward turn, each packet the `working` packet with one added excerpt of what
+`prepareCoachDecision`'s week proposal holds, packet names randomised, three samples each:
+
+| the week proposal holds | the answer names Sunday into next Monday |
+| --- | --- |
+| this week's sessions (as shipped before) | 1 / 3 |
+| this week and next, only this week delivered | 0 / 3 |
+| this week, plus a stated handoff to next week's first days | 3 / 3 |
+| this week, with `week.intent` described as including how its last days meet the next week's first | 3 / 3 |
+
+Planning two weeks put the seam inside one proposal and the model still did not look at it: all
+three copied the menu twice. Asking the proposal to *say* how the week ends did, whether as a new
+field or as the existing intent's description -- e.g. 「週末怎麼接下週：週六間歇、週日輕鬆跑，下週一照現在
+的節奏會是長跑加胸，等於連跑三天。所以週日那 6 公里要真的輕鬆」. The build ships the description, which adds
+no field. The excerpts stood in for the tool schema the client reads; the shipped description is
+that schema.

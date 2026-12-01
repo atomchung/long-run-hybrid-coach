@@ -187,6 +187,9 @@ already in `recent_actuals` and `cycle_sessions` and no answer used them at the 
 (0 of 3 either way); named beside the week, 3 of 3 named the weekend before Monday and
 1 of 3 the Monday after Sunday. Laid out as one undifferentiated date line with the
 cycle's weekly drafts instead, they were not used -- the drafts were copied as settled.
+The Monday after Sunday moved only when the proposal was asked to say it: `week.intent`
+is described as including how the week's last days meet the next week's first (3 of 3);
+planning two weeks at once did not move it (0 of 3).
 
 **Supporting.** `recent_actuals` from `detail_horizon_start`, `segment_execution`
 (28-day window, full detail from 14 days, and only for runs the plan prescribed
