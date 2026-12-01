@@ -394,7 +394,7 @@ class FirstPlanAvailabilityReplayTests(PublicFlowCase):
         self.tool("applyCoachDecision", apply_from_prepare(prepared))
         changed = self.tool(
             "recordAthleteAvailability",
-            {"recurring": {"available_days": ["tue", "thu"]}},
+            {"recurring": {"basis": "athlete_stated", "available_days": ["tue", "thu"]}},
         )
         self.assertEqual(["tue", "thu"], changed["recurring"]["available_days"])
 
@@ -429,7 +429,7 @@ class FirstPlanAvailabilityReplayTests(PublicFlowCase):
         self.gateway._held.clear()
         self.tool(
             "recordAthleteAvailability",
-            {"recurring": {"available_days": ["tue", "thu"]}},
+            {"recurring": {"basis": "athlete_stated", "available_days": ["tue", "thu"]}},
         )
 
         replayed = self.tool("applyCoachDecision", apply_from_prepare(prepared))

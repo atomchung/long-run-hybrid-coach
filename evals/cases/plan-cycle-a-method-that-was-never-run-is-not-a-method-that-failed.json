@@ -31,7 +31,7 @@
     "goal_context.measurement_protocol",
     "goal_context.measurement",
     "long_term_goals.goals[].target",
-    "training_preferences.preferences[].statement",
+    "training_notes.notes[].statement",
     "constraints.week_constraints",
     "recovery_trends.hrv.status",
     "review_frame.cycle_day"

@@ -49,6 +49,58 @@ Carries, and is the only source that carries:
   done as one continuous effort is reported completely by its average pace and
   average heart rate in `recent_actuals`, and reading its auto-laps costs one
   provider request per activity for nothing further.
+- **Every step of the most recent structured runs**, carried as `step_execution`
+  (issues #562, #575): at most three, newest first, inside the provider's six-week
+  activity window and across the cycle boundary. Structured is a property of the plan,
+  never a kind of session: any repeat block, or more than one step with one whose
+  target is not open, so intervals, hill repeats prescribed by effort, a tempo
+  block held to a pace or heart rate between a warm-up and a cool-down are read alike.
+  A one-step run, and a run of open steps with no repeat, are not: their execution is
+  the whole-run average `recent_actuals` holds. A run is the one reconciliation attaches to the session — the provider's
+  pairing, the product's ownership rule or the athlete's confirmation, never the
+  calendar date alone. For a session of an earlier cycle it is the activity that
+  cycle's own decision recorded (the reconciliation or confirmation event in the commit
+  chain); a recorded activity that is not in this read stays recorded and unread
+  rather than being replaced, and only a session the chain records nothing for is
+  matched now, for display. Each session says which in `activity_source`.
+  Each run is read from its original upload: the watch writes every lap under the workout
+  step it was in (FIT lap field `wkt_step_index`), and the product's own step list for
+  that session says which step each index was. The laps are walked against the plan's
+  sequence of step occurrences, so an extra pass, a return to a repeat after the
+  cool-down, or a repeat of a single step (whose passes share one index) is reported
+  as unreadable rather than guessed at. Every step gets one row per pass the watch
+  recorded under it — timer seconds, metres, the pace the watch's average speed gives,
+  average and max heart rate — with laps recorded back to back under one step summed;
+  a cell is null when one of those laps did not record it. Laps recorded after the
+  last lap that carries a workout step are summed into the session's one
+  `after_workout` row, whether the watch marked them as after the workout or gave them
+  no step, so running on after the cool-down is not lost when the run leaves
+  `segment_execution`. Only the original upload
+  carries the index: the FIT file intervals.icu generates on download leaves it empty.
+  The file holds GPS; only lap messages are parsed, and the bytes are dropped. The
+  hosted gateway keeps the aligned rows (never the file) in its own memory for a day,
+  keyed by the owner's store, the activity and the session's steps, so a conversation's
+  later builds do not download them again; a file that read as no steps is not kept, so
+  a truncated download is tried again on the next build. Nothing is written to disk or
+  to the owner store, and the CLI, which keeps nothing between builds, downloads every
+  time. A run read by step is not repeated in `segment_execution`, which keeps the
+  runs that could not be read by step. The `week`, `cycle` and `session_detail` reads
+  carry every session; a read of `today` alone carries the newest and names the others
+  in `omitted`. A run that was attached and could not be read is in `unreadable` with
+  what was observed — a dry provider request budget included, which costs this read
+  and not the build — and with both lists empty no structured run was attached in the
+  window. Verified on Garmin watches only.
+- **Planned versus actual across the cycle boundary** (issue #575). `cycle_sessions`
+  reaches back four weeks from today rather than stopping at the current cycle's first
+  day, and every row names the cycle that prescribed it (`cycle_start`). A row of the
+  current cycle is the only kind a reconciliation or `confirmSessionNotTrained` acts on;
+  an earlier cycle's row is a record, and its activity is the one that cycle recorded,
+  or one matched now for display (`activity_source`). The commit chain is read by cycle
+  start and session id, so a later cycle reusing a session id does not hide the earlier
+  one; reconciliation's own pool stays the current cycle; an athlete's confirmed
+  pairing applies only in the cycle it was made in; and a not-trained statement applies
+  to the session on the date it names. What is not yet enforced: a statement is stored
+  by session id, so a new statement about a reused id replaces the earlier cycle's.
 
 An activity whose `type` the product does not plan — a generic `Workout`, a
 `Walk`, a ski day — never enters `recent_actuals`: nothing matches it to a planned
@@ -60,6 +112,26 @@ of an unplanned type does not read as a week without activity (issue #558). The 
 is null when intervals.icu holds none, and absent from a context built from
 `health.db`, which skips these types without recording them: a source that never
 looked does not say there were none.
+
+`best_efforts` is the provider's own pace curve, read once per build over exactly the
+activity window (`GET /athlete/{id}/pace-curves?type=Run&curves=r.<start>.<end>`,
+verified 2026-11-29): the fastest continuous 1 km, 5 km and 10 km it recorded, each as
+a positional row with its pace, the date, the run it came from and that run's indoor
+flag (issue #563). It exists because the plan's threshold-pace claim was only ever set
+beside whole-run averages in `baseline_evidence`, and a whole-run average of a quality
+session spans its warm-up and every recovery jog. Three things about a row are the
+coach's to weigh and are why the provenance is carried:
+
+- A best effort is the fastest the athlete happened to run, so it reads slower than
+  their ability when nothing in the window was run hard. It is not a race result.
+- Over a distance longer than one repetition, the fastest stretch can sit inside an
+  interval session and include its recoveries. On a real account on 2026-11-29 the
+  42-day 1 km and 3 km bests both came from one interval session.
+- An indoor run rests on the treadmill's distance.
+
+No threshold is derived from the rows and nothing compares them to the claim. A failed
+read is null with its reason in `unknowns`; a read whose curve reaches none of the
+distances is an empty list; a context built from `health.db` leaves the field out.
 
 The complete wellness record for one day (2026-08-11) is: sleep duration,
 quality and score; `hrv_rmssd`; `resting_hr`; `weight`; `steps`; `ctl` and
@@ -184,6 +256,7 @@ Everything in it is something neither provider above can ever answer:
 | The athlete's own IANA timezone | Intervals holds dates, not the zone the athlete reads them in. It was a deployment constant, so a second athlete lived in the deployment's day. |
 | The language their prescriptions are written in | Nothing measures it, and the sentence reaches their watch, so a wrong guess is a plan they cannot read. |
 | Which weekdays the athlete can train, as a recurring default plus per-week overrides | Both providers are records of what happened. Neither knows what next Tuesday looks like. |
+| The athlete's habits beside those days: about how much time a week (`weekly_hours`), which sports (`sports`), each slot with its `basis` and when it was recorded, stored in their own `training_habits` container | Only what the schedule cannot tell. A slot is the athlete's word (`athlete_stated`) or what the coach read from recent weeks and said so (`observed_from_training`). How often each sport is trained and which day carries what are the schedule, read from `weekly_training`, not stored here (issue #575). |
 | Athlete-reported per-set `weight_kg`, `assist_kg`, `reps`, `rpe`, `notes` | Same structural gap as `strength_log` — no provider supplies load — but reachable without a local database. |
 | Athlete-stated `weight_kg` and `body_fat_pct`, one record per day | The Apple body-composition rows above are one machine's `health.db`, so a hosted athlete has no path to them at all. A number read off a scale needs none. |
 | A session the athlete trained that no device recorded: sport, duration, optional distance, 1-5 feel, note | Intervals holds what a watch uploaded. A pool without one, a hotel treadmill or a hike is training that no provider will ever have. It stays beside `recent_actuals` and never enters it — see below. |
@@ -191,7 +264,7 @@ Everything in it is something neither provider above can ever answer:
 | Training that predates the Intervals connection, out of a file the athlete uploads | Intervals holds one account's history from the day it was connected. Everything before that lives in a Garmin, Strava or Apple export the athlete still has, and no provider read will ever reach it (issue #101). |
 | What the athlete is training for beyond this cycle: `metric`, `target`, optional `target_date` | An aim is not an observation, so no provider records one. It also outlives the 28-day cycle, which is why it is not in PlanState: the cycle's own `goal` is a milestone toward it, and would take the target with it when the cycle closed. |
 | How the athlete says they felt on a day: the sentence and its date, last two weeks | A wearable reports a readiness figure; nothing measures "我覺得很累". It used to live only inside the conversation it was said in, so three consecutive weeks of it read exactly like a first (issue #188). Stored as the words rather than a score — a subjective feeling translated into a number is what `recovery_signals` refuses, and this is the sentence that ban was protecting. Symptoms are not here: those are `red_flags`, which limit the day deterministically. |
-| How the athlete says they like to train: `topic`, `statement` | Both providers show what was trained, never that it was meant. A Sunday long run read out of history is an inference the coach may weigh; that the athlete *asked* for Sunday is a fact only they can supply — and only their own statement writes it here. |
+| A note for a period: `topic`, `statement`, `starts_on`, `review_on` | An arrangement the athlete plans around: a break, travel, a busy stretch, a stretch of doing less, a standing instruction about how they train or record. No provider holds it or the day it ends. A note recorded before notes had dates reads as one that started the day it was recorded, with no review day; a note with no review day stands until restated or removed and is read whenever a cycle is planned (issue #575). Pain or a symptom today is the session's `red_flags`, not a note. |
 | What this week is, beyond which days: the `note` on an availability week statement | Travel, a hotel gym, a work week that will run late. Scoped to one week and gone with it, which is what keeps a temporary constraint from silently becoming a standing habit. |
 
 ### An upload is a fourth reader, not a fourth store

@@ -263,6 +263,32 @@ class RefusalTests(unittest.TestCase):
             self.assertNotIn(guidance, subjective)
         self.assertNotIn("never ask for or record", NO_HEALTH.instructions())
 
+    def test_the_note_tool_names_no_category_the_plugin_entry_does_not_collect(self):
+        """Issue #575: a note for a period is an arrangement, never a health record.
+
+        The Plugin entry's served text for recordTrainingPreference -- its description and
+        every field description -- names no symptom, injury or other health category, and
+        points at no red_flags field it does not serve. The full product keeps the one
+        positive sentence that sends pain or a symptom today to red_flags.
+        """
+        excluded = (
+            "sleep", "hrv", "resting heart rate", "body weight", "body fat", "symptom",
+            "wellness", "healthcare", "diagnosis", "injury", "illness", "pain", "surgery",
+            "red_flags", "膝", "傷", "術",
+        )
+        served = NO_HEALTH.tools_by_name["recordTrainingPreference"]
+        text = (served.description + " " + json.dumps(served.input_schema, ensure_ascii=False)).lower()
+        for term in excluded:
+            with self.subTest(term=term):
+                self.assertNotIn(term, text)
+
+        full = FULL.tools_by_name["recordTrainingPreference"]
+        full_text = (full.description + " " + json.dumps(full.input_schema, ensure_ascii=False)).lower()
+        for term in ("injury", "illness", "surgery", "膝", "傷", "術"):
+            with self.subTest(full=term):
+                self.assertNotIn(term, full_text)
+        self.assertIn("Pain or a symptom today goes to startCoachSession's red_flags", full.description)
+
 
 class TrainingImportTests(unittest.TestCase):
     def test_health_records_are_counted_before_any_value_is_read(self):

@@ -5,9 +5,10 @@
   "now": "2026-08-13T00:00:00+00:00",
   "provider_requests": [
     "GET /activities?oldest=2026-07-03&newest=2026-08-13",
-    "GET /wellness?oldest=2026-07-03&newest=2026-08-13",
     "GET /activity/i-easy-01/streams?types=heartrate,velocity_smooth,cadence,stance_time",
-    "GET /sport-settings"
+    "GET /pace-curves?type=Run&curves=r.2026-07-03.2026-08-13",
+    "GET /sport-settings",
+    "GET /wellness?oldest=2026-07-03&newest=2026-08-13"
   ],
   "raised": null,
   "response": {
@@ -190,6 +191,27 @@
           "window_start": null
         }
       ],
+      "best_efforts": {
+        "effort_fields": [
+          "distance_m",
+          "pace_sec_per_km",
+          "date",
+          "activity_id",
+          "recorded_indoors"
+        ],
+        "efforts": [
+          [
+            1000,
+            429,
+            "2026-08-11",
+            "intervals:i-easy-01",
+            false
+          ]
+        ],
+        "source": "intervals-icu-api",
+        "window_end": "2026-08-13",
+        "window_start": "2026-07-03"
+      },
       "body_measurements": null,
       "constraints": {
         "availability_source": null,
@@ -286,6 +308,7 @@
           "activity": null,
           "activity_evidence": "none_found",
           "cost": "moderate",
+          "cycle_start": "2026-08-10",
           "date": "2026-08-10",
           "match_status": "completed",
           "planned_minutes": 55,
@@ -308,6 +331,7 @@
           },
           "activity_evidence": "attached",
           "cost": "easy",
+          "cycle_start": "2026-08-10",
           "date": "2026-08-11",
           "match_status": "completed",
           "planned_minutes": 56,
@@ -320,6 +344,7 @@
           "activity": null,
           "activity_evidence": "none_found",
           "cost": "easy",
+          "cycle_start": "2026-08-10",
           "date": "2026-08-12",
           "match_status": "completed",
           "planned_minutes": 20,
@@ -470,12 +495,32 @@
           "source": "coach-loop-state-store"
         }
       ],
+      "step_execution": {
+        "row_fields": [
+          "pass",
+          "timer_sec",
+          "distance_m",
+          "pace_sec_per_km",
+          "average_hr",
+          "max_hr"
+        ],
+        "sessions": [],
+        "source": "intervals-icu-api",
+        "unreadable": [],
+        "window_end": "2026-08-13",
+        "window_start": "2026-07-03"
+      },
       "strength_execution": null,
       "subjective_states": null,
       "timezone": "Asia/Taipei",
       "training_breaks": null,
+      "training_habits": {
+        "days": null,
+        "sports": null,
+        "weekly_hours": null
+      },
       "training_history": null,
-      "training_preferences": null,
+      "training_notes": null,
       "unknowns": [
         "available_days_not_confirmed",
         "session_minutes_not_confirmed",
@@ -486,7 +531,29 @@
         "strength_execution: no local strength log configured; recent lift execution unverified",
         "training_history: no long-range athlete-reported training history recorded; a multi-month or year-over-year trend is not observable -- do not infer one from the last six weeks alone",
         "segment_execution: no per-segment execution available; recent quality sessions readable only as whole-session averages"
-      ]
+      ],
+      "weekly_training": {
+        "provider_weeks_from": "2026-07-06",
+        "row_fields": [
+          "week_start",
+          "sport",
+          "sessions",
+          "minutes",
+          "sessions_missing_minutes"
+        ],
+        "rows": [
+          [
+            "2026-08-10",
+            "running",
+            1,
+            30,
+            0
+          ]
+        ],
+        "unmapped_rows": [],
+        "window_end": "2026-08-13",
+        "window_start": "2026-07-06"
+      }
     },
     "context_id": "ctx-20260813-080000",
     "delivery": {

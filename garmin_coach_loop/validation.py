@@ -315,6 +315,30 @@ SEGMENT_EXECUTION_ACTIVITY_OPTIONAL_FIELDS = (
 )
 # The order every `segment_rows` row is read in, and the only order one may declare.
 SEGMENT_ROW_FIELDS = ("provider_type", "distance_m", "moving_time_sec")
+# step_execution (issues #562, #575): every step of up to three of the most recent
+# structured runs, in the plan's own shape, one row per pass the watch recorded under
+# each step, aligned by the workout step it recorded each lap under; plus one row for
+# the laps recorded after the last lap that carries a workout step. Exact keys, and no verdict: the validator
+# checks the arithmetic is numbers and that rows are declared in one order. Which step
+# is the work, and whether a fast last repetition went against the session's intent,
+# are readings (AGENTS.md 4).
+STEP_EXECUTION_FIELDS = ("source", "window_start", "window_end", "row_fields", "sessions", "unreadable")
+# One attached run whose laps could not be read by step, and what was observed.
+STEP_UNREADABLE_FIELDS = ("activity_id", "date", "planned_session_id", "reason")
+STEP_SESSION_FIELDS = (
+    "activity_id", "date", "planned_session_id", "label", "cycle_start",
+    "activity_source", "recorded_indoors", "steps", "after_workout",
+)
+# Where a session's attachment came from: this build's reconciliation (the current
+# cycle), the decision the chain recorded while an earlier cycle was current, or a match
+# made now for display because the chain recorded none.
+ACTIVITY_SOURCES = ("reconciled", "recorded", "matched_now")
+STEP_REPEAT_FIELDS = ("repetitions", "steps")
+STEP_FIELDS = ("name", "duration", "target", "rows")
+# The order every repetition row is read in, and the only order one may declare.
+STEP_ROW_FIELDS = (
+    "pass", "timer_sec", "distance_m", "pace_sec_per_km", "average_hr", "max_hr",
+)
 # run_drift / set_structure: one session's start read against its end, from the same
 # base source. Exact keys, same rationale as above. Neither carries a verdict: this
 # validator checks that the two ends are numbers and stops there, because whether a
@@ -1383,6 +1407,85 @@ def _validate_set_structure(value: Any, field: str, errors: list[str]) -> None:
         _validate_set_structure_activity(raw, f"{field}.activities[{index}]", errors)
 
 
+def _validate_step_execution(value: Any, field: str, errors: list[str]) -> None:
+    """Validate the recent structured runs' repetitions.
+
+    ``null`` means this source cannot produce the field; an empty ``sessions`` list means
+    it looked and no structured run was attached in the window. A run that was attached
+    and could not be read is named in ``unknowns``. A block with fewer rows than
+    ``repetitions`` and a step with no rows are both valid: they are what the watch
+    recorded, and what that means is the coach's reading.
+    """
+    if value is None:
+        return
+    group = _mapping(value, field, errors)
+    # `omitted` is the projection's, on a read of today alone that carries only the newest.
+    _keys(group, field, STEP_EXECUTION_FIELDS, errors, optional=frozenset({"omitted"}))
+    for index, raw in enumerate(_list(group.get("unreadable"), f"{field}.unreadable", errors)):
+        where = f"{field}.unreadable[{index}]"
+        item = _mapping(raw, where, errors)
+        _keys(item, where, STEP_UNREADABLE_FIELDS, errors)
+        _nonempty(item.get("activity_id"), f"{where}.activity_id", errors)
+        _date(item.get("date"), f"{where}.date", errors)
+        _nonempty(item.get("reason"), f"{where}.reason", errors)
+    _nonempty(group.get("source"), f"{field}.source", errors)
+    _date(group.get("window_start"), f"{field}.window_start", errors)
+    _date(group.get("window_end"), f"{field}.window_end", errors)
+    if group.get("row_fields") != list(STEP_ROW_FIELDS):
+        errors.append(f"{field}.row_fields must be {list(STEP_ROW_FIELDS)}")
+    for session_index, raw_session in enumerate(_list(group.get("sessions"), f"{field}.sessions", errors)):
+        where_session = f"{field}.sessions[{session_index}]"
+        session = _mapping(raw_session, where_session, errors)
+        _keys(session, where_session, STEP_SESSION_FIELDS, errors)
+        _nonempty(session.get("activity_id"), f"{where_session}.activity_id", errors)
+        _date(session.get("date"), f"{where_session}.date", errors)
+        _nonempty(session.get("planned_session_id"), f"{where_session}.planned_session_id", errors)
+        if session.get("label") is not None:
+            _nonempty(session.get("label"), f"{where_session}.label", errors)
+        if session.get("cycle_start") is not None:
+            _date(session.get("cycle_start"), f"{where_session}.cycle_start", errors)
+        _enum(session.get("activity_source"), f"{where_session}.activity_source", set(ACTIVITY_SOURCES), errors)
+        _bool_or_null(session.get("recorded_indoors"), f"{where_session}.recorded_indoors", errors)
+        if session.get("after_workout") is not None:
+            _validate_step_row(session["after_workout"], f"{where_session}.after_workout", errors)
+        for step_index, raw_step in enumerate(_list(session.get("steps"), f"{where_session}.steps", errors)):
+            where = f"{where_session}.steps[{step_index}]"
+            step = _mapping(raw_step, where, errors)
+            if "repetitions" in step:
+                _keys(step, where, STEP_REPEAT_FIELDS, errors)
+                _integer(step.get("repetitions"), f"{where}.repetitions", errors, minimum=1)
+                for child_index, raw_child in enumerate(_list(step.get("steps"), f"{where}.steps", errors)):
+                    _validate_step_rows(raw_child, f"{where}.steps[{child_index}]", errors)
+            else:
+                _validate_step_rows(step, where, errors)
+
+
+def _validate_step_rows(value: Any, field: str, errors: list[str]) -> None:
+    """One prescribed step and the rows the watch recorded under it."""
+    step = _mapping(value, field, errors)
+    _keys(step, field, STEP_FIELDS, errors)
+    _nonempty(step.get("name"), f"{field}.name", errors)
+    _mapping(step.get("duration"), f"{field}.duration", errors)
+    _mapping(step.get("target"), f"{field}.target", errors)
+    for row_index, row in enumerate(_list(step.get("rows"), f"{field}.rows", errors)):
+        _validate_step_row(row, f"{field}.rows[{row_index}]", errors)
+
+
+def _validate_step_row(row: Any, row_field: str, errors: list[str]) -> None:
+    """One row in ``STEP_ROW_FIELDS`` order: a pass under a step, or a session's
+    ``after_workout``."""
+    if not isinstance(row, list) or len(row) != len(STEP_ROW_FIELDS):
+        errors.append(f"{row_field} must be an array of {len(STEP_ROW_FIELDS)} values")
+        return
+    _integer(row[0], f"{row_field}.pass", errors, minimum=1)
+    # Every measured cell is null when one of the pass's laps did not record it: null,
+    # never zero, and never a sum over part of the laps (AGENTS.md 3).
+    for name, cell in zip(STEP_ROW_FIELDS[1:3], row[1:3]):
+        _integer_or_null(cell, f"{row_field}.{name}", errors, minimum=0)
+    for name, cell in zip(STEP_ROW_FIELDS[3:], row[3:]):
+        _integer_or_null(cell, f"{row_field}.{name}", errors, minimum=1)
+
+
 def _validate_strength_execution(value: Any, field: str, errors: list[str]) -> None:
     """Validate the standalone optional strength_execution evidence group (archived issue #37).
 
@@ -1930,6 +2033,60 @@ def _validate_other_activities(value: Any, field: str, errors: list[str]) -> Non
             errors.append(f"{row_field}.average_hr must be > 0 or null")
 
 
+BEST_EFFORTS_FIELDS = ("source", "window_start", "window_end", "effort_fields", "efforts")
+# The column order of one positional ``efforts`` row, declared again in the block's own
+# ``effort_fields`` so a reader never has to know this tuple.
+BEST_EFFORT_ROW_FIELDS = (
+    "distance_m",
+    "pace_sec_per_km",
+    "date",
+    "activity_id",
+    "recorded_indoors",
+)
+
+
+def _validate_best_efforts(value: Any, field: str, errors: list[str]) -> None:
+    """The provider's fastest continuous efforts at a few distances, or ``null`` when the
+    read failed (issue #563).
+
+    Structure only. Nothing deterministic reads these rows: there is no threshold derived
+    from them, no comparison to the plan's claim and no flag, so there is nothing here
+    that could block a plan. An empty ``efforts`` list is legitimate -- the read was made
+    and the curve reached none of the distances -- and is a different fact from null.
+
+    Rows are positional, so the declared column order is checked against this module's
+    own tuple rather than merely being present: a block naming a different order is one
+    whose paces would be read as distances.
+    """
+    if value is None:
+        return
+    block = _mapping(value, field, errors)
+    _keys(block, field, BEST_EFFORTS_FIELDS, errors)
+    _nonempty(block.get("source"), f"{field}.source", errors)
+    _date(block.get("window_start"), f"{field}.window_start", errors)
+    _date(block.get("window_end"), f"{field}.window_end", errors)
+    if list(block.get("effort_fields") or ()) != list(BEST_EFFORT_ROW_FIELDS):
+        errors.append(f"{field}.effort_fields must be {list(BEST_EFFORT_ROW_FIELDS)}")
+        return
+    rows = _list(block.get("efforts"), f"{field}.efforts", errors)
+    seen: set[Any] = set()
+    for index, raw in enumerate(rows):
+        row_field = f"{field}.efforts[{index}]"
+        row = _list(raw, row_field, errors)
+        if len(row) != len(BEST_EFFORT_ROW_FIELDS):
+            errors.append(f"{row_field} must have {len(BEST_EFFORT_ROW_FIELDS)} values")
+            continue
+        distance, pace, date, activity_id, indoors = row
+        _integer(distance, f"{row_field}.distance_m", errors, minimum=1)
+        _integer(pace, f"{row_field}.pace_sec_per_km", errors, minimum=1)
+        _date_or_null(date, f"{row_field}.date", errors)
+        _nonempty(activity_id, f"{row_field}.activity_id", errors)
+        _bool_or_null(indoors, f"{row_field}.recorded_indoors", errors)
+        if distance in seen:
+            errors.append(f"{row_field}.distance_m repeats an earlier row")
+        seen.add(distance)
+
+
 def validate_coach_context(context: dict[str, Any]) -> dict[str, Any]:
     """Validate sanitized context shape without interpreting unknown as recovery."""
 
@@ -1982,16 +2139,24 @@ def validate_coach_context(context: dict[str, Any]) -> dict[str, Any]:
             # produce is a historical one.
             "run_drift",
             "set_structure",
+            # The same reason, for a field added after every context above was committed.
+            "step_execution",
             "body_measurements",
             "reported_activities",
             "subjective_states",
             "reported_recovery",
             "long_term_goals",
+            # Carried by contexts committed before habits and notes replaced it; current
+            # builds write the two fields below instead.
             "training_preferences",
+            "training_habits",
+            "training_notes",
+            "weekly_training",
             "training_history",
             "training_breaks",
             "evidence_expectations",
             "other_activities",
+            "best_efforts",
         ),
     )
     if context.get("schema_version") != COACH_CONTEXT_SCHEMA_VERSION:
@@ -2160,12 +2325,16 @@ def validate_coach_context(context: dict[str, Any]) -> dict[str, Any]:
             "context.constraints names "
             f"{', '.join(contradictory)} as both available and unavailable"
         )
-    # Which of the two authors spoke: this turn's request, the athlete's stored evidence,
-    # or neither. Null is not "unknown provenance" -- it is the absence of any statement,
-    # and it is the only value that may sit beside an empty available_days.
-    if constraints.get("availability_source") not in ("request", "athlete_evidence", None):
+    # Where the days came from: this turn's request, the athlete's stored evidence, days
+    # the coach read from recent training, or nothing. Null is not "unknown provenance" --
+    # it is the absence of any statement, and the only value beside an empty
+    # available_days.
+    if constraints.get("availability_source") not in (
+        "request", "athlete_evidence", "observed_from_training", None
+    ):
         errors.append(
-            "context.constraints.availability_source must be request, athlete_evidence, or null"
+            "context.constraints.availability_source must be request, athlete_evidence, "
+            "observed_from_training, or null"
         )
     if constraints.get("session_minutes") is not None:
         _integer(constraints.get("session_minutes"), "context.constraints.session_minutes", errors, minimum=1)
@@ -2392,8 +2561,18 @@ def validate_coach_context(context: dict[str, Any]) -> dict[str, Any]:
             and isinstance(item.get("week_start"), str)
             and item["week_start"] < activity_id_monday
         )
-        _keys(item, field, cycle_session_fields, errors)
+        # `cycle_start` is optional for the reason the optional groups are: contexts
+        # committed before it existed stay readable. `activity_source` is present only on
+        # an earlier cycle's row that carries an activity.
+        _keys(
+            item, field, cycle_session_fields, errors,
+            optional=frozenset({"cycle_start", "activity_source"}),
+        )
         _nonempty(item.get("session_id"), f"{field}.session_id", errors)
+        if item.get("cycle_start") is not None:
+            _date(item.get("cycle_start"), f"{field}.cycle_start", errors)
+        if "activity_source" in item:
+            _enum(item.get("activity_source"), f"{field}.activity_source", {"recorded", "matched_now"}, errors)
         _date(item.get("date"), f"{field}.date", errors)
         # The natural week this row belongs to, so a cycle reads week by week. Null only
         # when the date itself could not be parsed -- already an error above.
@@ -2428,6 +2607,8 @@ def validate_coach_context(context: dict[str, Any]) -> dict[str, Any]:
                 "athlete_confirmed_not_trained",
                 "athlete_reported",
                 "none_found",
+                # An earlier cycle's session whose recorded activity is not in this read.
+                "recorded_not_read",
                 "other_activity_same_day",
                 "outside_evidence_window",
             },
@@ -2497,6 +2678,9 @@ def validate_coach_context(context: dict[str, Any]) -> dict[str, Any]:
     )
     _validate_run_drift(context.get("run_drift"), "context.run_drift", errors)
     _validate_set_structure(context.get("set_structure"), "context.set_structure", errors)
+    _validate_step_execution(
+        context.get("step_execution"), "context.step_execution", errors
+    )
     _validate_segment_execution(
         context.get("segment_execution"), "context.segment_execution", errors
     )
@@ -2512,6 +2696,7 @@ def validate_coach_context(context: dict[str, Any]) -> dict[str, Any]:
     _validate_other_activities(
         context.get("other_activities"), "context.other_activities", errors
     )
+    _validate_best_efforts(context.get("best_efforts"), "context.best_efforts", errors)
     _validate_evidence_expectations(
         context.get("evidence_expectations"), "context.evidence_expectations", errors
     )

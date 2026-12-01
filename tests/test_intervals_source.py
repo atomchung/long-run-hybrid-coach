@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import contextlib
 import copy
+import dataclasses
 import datetime as dt
 import json
 import os
@@ -318,13 +319,22 @@ EMPTY_WELLNESS_PAYLOAD = [
 ]
 
 
+# What `/pace-curves` answers for an account with no run long enough to reach any
+# reported distance -- the default for every test not about best efforts.
+EMPTY_PACE_CURVES: dict[str, Any] = {
+    "list": [{"id": "r", "type": "PACE", "distance": [], "values": [], "activity_id": []}],
+    "activities": {},
+}
+
+
 def _fake_fetch(
     activities_payload: list[dict[str, Any]],
     wellness_payload: list[dict[str, Any]],
     segments_payload: dict[str, Any] | None = None,
     sport_settings_payload: list[dict[str, Any]] | None = None,
+    pace_curves_payload: dict[str, Any] | None = None,
 ):
-    """Fake the four reads a build makes. ``segments_payload`` defaults to an
+    """Fake the five reads a build makes. ``segments_payload`` defaults to an
     unanalyzed activity -- no segments, which is what the provider returns for most
     activities and keeps every pre-existing test's expectations unchanged.
     ``sport_settings_payload`` defaults to an empty list -- read successfully, no Run
@@ -348,6 +358,10 @@ def _fake_fetch(
             return json.dumps(wellness_payload).encode("utf-8")
         if request.full_url.endswith("/sport-settings"):
             return json.dumps(sport_settings_payload or []).encode("utf-8")
+        if "/pace-curves?" in request.full_url:
+            # A curve that reaches no distance unless a test says otherwise: a read that
+            # found nothing, which leaves every pre-existing expectation unchanged.
+            return json.dumps(pace_curves_payload or EMPTY_PACE_CURVES).encode("utf-8")
         raise AssertionError(f"unexpected intervals.icu URL in test: {request.full_url}")
 
     def fetch(request: urllib.request.Request) -> ProviderResponse:
@@ -811,12 +825,12 @@ class IntervalsSourceRequestShapeTests(unittest.TestCase):
 
         fetch_domain(FAKE_CREDENTIALS, window, fetch=capturing_fetch, baseline_max_hr=188)
 
-        # activities, wellness, and sport-settings -- no running activities in this
-        # empty fixture, so no per-activity segment reads join them. The sport-settings
-        # read is here because a baseline max HR was stated: without one it is not
-        # requested at all, since nothing would read its answer (see
-        # RunSportSettingsMaxHrTests).
-        self.assertEqual(3, len(captured))
+        # activities, wellness, the pace curve and sport-settings -- no running
+        # activities in this empty fixture, so no per-activity segment reads join them.
+        # The sport-settings read is here because a baseline max HR was stated: without
+        # one it is not requested at all, since nothing would read its answer (see
+        # RunSportSettingsMaxHrTests). The pace curve is read on every build (#563).
+        self.assertEqual(4, len(captured))
         activities_request = next(request for request in captured if "/activities" in request.full_url)
         self.assertIn("oldest=2025-11-28", activities_request.full_url)
         self.assertIn("newest=2026-01-08", activities_request.full_url)
@@ -2049,6 +2063,8 @@ class SegmentExecutionTests(unittest.TestCase):
                 return ProviderResponse(json.dumps(fit_fixtures.STREAMS_TOO_SHORT_FOR_DRIFT).encode("utf-8"))
             if request.full_url.endswith("/file"):
                 return ProviderResponse(fit_fixtures.fit_file_without_sets())
+            if "/pace-curves?" in request.full_url:
+                return ProviderResponse(json.dumps(EMPTY_PACE_CURVES).encode("utf-8"))
             raise AssertionError(f"unexpected URL: {request.full_url}")
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -2211,6 +2227,8 @@ class SegmentExecutionTests(unittest.TestCase):
                 return ProviderResponse(json.dumps(fit_fixtures.STREAMS_TOO_SHORT_FOR_DRIFT).encode("utf-8"))
             if request.full_url.endswith("/file"):
                 return ProviderResponse(fit_fixtures.fit_file_without_sets())
+            if "/pace-curves?" in request.full_url:
+                return ProviderResponse(json.dumps(EMPTY_PACE_CURVES).encode("utf-8"))
             raise AssertionError(f"unexpected URL: {request.full_url}")
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -2286,6 +2304,8 @@ class SegmentExecutionTests(unittest.TestCase):
                 return ProviderResponse(json.dumps(fit_fixtures.STREAMS_TOO_SHORT_FOR_DRIFT).encode("utf-8"))
             if request.full_url.endswith("/file"):
                 return ProviderResponse(fit_fixtures.fit_file_without_sets())
+            if "/pace-curves?" in request.full_url:
+                return ProviderResponse(json.dumps(EMPTY_PACE_CURVES).encode("utf-8"))
             raise AssertionError(f"unexpected URL: {request.full_url}")
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -2645,6 +2665,8 @@ class RunSportSettingsMaxHrTests(unittest.TestCase):
                 return ProviderResponse(json.dumps(fit_fixtures.STREAMS_TOO_SHORT_FOR_DRIFT).encode("utf-8"))
             if request.full_url.endswith("/file"):
                 return ProviderResponse(fit_fixtures.fit_file_without_sets())
+            if "/pace-curves?" in request.full_url:
+                return ProviderResponse(json.dumps(EMPTY_PACE_CURVES).encode("utf-8"))
             raise AssertionError(f"unexpected URL: {request.full_url}")
 
         domain = fetch_domain(
@@ -2672,6 +2694,8 @@ class RunSportSettingsMaxHrTests(unittest.TestCase):
                 return ProviderResponse(json.dumps(fit_fixtures.STREAMS_TOO_SHORT_FOR_DRIFT).encode("utf-8"))
             if request.full_url.endswith("/file"):
                 return ProviderResponse(fit_fixtures.fit_file_without_sets())
+            if "/pace-curves?" in request.full_url:
+                return ProviderResponse(json.dumps(EMPTY_PACE_CURVES).encode("utf-8"))
             raise AssertionError(f"unexpected URL: {request.full_url}")
 
         domain = fetch_domain(
@@ -3317,3 +3341,214 @@ class OtherActivitiesValidationTests(unittest.TestCase):
         ):
             with self.subTest(change=change):
                 self.assertIn(message, self._errors([{**self.ROW, **change}]))
+
+
+class BestEffortsReadTests(unittest.TestCase):
+    """The provider's pace curve, read at three distances with each row's source run
+    (issue #563). Observations and provenance only: nothing here derives a threshold,
+    compares one to the plan's claim, or flags anything."""
+
+    def _window(self) -> BuildWindow:
+        return BuildWindow(
+            as_of=dt.datetime(2026, 1, 8, 20, 0, 0, tzinfo=dt.timezone(dt.timedelta(hours=8))),
+            resolved_now=NOW,
+            now_iso="2026-01-08T12:00:00+00:00",
+            window_start=dt.date(2026, 1, 2),
+            window_end=dt.date(2026, 1, 8),
+            window14_start=dt.date(2025, 12, 26),
+            window14_end=dt.date(2026, 1, 8),
+            window28_start=dt.date(2025, 12, 12),
+            window28_end=dt.date(2026, 1, 8),
+            window42_start=dt.date(2025, 11, 28),
+            window42_end=dt.date(2026, 1, 8),
+        )
+
+    # Two runs in the activity read: an outdoor interval session and a treadmill run.
+    ACTIVITIES = [
+        {
+            "id": "i501", "type": "Run", "start_date_local": "2026-01-03T07:00:00",
+            "moving_time": 3000, "distance": 8500.0, "average_speed": 2.83, "trainer": None,
+        },
+        {
+            "id": "i502", "type": "Run", "start_date_local": "2026-01-06T07:00:00",
+            "moving_time": 3600, "distance": 10200.0, "average_speed": 2.83, "trainer": True,
+        },
+    ]
+
+    # The live body shape: parallel arrays, more distances than the read keeps, and an
+    # `activities` map naming every run the curve cites -- including one outside the
+    # activity read, which is what the map is the only witness for.
+    CURVE = {
+        "list": [
+            {
+                "id": "r.2025-11-28.2026-01-08",
+                "type": "PACE",
+                "distance": [400.0, 1000.0, 3000.0, 5000.0, 10000.0],
+                "values": [140, 352, 1110, 1950, 4100],
+                "activity_id": ["i501", "i501", "i501", "i502", "i499"],
+            }
+        ],
+        "activities": {
+            "i501": {"id": "i501", "start_date_local": "2026-01-03T07:00:00"},
+            "i502": {"id": "i502", "start_date_local": "2026-01-06T07:00:00"},
+            "i499": {"id": "i499", "start_date_local": "2025-11-30T07:00:00"},
+        },
+    }
+
+    def _domain(self, curve, **kwargs):
+        return fetch_domain(
+            FAKE_CREDENTIALS,
+            self._window(),
+            fetch=_fake_fetch(self.ACTIVITIES, [], None, pace_curves_payload=curve, **kwargs),
+        )
+
+    def test_each_row_carries_the_run_it_came_from_and_where_it_was_recorded(self):
+        best = self._domain(self.CURVE).best_efforts
+
+        self.assertEqual(
+            ["distance_m", "pace_sec_per_km", "date", "activity_id", "recorded_indoors"],
+            best["effort_fields"],
+        )
+        self.assertEqual(
+            [
+                [1000, 352, "2026-01-03", "intervals:i501", False],
+                [5000, 390, "2026-01-06", "intervals:i502", True],
+                # Outside the activity read: the curve's own map dates it, and nothing
+                # says where it was recorded, so that stays unknown rather than outdoors.
+                [10000, 410, "2025-11-30", "intervals:i499", None],
+            ],
+            best["efforts"],
+        )
+        self.assertEqual(("2025-11-28", "2026-01-08"), (best["window_start"], best["window_end"]))
+
+    def test_the_curve_is_asked_for_exactly_the_activity_window(self):
+        requested: list[str] = []
+        inner = _fake_fetch(self.ACTIVITIES, [], None, pace_curves_payload=self.CURVE)
+
+        def recording(request: urllib.request.Request) -> ProviderResponse:
+            requested.append(request.full_url)
+            return inner(request)
+
+        fetch_domain(FAKE_CREDENTIALS, self._window(), fetch=recording)
+        curve_requests = [url for url in requested if "/pace-curves?" in url]
+        self.assertEqual(1, len(curve_requests))
+        self.assertIn("type=Run", curve_requests[0])
+        self.assertIn("curves=r.2025-11-28.2026-01-08", curve_requests[0])
+
+    def test_a_distance_the_curve_never_reached_has_no_row(self):
+        curve = copy.deepcopy(self.CURVE)
+        curve["list"][0]["distance"] = [400.0, 1000.0, 3000.0]
+        curve["list"][0]["values"] = [140, 352, 1110]
+        curve["list"][0]["activity_id"] = ["i501", "i501", "i501"]
+
+        best = self._domain(curve).best_efforts
+
+        self.assertEqual([1000], [row[0] for row in best["efforts"]])
+
+    def test_a_curve_that_reaches_nothing_is_a_read_that_found_nothing(self):
+        """Empty, not null: the read was made and answered."""
+        domain = self._domain(EMPTY_PACE_CURVES)
+
+        self.assertEqual([], domain.best_efforts["efforts"])
+        self.assertTrue(domain.best_efforts_read)
+        self.assertFalse(any(note.startswith("best_efforts") for note in domain.extra_unknowns))
+
+    def test_a_failed_read_is_unknown_never_an_empty_list(self):
+        """AGENTS.md 3: an outage must not read as an athlete who ran no effort."""
+        for status, note in ((503, "best_efforts: provider unavailable"),
+                             (403, "best_efforts: permission denied")):
+            with self.subTest(status=status):
+                inner = _fake_fetch(self.ACTIVITIES, [], None)
+
+                def failing(request: urllib.request.Request) -> ProviderResponse:
+                    if "/pace-curves?" in request.full_url:
+                        raise urllib.error.HTTPError(request.full_url, status, "no", {}, None)
+                    return inner(request)
+
+                domain = fetch_domain(FAKE_CREDENTIALS, self._window(), fetch=failing)
+
+                self.assertIsNone(domain.best_efforts)
+                self.assertTrue(domain.best_efforts_read)
+                self.assertIn(note, domain.extra_unknowns)
+                # The read it rides beside still answered.
+                self.assertEqual(2, len(domain.recent_actuals))
+
+    def test_a_shape_this_code_cannot_read_is_unknown_not_empty(self):
+        for body in ({"list": []}, [1, 2], {"list": [{"distance": [1000.0], "values": []}]}):
+            with self.subTest(body=body):
+                domain = self._domain(body)
+                self.assertIsNone(domain.best_efforts)
+                self.assertIn(
+                    "best_efforts: provider response shape unsupported", domain.extra_unknowns
+                )
+
+    def test_a_revoked_credential_still_reaches_the_caller(self):
+        inner = _fake_fetch(self.ACTIVITIES, [], None)
+
+        def revoked(request: urllib.request.Request) -> ProviderResponse:
+            if "/pace-curves?" in request.full_url:
+                raise urllib.error.HTTPError(request.full_url, 401, "no", {}, None)
+            return inner(request)
+
+        with self.assertRaises(ProviderAuthError):
+            fetch_domain(FAKE_CREDENTIALS, self._window(), fetch=revoked)
+
+    def test_a_source_without_the_read_leaves_the_field_out(self):
+        """Null says the read failed; a source that never makes it says nothing at all."""
+        from tests.test_context_budget import _domain, _plan, _request, _window
+
+        def context_for(**change):
+            domain = dataclasses.replace(_domain(), **change)
+            report = context_core.assemble_context(_request(), _plan(), _window(), domain)
+            self.assertEqual("passed", report["status"], report)
+            return report["context"]
+
+        self.assertNotIn(
+            "best_efforts", context_for(best_efforts=None, best_efforts_read=False)
+        )
+        failed = context_for(best_efforts=None, best_efforts_read=True)
+        self.assertIn("best_efforts", failed)
+        self.assertIsNone(failed["best_efforts"])
+
+
+class BestEffortsContractTests(unittest.TestCase):
+    """Structure only: the positional rows have to be readable by the order they declare."""
+
+    def _errors(self, best_efforts):
+        from garmin_coach_loop.validation import validate_coach_context
+        from tests.test_context_budget import _heavy_context
+
+        context = _heavy_context()
+        context["best_efforts"] = best_efforts
+        return validate_coach_context(context)["errors"]
+
+    BLOCK = {
+        "source": "intervals-icu-api",
+        "window_start": "2025-11-28",
+        "window_end": "2026-01-08",
+        "effort_fields": ["distance_m", "pace_sec_per_km", "date", "activity_id", "recorded_indoors"],
+        "efforts": [[1000, 352, "2026-01-03", "intervals:i501", False],
+                    [10000, 410, None, "intervals:i499", None]],
+    }
+
+    def test_the_built_shape_and_a_failed_read_both_validate(self):
+        self.assertEqual([], self._errors(copy.deepcopy(self.BLOCK)))
+        self.assertEqual([], self._errors(None))
+        self.assertEqual([], self._errors({**self.BLOCK, "efforts": []}))
+
+    def test_a_row_read_in_another_order_is_refused(self):
+        for change, message in (
+            ({"effort_fields": ["pace_sec_per_km", "distance_m", "date", "activity_id",
+                                "recorded_indoors"]},
+             "context.best_efforts.effort_fields must be"),
+            ({"efforts": [[1000, 352, "2026-01-03", "intervals:i501"]]},
+             "context.best_efforts.efforts[0] must have 5 values"),
+            ({"efforts": [[1000, 352, "2026-01-03", "intervals:i501", False],
+                          [1000, 360, "2026-01-04", "intervals:i502", False]]},
+             "context.best_efforts.efforts[1].distance_m repeats an earlier row"),
+            ({"efforts": [[1000, 0, "2026-01-03", "intervals:i501", False]]},
+             "context.best_efforts.efforts[0].pace_sec_per_km must be an integer >= 1"),
+        ):
+            with self.subTest(change=change):
+                errors = self._errors({**copy.deepcopy(self.BLOCK), **change})
+                self.assertTrue(any(error.startswith(message) for error in errors), errors)

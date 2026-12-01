@@ -3111,6 +3111,114 @@ def cycle_sessions(state_dir: Path | str, *, since: str, before: str) -> list[di
     )
 
 
+# The sentence ``reconcile.build_reconcile_bundle`` writes as a reconciliation event's
+# trigger. Events written before the structured evidence row existed name the activity
+# only here, so this is how their attachment is read back; a test pins the two together.
+RECONCILE_TRIGGER = re.compile(r"\Amatched activity (\S+) completed actionable session (\S+)\Z")
+_RECONCILED = ["planned_actual_reconciled"]
+_ATHLETE_CONFIRMED = ["athlete_confirmed_activity_match"]
+
+
+def _recorded_attachment(event: dict[str, Any]) -> tuple[str, str, str] | None:
+    """``(session_id, activity_id, by)`` a committed decision attached, or ``None``.
+
+    ``by`` is ``reconciliation`` or ``athlete_confirmation``.
+
+    Two decisions attach an activity to a session: a reconciliation, and an athlete
+    confirming a probable pair. A reconciliation names the activity in a structured
+    evidence row (``recent_actuals.<session>.<activity>``) and, for events written
+    before that row existed, only in its trigger sentence. A confirmation names it in
+    ``athlete_confirmation.<session>.<activity>``.
+    """
+    session_id = event.get("session_id")
+    if not isinstance(session_id, str) or not session_id:
+        return None
+    reasons = event.get("reason_codes")
+    if reasons == _RECONCILED:
+        prefix = f"recent_actuals.{session_id}."
+    elif reasons == _ATHLETE_CONFIRMED:
+        prefix = f"athlete_confirmation.{session_id}."
+    else:
+        return None
+    for item in event.get("evidence") or []:
+        field = item.get("field") if isinstance(item, dict) else None
+        if isinstance(field, str) and field.startswith(prefix) and field[len(prefix):]:
+            by = "reconciliation" if reasons == _RECONCILED else "athlete_confirmation"
+            return session_id, field[len(prefix):], by
+    if reasons == _RECONCILED:
+        match = RECONCILE_TRIGGER.match(str(event.get("trigger") or ""))
+        if match and match.group(2) == session_id:
+            return session_id, match.group(1), "reconciliation"
+    return None
+
+
+def recent_chain_sessions(
+    state_dir: Path | str, *, since: str, before: str
+) -> list[dict[str, Any]]:
+    """Every session scheduled in ``[since, before)``, with the cycle that carried it.
+
+    ``cycle_sessions`` reads one cycle, so a session id names one session there. This
+    reads across cycles, where the plan id does not change and a session id may be
+    used again, so a session is identified by the cycle start of the version that
+    carried it together with its id: a later cycle reusing ``run-quality-01`` does not
+    hide the earlier one. The same rules otherwise: a session keeps the last state it
+    was written with, one the plan rewrote out of the week it was still in is dropped,
+    and rest is not work.
+
+    Each entry also says which activity a committed decision attached to the session,
+    when one did -- the reconciliation or the athlete's confirmation the chain holds,
+    read back rather than matched again, so an earlier cycle's session reads the
+    activity it was settled against. Nothing here is written: it is derived from each
+    commit's ``plan.json`` and ``event.json`` as they already are.
+    """
+    root = _state_root(state_dir)
+    commits = sorted(
+        path for path in (root / "commits").iterdir()
+        if path.is_dir() and COMMIT_PATTERN.match(path.name)
+    )
+    latest: dict[tuple[str, str], tuple[str | None, dict[str, Any]]] = {}
+    recorded: dict[tuple[str, str], tuple[str, str]] = {}
+    for commit in commits:
+        plan_path = commit / "plan.json"
+        if not plan_path.exists():
+            continue
+        plan = _read_object(plan_path)
+        cycle_start = str((plan.get("cycle") or {}).get("start") or "")
+        carried = {(cycle_start, sid): session for sid, session in _sessions_by_id(plan).items()}
+        week_start = (plan.get("week") or {}).get("start")
+        for key, (dropped_by_week, session) in list(latest.items()):
+            if key not in carried and dropped_by_week is None:
+                latest[key] = (week_start, session)
+        for key, session in carried.items():
+            latest[key] = (None, session)
+        event_path = commit / "event.json"
+        if event_path.exists():
+            attachment = _recorded_attachment(_read_object(event_path))
+            if attachment is not None:
+                recorded[(cycle_start, attachment[0])] = (attachment[1], attachment[2])
+    entries = [
+        {
+            "session": session,
+            "cycle_start": key[0],
+            "recorded_activity_id": (recorded.get(key) or (None, None))[0],
+            "recorded_by": (recorded.get(key) or (None, None))[1],
+        }
+        for key, (dropped_by_week, session) in latest.items()
+        if session.get("sport") != "rest"
+        and isinstance(session.get("scheduled_date"), str)
+        and since <= session["scheduled_date"] < before
+        and (
+            dropped_by_week is None
+            or not isinstance(dropped_by_week, str)
+            or session["scheduled_date"] < dropped_by_week
+        )
+    ]
+    return sorted(
+        entries,
+        key=lambda entry: (entry["session"]["scheduled_date"], entry["session"]["session_id"]),
+    )
+
+
 def history_store(state_dir: Path | str, *, session_id: str | None = None) -> dict[str, Any]:
     """Replay the commit chain into a readable revision history.
 

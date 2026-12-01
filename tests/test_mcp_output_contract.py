@@ -241,7 +241,7 @@ class EveryToolMeetsTheContractTests(OutputContractCase):
 
     def test_the_conversational_record_tools(self):
         self.checked("recordAthleteProfile", {"timezone": "Asia/Taipei"})
-        self.checked("recordAthleteAvailability", {"recurring": {"available_days": ["mon", "wed", "sat"]}})
+        self.checked("recordAthleteAvailability", {"recurring": {"basis": "athlete_stated", "available_days": ["mon", "wed", "sat"]}})
         self.checked(
             "recordLongTermGoal",
             {"metric": "half marathon", "target": "sub 2:00", "target_date": "2026-12-31"},
@@ -522,7 +522,7 @@ class ColdStartProjectionTests(OutputContractCase):
         )
         self.checked(
             "recordAthleteAvailability",
-            {"recurring": {"available_days": ["mon", "wed", "sat"]}},
+            {"recurring": {"basis": "athlete_stated", "available_days": ["mon", "wed", "sat"]}},
         )
         # And training the provider already holds, with its own bookkeeping attached.
         self.fake.activities = [

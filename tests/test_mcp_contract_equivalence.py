@@ -181,55 +181,77 @@ class DeclaredContractChangeTests(unittest.TestCase):
             with self.subTest(unpinned=unpinned.split(":")[1]):
                 self.assertFalse(gate.covered_by_pins([*covered, unpinned]))
 
-    @staticmethod
-    def surface(instructions, *, prompt_text=None, extra_message=False):
-        messages = [{"role": "user", "content": {"type": "text", "text": prompt_text or instructions}}]
-        if extra_message:
-            messages.append({"role": "user", "content": {"type": "text", "text": "more"}})
+    def body(self, text, description="How to drive the coach operations."):
         return {
-            "instructions": instructions,
-            "prompt_bodies": {
-                "coach_orchestration": {"description": "d", "messages": messages, "resultType": "x"},
-                "coach_training_judgment": {
-                    "messages": [{"role": "user", "content": {"type": "text", "text": "judgment"}}]
-                },
-            },
+            "description": description,
+            "messages": [{"role": "user", "content": {"type": "text", "text": text}}],
         }
 
-    def test_a_prompt_that_is_the_instructions_moves_under_their_pin(self):
-        """Changing orchestration.md moves `instructions` and the `coach_orchestration`
-        prompt together, because the prompt's one message is that text. The instructions
-        pin states both; refusing the prompt made every declared instructions change fail."""
-        carried = gate.prompts_carrying_instructions(
-            self.surface("old"), self.surface("new"), self.surface("new")
+    def surface(self, instructions, **prompts):
+        return {"instructions": instructions, "prompt_bodies": prompts}
+
+    def test_the_orchestration_prompt_restating_pinned_instructions_is_covered(self):
+        """The prompt is the instructions in a fixed wrapper, so a declared instructions
+        change always moves it; without this no instruction change could ever pass."""
+        base = self.surface("Old.", coach_orchestration=self.body("Old."))
+        served = self.surface(
+            "New.", coach_orchestration={**self.body("New."), "_meta": {"era": "modern"}}
         )
-        self.assertEqual(frozenset({"coach_orchestration"}), carried)
-        moved = [
-            "legacy: instructions changed:\n    base: a\n    served: b",
+        self.assertTrue(gate.restates_pinned_instructions(base, served))
+        differences = [
+            "legacy: instructions changed:\n    base: Old.\n    served: New.",
+            "legacy: prompt coach_orchestration changed:\n    base: a\n    served: b",
             "modern: prompt coach_orchestration changed:\n    base: a\n    served: b",
         ]
-        self.assertTrue(gate.covered_by_pins(moved, carried))
-        self.assertFalse(gate.covered_by_pins(moved))
-        # The other prompt is not the instructions, so its pin does not reach it.
-        self.assertFalse(
-            gate.covered_by_pins(
-                [*moved, "legacy: prompt coach_training_judgment changed:\n    base: a\n    served: b"],
-                carried,
-            )
-        )
+        left = gate.without_restated_prompt(differences, base, {"legacy": served, "modern": served})
+        self.assertEqual(differences[:1], left)
+        self.assertTrue(gate.covered_by_pins(left))
 
-    def test_a_prompt_that_says_anything_else_is_not_carried(self):
-        """The harmful case: a prompt that differs from the instructions on any one surface,
-        or carries a second message, could move without the pin saying so."""
-        for served in (
-            self.surface("new", prompt_text="new, plus a sentence"),
-            self.surface("new", extra_message=True),
-        ):
-            with self.subTest(served=served["prompt_bodies"]["coach_orchestration"]):
-                self.assertEqual(
-                    frozenset(),
-                    gate.prompts_carrying_instructions(self.surface("old"), served, self.surface("new")),
+    def test_a_prompt_that_moved_any_other_way_is_still_refused(self):
+        base = self.surface("Old.", coach_orchestration=self.body("Old."))
+        moved = {
+            "text beside the instructions": self.surface(
+                "New.", coach_orchestration=self.body("New. And one more sentence.")
+            ),
+            "description": self.surface(
+                "New.", coach_orchestration=self.body("New.", description="Something else.")
+            ),
+            "a second message": self.surface(
+                "New.",
+                coach_orchestration={
+                    **self.body("New."),
+                    "messages": self.body("New.")["messages"] * 2,
+                },
+            ),
+            "prompt gone": self.surface("New."),
+        }
+        difference = "legacy: prompt coach_orchestration changed:\n    base: a\n    served: b"
+        for how, served in moved.items():
+            with self.subTest(how=how):
+                self.assertFalse(gate.restates_pinned_instructions(base, served))
+                left = gate.without_restated_prompt(
+                    [difference], base, {"legacy": served, "modern": served}
                 )
+                self.assertEqual([difference], left)
+                self.assertFalse(gate.covered_by_pins(left))
+
+    def test_the_training_judgment_prompt_is_never_set_aside(self):
+        base = self.surface(
+            "Old.",
+            coach_orchestration=self.body("Old."),
+            coach_training_judgment=self.body("Judgment."),
+        )
+        served = self.surface(
+            "New.",
+            coach_orchestration=self.body("New."),
+            coach_training_judgment=self.body("Other judgment."),
+        )
+        difference = "modern: prompt coach_training_judgment changed:\n    base: a\n    served: b"
+        left = gate.without_restated_prompt(
+            [difference], base, {"legacy": served, "modern": served}
+        )
+        self.assertEqual([difference], left)
+        self.assertFalse(gate.covered_by_pins(left))
 
     def test_pins_are_read_from_the_profile_module_text(self):
         text = Path(gate.ROOT / "garmin_coach_loop" / "profile_hybrid.py").read_text(encoding="utf-8")

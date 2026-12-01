@@ -23,6 +23,7 @@ from typing import Any
 from unittest import mock
 
 from tests import fit_fixtures
+from tests.test_intervals_source import EMPTY_PACE_CURVES
 from garmin_coach_loop.cli import build_parser, main
 from garmin_coach_loop.gateway import identity_db_path
 from garmin_coach_loop.identity import (
@@ -1233,6 +1234,8 @@ class RefreshContextProviderReadTests(unittest.TestCase):
             return fit_fixtures.fit_file_without_sets()
         if url.endswith("/intervals"):
             return json.dumps({"icu_intervals": []}).encode("utf-8")
+        if "/pace-curves?" in url:
+            return json.dumps(EMPTY_PACE_CURVES).encode("utf-8")
         raise AssertionError(f"unexpected intervals.icu URL in test: {url}")
 
     def run_cli(self, *arguments: str) -> tuple[int, dict[str, Any]]:
@@ -1263,17 +1266,26 @@ class RefreshContextProviderReadTests(unittest.TestCase):
         # The rebuilt context is the moved plan's, not the one the first build saw.
         self.assertEqual(2, report["context"]["goal_context"]["plan_version"])
         # Activities, wellness, the one structured day's segments, that same run's
-        # per-sample series for its two ends, and the Run sport settings this plan's own
-        # max HR gives something to disagree with -- each once.
+        # per-sample series for its two ends, the pace curve over the activity window,
+        # and the Run sport settings this plan's own max HR gives something to disagree
+        # with -- each once.
         #
         # The streams read is the one this fixture's single run adds. It is per run and
         # capped at six, so a fortnight of daily running costs six of these and never a
         # seventh; a strength session in the window would add its uploaded file on the
         # same terms. Both are named here rather than counted loosely, because a read
-        # that quietly doubles is invisible in every response it feeds.
-        self.assertEqual(5, len(self.requested), self.requested)
+        # that quietly doubles is invisible in every response it feeds. The structured
+        # run's original file is read once more, for its repetitions (issue #562): one
+        # run, the latest structured one, never one per run.
+        self.assertEqual(7, len(self.requested), self.requested)
+        self.assertEqual(
+            1, len([url for url in self.requested if "/pace-curves?" in url])
+        )
         self.assertEqual(
             1, len([url for url in self.requested if "/streams?" in url])
+        )
+        self.assertEqual(
+            1, len([url for url in self.requested if url.endswith("/file")])
         )
         self.assertEqual(
             1, len([url for url in self.requested if "/activities?" in url])

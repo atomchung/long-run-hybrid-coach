@@ -292,6 +292,12 @@ def _build_cases() -> list[Case]:
         CD["other_activity"], {"OTHER_ACTIVITY_FIELDS"},
     )
 
+    # -- best_efforts (issue #563): the block and one row --
+    add(
+        "BEST_EFFORTS_FIELDS", validation.BEST_EFFORTS_FIELDS, (),
+        CD["best_efforts"], {"BEST_EFFORTS_FIELDS"},
+    )
+
     # -- segment_execution: the group, its two activity shapes, and the per-sample
     # fields inside a full-detail activity (issue #340 flipped the envelopes here from
     # KNOWN_DRIFT_EXCEPTIONS once the contract carried the compact shape). --
@@ -337,6 +343,26 @@ def _build_cases() -> list[Case]:
         validation.SET_STRUCTURE_ACTIVITY_FIELDS[:5],
         validation.SET_STRUCTURE_ACTIVITY_FIELDS[5:],
         CD["set_structure_activity"], {"SET_STRUCTURE_ACTIVITY_FIELDS"},
+    )
+    add(
+        "STEP_EXECUTION_FIELDS", validation.STEP_EXECUTION_FIELDS, ("omitted",),
+        CD["step_execution"], {"STEP_EXECUTION_FIELDS"},
+    )
+    add(
+        "STEP_SESSION_FIELDS", validation.STEP_SESSION_FIELDS, (),
+        CD["step_session"], {"STEP_SESSION_FIELDS"},
+    )
+    add(
+        "STEP_UNREADABLE_FIELDS", validation.STEP_UNREADABLE_FIELDS, (),
+        CD["step_unreadable"], {"STEP_UNREADABLE_FIELDS"},
+    )
+    add(
+        "STEP_REPEAT_FIELDS", validation.STEP_REPEAT_FIELDS, (),
+        CD["step_repeat"], {"STEP_REPEAT_FIELDS"},
+    )
+    add(
+        "STEP_FIELDS", validation.STEP_FIELDS, (),
+        CD["step_rows"], {"STEP_FIELDS"},
     )
 
     # -- the standalone conversational/reported evidence groups --
@@ -495,6 +521,19 @@ DELIBERATE_EXCEPTIONS: dict[str, str] = {
         "their order in segment_execution_activity's prose, but a positional row has "
         "no properties/required pair for this sweep to compare -- deliberately prose, "
         "not shape (issue #340)."
+    ),
+    "BEST_EFFORT_ROW_FIELDS": (
+        "The declared column order for one best_efforts.efforts row "
+        "(_validate_best_efforts checks it positionally, against the block's own "
+        "effort_fields). The contract states the same five columns and their order in "
+        "effort_fields' description; a positional row has no properties/required pair "
+        "for this sweep to compare (issue #563)."
+    ),
+    "STEP_ROW_FIELDS": (
+        "The declared column order for one step_rows.rows row and for a session's "
+        "after_workout row (_validate_step_execution checks both positionally), "
+        "documented in step_execution's row_fields prose. Positional, so there is no "
+        "properties/required pair to compare -- the same standing as SEGMENT_ROW_FIELDS."
     ),
 }
 

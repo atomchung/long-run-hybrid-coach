@@ -167,6 +167,7 @@ from .source_intervals import (
     Fetcher,
     IntervalsCredentials,
     IntervalsEvidenceReader,
+    StepRowsCache,
     ProviderAuthError,
     ProviderBudgetExhaustedError,
     ProviderPermissionError,
@@ -239,6 +240,19 @@ MAX_REQUEST_BYTES = 1 * 1024 * 1024
 # A refused body still has to be consumed, or the client gets a connection reset instead
 # of the reason it was refused. The budget is bounded so consuming it is never the attack.
 MAX_DRAIN_BYTES = 2 * MAX_REQUEST_BYTES
+# How long one wait on the client socket may take: a read that receives nothing, or one
+# write of a response in total (``sendall`` counts its whole duration, not its progress).
+# The hosted edge closes an idle connection after about a minute, but that bound is the
+# platform's; this one is the application's own, so a different host cannot remove it.
+CLIENT_IDLE_TIMEOUT_SECONDS = 15.0
+# The most time reading the request line and headers may take in all, and the most time
+# reading one body may take in all (a drained one included), so a client sending a byte
+# just inside the idle timeout cannot hold its thread either. Every request this product
+# accepts is a short head and small JSON or a form, and arrives in milliseconds. Each
+# bound is inside the platform's 30-second drain window (``railway.toml``), so a thread in
+# any one phase finishes it before a graceful shutdown would be cut short.
+REQUEST_HEAD_DEADLINE_SECONDS = 15.0
+REQUEST_BODY_DEADLINE_SECONDS = 25.0
 
 # The transport terminates at the furthest hop this product can observe. Intervals ->
 # Garmin Connect -> device are external hops it cannot read back, so no response ever
@@ -417,7 +431,7 @@ WATCH_RUN_KEPT = (
     "the data export."
 )
 WATCH_STOP = (
-    "Remove the Coach field from the run's data screens, or uninstall it, and nothing "
+    "Remove the PacePal Run field from the run's data screens, or uninstall it, and nothing "
     "more is sent. Pairing another watch to this account retires this one. To pair this "
     "watch to a different account, uninstall the field and install it again first."
 )
@@ -831,6 +845,149 @@ def load_config(
 
 def _invalid(detail: str) -> GatewayError:
     return GatewayError(HTTPStatus.BAD_REQUEST, "invalid_request", detail)
+
+
+# Bounds on the framing itself, not only on the body it carries: a size line is a handful
+# of hex digits and this product reads no extension or trailer, so anything longer is
+# refused rather than buffered. The chunk count bounds the per-chunk interpreter work a
+# body of tiny chunks would otherwise cost under one wire budget.
+_CHUNK_LINE_LIMIT = 1024
+_CHUNK_TRAILER_LIMIT = 32
+_CHUNK_COUNT_LIMIT = 65536
+# RFC 9112 section 7.1: ``chunk-size [ chunk-ext ] CRLF``. Whitespace may stand only before
+# an extension's ``;``; a bare LF is accepted as a line end, as section 2.2 allows.
+_CHUNK_SIZE_LINE = re.compile(rb"([0-9A-Fa-f]{1,16})(?:[ \t]*;[^\r\n]*)?\r?\n")
+
+
+class DeadlineReader:
+    """The client's stream, with one total deadline over every read from it.
+
+    A socket timeout bounds a single wait, not a sequence of them: a head or body arriving
+    one byte per wait never trips it. So each read here first narrows the socket's timeout
+    to whatever is left of the deadline, and reads at most what is already buffered or one
+    receive's worth (``read1`` / ``peek``), never a loop inside the buffer that would wait
+    again on the old value. A missed deadline raises ``TimeoutError``, as the socket does.
+    Every call puts the idle timeout back before it returns, so a response written between
+    reads -- the stdlib's own ``send_error`` included -- never runs on a narrowed one.
+    """
+
+    def __init__(self, rfile: Any, connection: Any, *, deadline: float, idle: float | None):
+        self._rfile = rfile
+        self._connection = connection
+        self._deadline = deadline
+        self._idle = idle
+
+    def _arm(self) -> None:
+        remaining = self._deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("request read deadline passed")
+        self._connection.settimeout(remaining if self._idle is None else min(remaining, self._idle))
+
+    def _disarm(self) -> None:
+        try:
+            self._connection.settimeout(self._idle)
+        except OSError:
+            pass
+
+    def read(self, size: int) -> bytes:
+        data = bytearray()
+        try:
+            while len(data) < size:
+                self._arm()
+                piece = self._rfile.read1(size - len(data))
+                if not piece:
+                    break
+                data += piece
+        finally:
+            self._disarm()
+        return bytes(data)
+
+    def readline(self, limit: int = -1) -> bytes:
+        line = bytearray()
+        try:
+            while limit < 0 or len(line) < limit:
+                self._arm()
+                buffered = self._rfile.peek(1)
+                if limit >= 0:
+                    buffered = buffered[: limit - len(line)]
+                if not buffered:
+                    break
+                end = buffered.find(b"\n")
+                take = len(buffered) if end < 0 else end + 1
+                line += self._rfile.read(take)
+                if end >= 0:
+                    break
+        finally:
+            self._disarm()
+        return bytes(line)
+
+
+def read_chunked_body(stream: Any, *, limit: int, drain_limit: int) -> bytes:
+    """Decode one ``Transfer-Encoding: chunked`` request body (RFC 9112 section 7.1).
+
+    HTTP/1.1 lets a client send a body without announcing its length, and Railway's edge
+    passes such a request through unchanged, so a body read from ``Content-Length`` alone
+    arrives here as nothing at all (issue #565). Chunk extensions and trailer fields are
+    read past and discarded; nothing this product does depends on either.
+
+    ``limit`` is the most decoded body this route keeps. ``drain_limit`` bounds every byte
+    read off the wire -- size lines, extensions, data, line ends and trailers alike -- so
+    the budget ``_drain`` spends on a declared length is the same one spent here. A body
+    over ``limit`` but within that budget is consumed and answered ``413``, so the client
+    reads the answer instead of a connection reset. Malformed framing is a ``400``: once a
+    chunk boundary is lost there is no telling where the body ends.
+    """
+    body = bytearray()
+    decoded = 0
+    wire = 0
+
+    def too_large() -> GatewayError:
+        return GatewayError(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "payload_too_large")
+
+    def read_line(what: str) -> bytes:
+        nonlocal wire
+        line = stream.readline(_CHUNK_LINE_LIMIT + 1)
+        wire += len(line)
+        if wire > drain_limit:
+            raise too_large()
+        if not line.endswith(b"\n"):
+            if len(line) > _CHUNK_LINE_LIMIT:
+                raise _invalid(f"{what} is too long")
+            raise _invalid("request body was truncated")
+        return line
+
+    for _ in range(_CHUNK_COUNT_LIMIT + 1):
+        match = _CHUNK_SIZE_LINE.fullmatch(read_line("chunk size line"))
+        if match is None:
+            raise _invalid("chunk size must be hexadecimal")
+        size = int(match.group(1), 16)
+        if size == 0:
+            break
+        if wire + size > drain_limit:
+            raise too_large()
+        keep = decoded + size <= limit
+        remaining = size
+        while remaining > 0:
+            data = stream.read(min(remaining, 65536))
+            if not data:
+                raise _invalid("request body was truncated")
+            if keep:
+                body += data
+            remaining -= len(data)
+            wire += len(data)
+        decoded += size
+        line_end = stream.readline(3)
+        wire += len(line_end)
+        if line_end not in (b"\r\n", b"\n"):
+            raise _invalid("chunk data must end with CRLF")
+    else:
+        raise too_large()
+    for _ in range(_CHUNK_TRAILER_LIMIT + 1):
+        if read_line("trailer field") in (b"\r\n", b"\n"):
+            if decoded > limit:
+                raise too_large()
+            return bytes(body)
+    raise _invalid("too many trailer fields")
 
 
 _READ_RESULT_KINDS = frozenset({"session", "evidence_read"})
@@ -2411,9 +2568,11 @@ def _training_seen(observations: dict[str, Any]) -> bool:
 def _first_plan(evidence: dict[str, Any] | None, *, training_seen: bool | None) -> dict[str, Any]:
     """What a first plan still lacks from the athlete, and how they answer it in a line.
 
-    ``missing`` names only what nothing on record states: a goal unless a long-term goal
-    is stored, training days unless recurring availability is. An empty list is the whole
-    answer -- the record already holds both, so there is nothing to offer.
+    ``missing`` names only what the athlete has not stated: a goal unless a long-term goal
+    is stored, training days unless the standing days are the athlete's word. Days read
+    from recent training are where a draft starts, not an answer, so they are still
+    offered as a line to change. An empty list is the whole answer -- the record already
+    holds both, so there is nothing to offer.
 
     ``training_seen`` is ``True`` when this read holds training to draft from, ``False``
     when it looked and found none or could not tell, and ``None`` when it did not look
@@ -2425,7 +2584,8 @@ def _first_plan(evidence: dict[str, Any] | None, *, training_seen: bool | None) 
     missing = []
     if not evidence.get("long_term_goals"):
         missing.append("goal")
-    if not (evidence.get("availability") or {}).get("recurring"):
+    days = athlete_evidence.recurring_days(evidence)
+    if not (days and days["source"] == athlete_evidence.ATHLETE_REPORTED_SOURCE):
         missing.append("training_days")
     answer: dict[str, Any] = {"missing": missing}
     if not missing:
@@ -2584,6 +2744,7 @@ class CoachGateway:
         self.surface = product_scope.surface(config.health_data, product=config.product)
         self.fetch = fetch
         self._reader_factory = evidence_reader_factory
+        self._step_rows = StepRowsCache()
         self._transport_factory = workout_transport_factory
         self._now = now or (lambda: dt.datetime.now(dt.timezone.utc))
         self.live_runs = LiveRunStore()
@@ -3346,7 +3507,17 @@ class CoachGateway:
     def _credentials(self, token: str) -> IntervalsCredentials:
         return IntervalsCredentials(token, OAUTH_ATHLETE_ID, "bearer")
 
-    def _evidence_reader(self, token: str) -> EvidenceReader:
+    def _evidence_reader(self, token: str, state_dir: Path | None = None) -> EvidenceReader:
+        if self._reader_factory is IntervalsEvidenceReader and state_dir is not None:
+            # One cache for this gateway's life, so a conversation's later builds reuse the
+            # structured runs it already aligned instead of downloading them again. Keyed
+            # by the owner's store: every hosted token reads as athlete "0", and an owner
+            # deleted and connected again comes back under a new store, so rows read for
+            # the deleted account are unreachable from the deletion on.
+            return IntervalsEvidenceReader(
+                self._credentials(token), self.fetch, step_cache=self._step_rows,
+                cache_namespace=str(state_dir),
+            )
         return self._reader_factory(self._credentials(token), self.fetch)
 
     def _workout_transport(self, token: str) -> WorkoutTransport:
@@ -5445,12 +5616,11 @@ class CoachGateway:
         measurements = within_window(stored_measurements)
         activities = within_window(stored_activities)
         states = within_window(stored_states)
-        # Not windowed, and not for want of trying: a long-term goal and a stated habit
-        # are keyed by name and carry no date, so there is no window to read them over.
-        # They are also few by nature, and re-asking for one is what this view exists to
-        # stop (issue #164).
+        # Not windowed: a long-term goal, a habit and a note are standing statements,
+        # few by nature, and re-asking for one is what this view exists to stop
+        # (issue #164).
         goals = evidence.get("long_term_goals") or []
-        preferences = evidence.get("training_preferences") or []
+        notes = evidence.get("training_preferences") or []
         athlete_evidence_view: dict[str, Any] | None = None
         # Whether the athlete has stated anything is asked of everything on record, not of
         # the window. Null here means the container is absent -- the contract says so in
@@ -5465,12 +5635,13 @@ class CoachGateway:
             or stored_measurements
             or stored_activities
             or goals
-            or preferences
+            or notes
             or stored_states
         ):
             athlete_evidence_view = {
                 "availability": {
-                    "recurring": recurring,
+                    # The standing week only; the other habit slots are training_habits.
+                    "recurring": athlete_evidence.recurring_days(evidence),
                     "effective_this_week": athlete_evidence.effective_availability(
                         evidence, week_start=athlete_evidence.week_start_for(window.as_of.date())
                     ),
@@ -5491,7 +5662,13 @@ class CoachGateway:
                 # about to write is a milestone toward it. Re-asking for what the athlete
                 # already said is exactly what this view exists to stop (issue #164).
                 "long_term_goals": list(goals),
-                "training_preferences": list(preferences),
+                # The same two fields a session context carries.
+                "training_habits": athlete_evidence.training_habits(evidence),
+                "training_notes": athlete_evidence.training_notes(
+                    evidence,
+                    as_of=window.as_of.date(),
+                    timezone_name=athlete_evidence.resolve_settings(state_dir)[0],
+                ),
                 # "最近睡不好" is as likely a first sentence as any of the above, and it is
                 # the one a first plan should be written knowing. Carried whole and
                 # uninterpreted, exactly as the session context carries it.
@@ -5785,7 +5962,8 @@ class CoachGateway:
     def record_availability(
         self, owner_id: str, token: str, body: dict[str, Any]
     ) -> dict[str, Any]:
-        """Store which weekdays this athlete can train (issue #28).
+        """Store this athlete's habits -- days, weekly time, sports -- and which weekdays
+        they can train this week (issues #28, #575).
 
         Single-step on purpose, unlike every plan write on this gateway. Prepare/apply
         exists so a coaching decision is previewed and confirmed before it changes the
@@ -5858,25 +6036,18 @@ class CoachGateway:
     def record_training_preference(
         self, owner_id: str, token: str, body: dict[str, Any]
     ) -> dict[str, Any]:
-        """Store one habit the athlete states, in their own words (issue #164).
+        """Store one note for a period, in the athlete's own words (issues #164, #575).
 
-        Single-step for the same reason, and with one boundary this gateway enforces by
-        having no other way in: only a statement reaches here. A habit the coach read out
-        of activity history is an inference, and an inference written through this route
-        would come back in the next context indistinguishable from something the athlete
-        said -- so history stays history, and this stays their word.
+        Single-step for the same reason as every evidence route. The note carries the day
+        it starts -- today in the athlete's timezone unless given -- and the day to look
+        at it again, or none. Storing one constrains nothing: no validator reads a note
+        and no plan is refused for one (AGENTS.md 5).
 
-        Storing one constrains nothing. No validator reads a preference, no plan is
-        refused for departing from one, and nothing compares a preference against what was
-        actually trained: the athlete's habit and the week that trains them best are two
-        different things (AGENTS.md 5). A departure owes them a reason, not a refusal.
-
-        Restating the same topic replaces it. Dropping a habit outright is
-        ``retract_athlete_record``, and it is the only path by which one stops standing --
-        three weeks away from a stated five sessions is a divergence to raise, never a
-        reason for this product to edit what they said.
+        The kind and the tool keep their preference names because a client keys an
+        athlete's approval on the tool name. Restating the same topic replaces the note;
+        dropping it is ``retract_athlete_record``.
         """
-        _only_fields(body, ("topic", "statement"))
+        _only_fields(body, ("topic", "statement", "starts_on", "review_on"))
         return {
             "status": "passed",
             **self._envelope(),
@@ -5884,6 +6055,9 @@ class CoachGateway:
                 self._state_dir(owner_id),
                 topic=body.get("topic"),
                 statement=body.get("statement"),
+                starts_on=body.get("starts_on"),
+                review_on=body.get("review_on"),
+                timezone_name=self._settings(owner_id)[0],
                 now=self._now(),
             ),
         }
@@ -7239,7 +7413,7 @@ class CoachGateway:
             request,
             state_dir=state_dir,
             source="intervals",
-            evidence_reader=self._evidence_reader(token) if domain is None else None,
+            evidence_reader=self._evidence_reader(token, state_dir) if domain is None else None,
             # The optional local evidence groups belong to one machine's owner, not to
             # whoever this request is serving.
             use_local_health_db=False,
@@ -8348,6 +8522,35 @@ class CoachGatewayHandler(BaseHTTPRequestHandler):
 
     server_version = "garmin-coach-loop-gateway"
     sys_version = ""
+    # ``StreamRequestHandler.setup`` puts this on the client socket before the request
+    # line is read, and ``handle_one_request`` closes a connection that times out there.
+    timeout = CLIENT_IDLE_TIMEOUT_SECONDS
+
+    def handle_one_request(self) -> None:
+        """The stdlib's, with the request line and headers read under one deadline.
+
+        The stdlib reads the head with ``rfile.readline`` alone (``parse_headers`` too), so
+        a ``DeadlineReader`` stands in for ``rfile`` until ``parse_request`` returns and the
+        body is this class's to read. A missed deadline is the ``TimeoutError`` the stdlib
+        already answers by closing the connection.
+        """
+        self._raw_rfile = self.rfile
+        self.rfile = DeadlineReader(
+            self._raw_rfile,
+            self.connection,
+            deadline=time.monotonic() + REQUEST_HEAD_DEADLINE_SECONDS,
+            idle=self.timeout,
+        )
+        try:
+            super().handle_one_request()
+        finally:
+            self.rfile = self._raw_rfile
+
+    def parse_request(self) -> bool:
+        try:
+            return super().parse_request()
+        finally:
+            self.rfile = getattr(self, "_raw_rfile", self.rfile)
 
     def do_GET(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler naming
         self._dispatch("GET")
@@ -8905,7 +9108,51 @@ class CoachGatewayHandler(BaseHTTPRequestHandler):
         A route that knows its own body cannot be large says so here, so the refusal
         costs a header check instead of a full parse of something it was always going
         to reject.
+
+        A body that does not arrive within ``REQUEST_BODY_DEADLINE_SECONDS`` is a ``408``
+        and the connection is closed: what is left of it on the socket cannot be found
+        again, and waiting for it is the thread this bound exists to release.
         """
+        try:
+            return self._read_body_within_deadline(expected_type, max_bytes)
+        except TimeoutError:
+            self._body_read = True
+            self.close_connection = True
+            raise GatewayError(HTTPStatus.REQUEST_TIMEOUT, "request_timeout") from None
+        finally:
+            self._restore_idle_timeout()
+
+    def _body_stream(self) -> DeadlineReader:
+        """The one reader for this request's body; its deadline starts at the first read."""
+        stream = getattr(self, "_body_reader", None)
+        if stream is None:
+            stream = DeadlineReader(
+                self.rfile,
+                self.connection,
+                deadline=time.monotonic() + REQUEST_BODY_DEADLINE_SECONDS,
+                idle=self.timeout,
+            )
+            self._body_reader = stream
+        return stream
+
+    def _restore_idle_timeout(self) -> None:
+        """Put the idle timeout back, so the response is not written against a spent deadline."""
+        try:
+            self.connection.settimeout(self.timeout)
+        except OSError:
+            pass
+
+    def _read_body_within_deadline(self, expected_type: str, max_bytes: int) -> bytes:
+        if self._body_is_chunked():
+            self._body_read = True
+            limit = min(max_bytes, MAX_REQUEST_BYTES)
+            data = read_chunked_body(self._body_stream(), limit=limit, drain_limit=MAX_DRAIN_BYTES)
+            if not data:
+                return b""
+            media_type = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+            if media_type != expected_type:
+                raise GatewayError(HTTPStatus.UNSUPPORTED_MEDIA_TYPE, "unsupported_media_type")
+            return data
         raw_length = self.headers.get("Content-Length")
         if raw_length is None:
             return b""
@@ -8922,8 +9169,8 @@ class CoachGatewayHandler(BaseHTTPRequestHandler):
         media_type = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
         if media_type != expected_type:
             raise GatewayError(HTTPStatus.UNSUPPORTED_MEDIA_TYPE, "unsupported_media_type")
-        data = self.rfile.read(length)
         self._body_read = True
+        data = self._body_stream().read(length)
         if len(data) != length:
             raise _invalid("request body was truncated")
         return data
@@ -8948,18 +9195,63 @@ class CoachGatewayHandler(BaseHTTPRequestHandler):
             raise GatewayError(HTTPStatus.BAD_REQUEST, "invalid_request", oauth=True) from exc
         return _single_valued(parsed)
 
+    def _body_is_chunked(self) -> bool:
+        """Whether the body is framed by chunks rather than ``Content-Length``.
+
+        RFC 9112 section 6.3: a request naming a transfer coding this server does not
+        decode, or one where ``chunked`` is not the last coding, has no length anyone can
+        agree on, and neither does one carrying both framings -- the shape request
+        smuggling is built from. All of them are refused rather than read one way here and
+        another way at the edge.
+        """
+        codings = [
+            coding.strip().lower()
+            for value in self.headers.get_all("Transfer-Encoding") or ()
+            for coding in value.split(",")
+            if coding.strip()
+        ]
+        if not codings:
+            return False
+        if self.headers.get("Content-Length") is not None:
+            raise _invalid("a request must not carry both Content-Length and Transfer-Encoding")
+        if codings != ["chunked"]:
+            raise _invalid("chunked is the only transfer coding this server accepts")
+        return True
+
     def _drain(self) -> None:
-        """Consume an unread body so the client can read the response instead of a reset."""
+        """Consume an unread body so the client can read the response instead of a reset.
+
+        Under the same deadline as a body that is read: a body that does not arrive in
+        time is abandoned and the connection closed, rather than waited for on the way to
+        answering.
+        """
         if getattr(self, "_body_read", False):
             return
         self._body_read = True
+        try:
+            self._drain_within_deadline()
+        except (GatewayError, OSError):
+            # ``TimeoutError`` is an ``OSError``: either way the rest of the body is lost.
+            self.close_connection = True
+        finally:
+            self._restore_idle_timeout()
+
+    def _drain_within_deadline(self) -> None:
+        try:
+            chunked = self._body_is_chunked()
+        except GatewayError:
+            return
+        if chunked:
+            read_chunked_body(self._body_stream(), limit=0, drain_limit=MAX_DRAIN_BYTES)
+            return
         try:
             length = int(self.headers.get("Content-Length") or 0)
         except ValueError:
             return
         remaining = min(max(length, 0), MAX_DRAIN_BYTES)
+        stream = self._body_stream()
         while remaining > 0:
-            chunk = self.rfile.read(min(remaining, 65536))
+            chunk = stream.read(min(remaining, 65536))
             if not chunk:
                 return
             remaining -= len(chunk)
@@ -9045,10 +9337,13 @@ class CoachGatewayServer(ThreadingHTTPServer):
     # request that is already running gets to finish and send its response, not get cut
     # off the instant the accept loop stops. ``False`` makes ``ThreadingMixIn``'s own
     # ``server_close()`` join every request thread it started before returning (see
-    # ``run_gateway``); each of those threads is itself bounded by
-    # ``source_intervals.REQUEST_TIMEOUT_SECONDS``, so the join is bounded too, and the
-    # host platform's own kill timeout remains the hard backstop for anything that still
-    # overruns it.
+    # ``run_gateway``). A thread waiting on its client is bounded per phase: the head by
+    # ``REQUEST_HEAD_DEADLINE_SECONDS``, the body by ``REQUEST_BODY_DEADLINE_SECONDS``, each
+    # response write by ``CLIENT_IDLE_TIMEOUT_SECONDS``. Each is inside the platform's drain
+    # window, but a client slow in every phase in turn can still outlast it, and a tool
+    # call takes as long as the provider does (``SdkTransport.dispatch`` deliberately sets
+    # no ceiling of its own; each Intervals call has ``source_intervals``'s timeout). For
+    # those the host platform's kill timeout remains the hard backstop.
     daemon_threads = False
 
     def __init__(self, address: tuple[str, int], handler_class: type, *, gateway: CoachGateway):

@@ -5,7 +5,7 @@ proposal binds its bytes, and the retained copy a confirmation names is the same
 it always was. What changed is that the *response* no longer has to be that object.
 
 **What this buys, measured rather than assumed.** A heavy account's whole
-CoachContext is 64,557 characters. A day-and-week read is 35,637, a day read 24,155 and
+CoachContext is 64,521 characters. A day-and-week read is 40,467, a day read 25,701 and
 a stored-record correction 11,192. That peak is the thing that has actually broken:
 issue #233 recorded a 77,166-character result past a client's own per-result limit, and
 #355 a 38.2 KB context the model could not echo back to author against. Neither failure
@@ -86,7 +86,8 @@ CORE_FIELDS: tuple[str, ...] = (
     "unknowns",
     "recovery_trends",
     "long_term_goals",
-    "training_preferences",
+    "training_habits",
+    "training_notes",
     "evidence_expectations",
 )
 
@@ -102,6 +103,12 @@ EVIDENCE_GROUPS: dict[str, tuple[str, ...]] = {
     # the athlete has been sleeping and feeling, and whether recent runs held together.
     "today": (
         "recent_actuals",
+        # The latest structured run's repetitions. Here rather than only in
+        # session_detail because the question that needs them is usually asked the day
+        # after -- "what today" -- and nothing in that question prompts a second read
+        # (issue #562). A read of today alone carries the newest session only
+        # (`_one_read_of`); the planning groups carry all three.
+        "step_execution",
         "current_calendar",
         "run_drift",
         "subjective_states",
@@ -119,24 +126,42 @@ EVIDENCE_GROUPS: dict[str, tuple[str, ...]] = {
     ),
     # Planning or reviewing a week: the cycle's own sessions against what happened, the
     # calendar, and the weekly volume those weeks sit in.
-    "week": ("cycle_sessions", "current_calendar", "baseline_evidence", "other_activities"),
+    # `best_efforts` rides with `baseline_evidence` wherever it goes: the threshold claim
+    # beside the fastest efforts actually run is one comparison, and a read holding one
+    # half of it is the #249 failure (issue #563).
+    "week": (
+        "cycle_sessions",
+        "current_calendar",
+        "baseline_evidence",
+        "best_efforts",
+        "other_activities",
+        # How the last structured sessions went, across the cycle boundary: a week is
+        # planned from where the last sessions of a kind left off (issue #575).
+        "step_execution",
+        # Sessions and minutes per sport per week: what a habit on record is read
+        # against when the next week is planned (issue #575).
+        "weekly_training",
+    ),
     # Reassessing the 28-day direction: the same sessions, plus what the athlete's
     # training looked like before this cycle and where it stopped.
     "cycle": (
         "cycle_sessions",
         "baseline_evidence",
+        "best_efforts",
         "training_breaks",
         "training_history",
         # A review of the cycle reads what each week held; a week whose only sessions
         # were of a type the plan does not hold was not a week of nothing (issue #558).
         "other_activities",
+        "step_execution",
+        "weekly_training",
     ),
     # Lifting: the sets as reported, the per-movement arithmetic, and how a session's
     # sets were actually structured.
     "strength": ("strength_execution", "movement_history", "set_structure"),
     # Why comparable sessions went the way they did: per-rep execution against what was
     # prescribed, and whether the run drifted inside itself.
-    "session_detail": ("segment_execution", "run_drift"),
+    "session_detail": ("segment_execution", "step_execution", "run_drift"),
     # Sleep, HRV and resting heart rate, from the provider and from the athlete.
     "recovery": ("recovery_signals", "reported_recovery", "subjective_states"),
     # Months rather than weeks: the long evidence issue #222 asks for, delivered through
@@ -146,10 +171,11 @@ EVIDENCE_GROUPS: dict[str, tuple[str, ...]] = {
         "training_breaks",
         "reported_activities",
         "baseline_evidence",
+        "best_efforts",
     ),
-    # What the athlete stated themselves. Their goals and habits are in the core already
-    # -- a coach must not contradict a stated habit in any turn -- so this adds the
-    # measurements and sessions they reported that no device recorded.
+    # What the athlete stated themselves. Their goals, habits and notes are in the core
+    # already, so this adds the measurements and sessions they reported that no device
+    # recorded.
     "records": ("body_measurements", "reported_activities"),
 }
 
@@ -306,6 +332,39 @@ def evidence_index(
     }
 
 
+# The groups a read must include to carry every recent structured run's repetitions. A
+# read of `today` alone is about the session just run, and carries the newest one.
+_ALL_REPETITIONS_GROUPS: frozenset[str] = frozenset({"week", "cycle", "session_detail"})
+
+
+def _one_read_of(field: str, value: Any, groups: tuple[str, ...]) -> Any:
+    """What one field is in this read: whole, except the repetitions of a today read.
+
+    The same field and the same rows in every read, so the default read -- today and
+    week -- carries each session once. A today read keeps the newest session and says
+    how many it left out, which is the evidence index's job for a whole field.
+    """
+    if field != "step_execution" or not isinstance(value, dict):
+        return value
+    if _ALL_REPETITIONS_GROUPS & set(groups):
+        return value
+    sessions = value.get("sessions")
+    if not isinstance(sessions, list) or len(sessions) <= 1:
+        return value
+    # The left-out sessions keep their identity, so a coach can name the one it wants to
+    # read; `unreadable` stays whole, so a newest run that could not be read is not
+    # hidden behind an older one shown as the latest.
+    return {
+        **value,
+        "sessions": sessions[:1],
+        "omitted": [
+            {"activity_id": item.get("activity_id"), "date": item.get("date")}
+            for item in sessions[1:]
+            if isinstance(item, dict)
+        ],
+    }
+
+
 def project_context(
     context: dict[str, Any], groups: tuple[str, ...]
 ) -> tuple[dict[str, Any], dict[str, Any] | None]:
@@ -315,7 +374,9 @@ def project_context(
     version of the whole one rather than like a differently-ordered object.
     """
     wanted = set(fields_for(groups))
-    view = {key: value for key, value in context.items() if key in wanted}
+    view = {
+        key: _one_read_of(key, value, groups) for key, value in context.items() if key in wanted
+    }
     return view, evidence_index(context, groups)
 
 
@@ -340,7 +401,7 @@ def group_slice(
         names = [field for field in EVIDENCE_GROUPS[group] if field in context]
         holds[group] = names
         for field in names:
-            fields.setdefault(field, context[field])
+            fields.setdefault(field, _one_read_of(field, context[field], groups))
     return fields, holds
 
 

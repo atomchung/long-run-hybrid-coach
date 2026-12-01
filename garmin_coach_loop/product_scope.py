@@ -348,7 +348,19 @@ def _long_term_goal(tool: mcp_transport.Tool) -> mcp_transport.Tool:
     return dataclasses.replace(tool, description=text, input_schema=schema)
 
 
+def _training_note(tool: mcp_transport.Tool) -> mcp_transport.Tool:
+    # Without red_flags there is no symptom path to point at; what a note is stays.
+    text = _once(
+        tool.description,
+        "Pain or a symptom today goes to startCoachSession's red_flags; a note holds an "
+        "arrangement the athlete plans around.",
+        "A note holds an arrangement the athlete plans around.",
+    )
+    return dataclasses.replace(tool, description=text)
+
+
 _TOOL_EDITS: dict[str, Callable[[mcp_transport.Tool], mcp_transport.Tool]] = {
+    "recordTrainingPreference": _training_note,
     "startCoachSession": _session,
     "prepareCoachDecision": _prepare_decision,
     "applyCoachDecision": _apply_decision,

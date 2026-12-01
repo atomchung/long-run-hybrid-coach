@@ -33,11 +33,30 @@ from tests.test_gateway import (
 # paragraph moves all four numbers at once and why the cost is stated here rather than
 # absorbed. What it fixes is a coach answering "cannot tell" about a visible,
 # direction-consistent trend because the cycle's measurement protocol was never run.
+#
+# Raised again by 500 on the three journeys it crossed, for `best_efforts` (issue #563):
+# the fastest 1, 5 and 10 km the provider recorded, which ride the `week` and `cycle`
+# groups beside the threshold claim they are read against, so a journey that reads both
+# pays for it twice (measured +500 to +552 against the base, +201 on the day question).
+# What it fixes is a reassessment keeping pace targets from a claim no recent run came
+# near, because nothing in the read stated an effort.
+#
+# Raised again, by 500 to 800, for the planning reads of issue #575: the three most recent
+# structured runs' repetitions in `week` and `cycle`, the newest in `today`, and each
+# cycle_sessions row naming its cycle. Measured at 27,857, 32,677, 32,223 and 54,175, each
+# over its previous ceiling. What it buys is a week planned from where the last sessions
+# of a kind left off, across the cycle boundary.
+#
+# Raised again for the second stage of issue #575: `weekly_training` in `week` and `cycle`
+# (sessions and minutes per sport for each of up to eight weeks) and the three habit
+# slots and the notes for a period in the core, in place of the preferences. Measured at
+# 28,050, 33,570, 33,081 and 55,139. What it buys is a habit -- days, weekly time,
+# sports -- read beside the weeks it is about.
 CANDIDATE_CEILINGS: dict[str, int] = {
-    "what_should_i_do_today": 27_500,
-    "correct_a_goal_then_move_thursday": 31_500,
-    "how_did_thursdays_session_go": 31_000,
-    "review_the_week_and_roll_it": 53_000,
+    "what_should_i_do_today": 28_200,
+    "correct_a_goal_then_move_thursday": 33_700,
+    "how_did_thursdays_session_go": 33_200,
+    "review_the_week_and_roll_it": 55_300,
 }
 
 # The one journey the candidate arm does not win, and by how much. A day question

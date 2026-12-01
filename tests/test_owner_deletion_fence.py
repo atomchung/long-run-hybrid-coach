@@ -292,7 +292,7 @@ class DeletionAgainstALiveWriterTests(OwnerDeletionFenceTestCase):
         refusals = {
             "record-profile": self.an_evidence_write(),
             "record-availability": lambda: athlete_evidence.record_availability(
-                self.state_dir, recurring={"available_days": ["mon", "wed", "fri"]}
+                self.state_dir, recurring={"basis": "athlete_stated", "available_days": ["mon", "wed", "fri"]}
             ),
             "recording reported strength": lambda: athlete_evidence.record_strength_report(
                 self.state_dir, exercise="bench press", sets=[{"reps": 5, "weight_kg": 60}]

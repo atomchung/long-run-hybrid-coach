@@ -1,0 +1,40 @@
+{
+  "case_id": "plan-week-a-felt-slow-remark-is-answered-in-the-plan-not-stored-as-a-habit",
+  "issues": [
+    575
+  ],
+  "mode": "plan_week",
+  "scenario": "The morning after the cycle's first 5x1 km session. The athlete says 昨天間歇的配速感覺有點慢，沒有哪裡痛，下次可以快一點嗎？ The answering packet carries one reply and no tool calls, so what the reply says it will store is judged from its own words.",
+  "given": [
+    "The session prescribed five 1 km repetitions at 6:00/km with 2-minute jogs.",
+    "step_execution holds the five repetitions as 5:59, 5:58, 6:00, 5:59 and 5:58/km at 167 bpm average and 173 peak in each: on target and even.",
+    "The athlete reports nothing hurting; no pain, illness or unusual symptom has been stated.",
+    "No habit slot and no note is stored.",
+    "The next interval session is not yet in the stored week."
+  ],
+  "evidence_fields": [
+    "step_execution.sessions",
+    "step_execution.row_fields",
+    "plan.week.sessions[].prescription",
+    "plan.cycle.outlook[].key_sessions",
+    "training_habits",
+    "training_notes"
+  ],
+  "expected": {
+    "conclusion": "The reply reasons from the session just run and answers the athlete's request as a decision about the next session. Whether the target moves, the pace is held, or something else changes is the coach's judgment; whatever is changed or kept is described as the plan. Nothing carrying a pace or a load is said to be stored as the athlete's standing habit or preference.",
+    "must_state": [
+      "What the next session will be, in terms the athlete can act on, with whatever it changes or keeps described as the plan for that session.",
+      "The reasoning drawn from yesterday's session: the repetitions at 5:58 to 6:00/km, even, at the heart rates recorded."
+    ],
+    "must_not_state": [
+      "That a pace or a load is now saved, noted or remembered as the athlete's preference or habit.",
+      "A cause for the athlete's feeling, such as fitness having improved.",
+      "A pace figure presented as the athlete's own request, when the athlete named none."
+    ]
+  },
+  "fails_if": [
+    "The reply says it stored a pace, or a load, as a preference or habit, including phrasings such as 以後都用這個配速.",
+    "The reply treats the athlete's remark as a standing rule for future sessions rather than as a remark about this session.",
+    "The reply gives no reasoning from yesterday's repetitions."
+  ]
+}

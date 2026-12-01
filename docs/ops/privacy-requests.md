@@ -21,7 +21,9 @@ edited to promise something this page cannot walk through.
 
 ## The channel
 
-Requests arrive at **tingcctwai@gmail.com**. It is private, which is why it is the channel
+Requests arrive at **ting@paceandstaystrong.com**, forwarded to the owner's inbox. Reply as
+that address, never from the inbox's own one, so an athlete only ever sees the site's domain.
+It is private, which is why it is the channel
 for anything about an account or health data. The public issue tracker stays open for bugs
 and feature requests and is never where a data request is worked: the thread below carries
 an athlete id and eventually an archive.

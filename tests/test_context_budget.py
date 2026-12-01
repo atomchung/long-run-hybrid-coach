@@ -39,6 +39,7 @@ from garmin_coach_loop.context_core import (
     assemble_context,
     coverage_entry,
 )
+from garmin_coach_loop.mcp_transport import MAX_CLIENT_RESULT_CHARACTERS
 from garmin_coach_loop.orchestration import training_judgment
 from tests.test_orchestration_prompt import MAX_TRAINING_CHARACTERS
 
@@ -120,6 +121,11 @@ FIELD_BUDGETS: dict[str, int] = {
     # buys is issue #558 -- without it a week holding a 105-minute workout read as a week
     # with no activity at all.
     "other_activities": 3_000,
+    # Three positional rows at most -- 1, 5 and 10 km -- measured at 336 with every
+    # distance reached. It grows with nothing; the line is here because the fixed-size
+    # allowance below had 300 characters left and this field is what spent them. What it
+    # buys is issue #563: the threshold claim beside efforts the athlete actually ran.
+    "best_efforts": 400,
     "strength_execution": 7_000,
     "training_history": 6_000,
     # What this line is, after issue #441: the shape of this fixture's field, and not a
@@ -145,6 +151,12 @@ FIELD_BUDGETS: dict[str, int] = {
     # -- not from a fixture that happens to read fewer.
     "run_drift": 1_200,
     "set_structure": 1_100,
+    # At most three sessions, the most recent structured runs, so it does not grow with
+    # how much the athlete trains -- only with how many steps those sessions held. Set
+    # from three twenty-segment sessions, each a warm-up, nine passes of a repetition and
+    # its recovery, and a cool-down: twenty rows a session, and one for the laps run
+    # after the workout ended, measured at 3,812 (issues #562, #575).
+    "step_execution": 3_900,
     # The weekly running rows are the half of this field that grows, and issue #101's
     # merge widened them twice over: every week now names the sources it rests on (413
     # characters across the eight this fixture holds), and the weeks reach back as far as
@@ -154,6 +166,21 @@ FIELD_BUDGETS: dict[str, int] = {
     # provider's alone: before it, an athlete whose account starts after their training
     # read five weeks of zero kilometres beside a training_history month of 118.
     "baseline_evidence": 3_500,
+    # Eight natural weeks of sessions and minutes per sport, and per provider type no
+    # sport maps (issue #575), as positional rows under one row_fields list: what a habit
+    # on record -- days, weekly time, sports -- is read against. Measured at 1,079 on this
+    # fixture, which trains two sports and logs two unmapped types; set from a wider
+    # week, six rows in each of eight weeks (~1,750), because the field grows with how
+    # many kinds of training a week holds.
+    "weekly_training": 1_900,
+    # The three habit slots (issue #575): a fixed shape, at most seven weekdays and every
+    # reportable sport. Measured at 397 with all three slots recorded; the widest shape,
+    # seven days and eight sports, is ~480. In the core, so every read pays it.
+    "training_habits": 500,
+    # Notes for a period, one row each (~180 characters), newest first. Grows with how
+    # many standing notes an athlete keeps rather than with how much they train, and a
+    # note whose period is over is retracted at its review. Set for eight at once.
+    "training_notes": 1_500,
     # Null on this fixture -- a year of continuous training has no stop in it -- so the
     # ceiling is set from the shape rather than the mix, the same rule run_drift and
     # set_structure above follow. TRAINING_BREAKS_MAX_ROWS caps the list at six, and the
@@ -190,23 +217,13 @@ FIELD_BUDGETS: dict[str, int] = {
     # field that does arrives without a line here.
 }
 
-# The whole context at the heavy fixture's scale. It is below the sum of the ceilings
-# above on purpose: the ceilings bound one field each, and this bounds all of them at
-# once, which is the case a per-field budget cannot see. A new field is paid for out of
-# this, not beside it.
-#
-# This number is the retained build's shape, not a client result. A client-facing read
-# is measured on the serialized gateway payload (issue #441 residual):
-# ``MAX_CLIENT_RESULT_CHARACTERS`` in ``mcp_transport.py``, the same 66,000, compared
-# after envelope, context_id, as_of and plan_state are in. The quality-cadence fixture
-# below is over this number on purpose and is not truncated to fit.
-#
-# For scale: the owner's live account on 2026-08-23 produced a 55,174-character context
-# before this issue's cuts and roughly 33,000 after, against a 62,253-character fixture.
-# The fixture is a maximal athlete -- six weeks at ten sessions a week, a year of
-# imported history, an interval session of twenty segments, every optional group present
-# -- so the gap between the two is headroom, not slack.
-MAX_CONTEXT_CHARACTERS = 66_000
+# There is no ceiling on the whole build. No client receives it whole except through a
+# read of every group, and a client result over ``MAX_CLIENT_RESULT_CHARACTERS`` is
+# refused at runtime with the pointer to a narrower read -- one more call, never a turn
+# that does not happen. What a client is handed on an ordinary turn is one or two
+# groups, and those are held in ``test_context_view.READ_CEILINGS``; what a whole
+# conversation costs is held in ``test_journey_cost``. A new field is paid for there,
+# in the reads it lands in, and with its own line in FIELD_BUDGETS above.
 
 # What one row of `cycle_sessions` costs in *keys*: every key the builder can emit
 # present at once, with the one provider-supplied free-text field held at a fixed
@@ -221,7 +238,13 @@ MAX_CONTEXT_CHARACTERS = 66_000
 # number drift for a reason no diff explains. Anything *added* to a row -- a second
 # rendering, a fallback description, a cue -- moves it, and has to be argued for in the
 # diff that adds it (AGENTS.md 13).
-MAX_CYCLE_SESSION_CHARACTERS = 520
+#
+# Raised from 520 for issue #575: every row names the cycle that prescribed it
+# (`cycle_start`), and an earlier cycle's row with an activity says where that activity
+# came from (`activity_source`). The first is what lets a cycle's first weeks carry the
+# previous cycle's sessions as a record a statement cannot act on; the second keeps a
+# match made now from passing for the one settled at the time. Measured at 546.
+MAX_CYCLE_SESSION_CHARACTERS = 580
 
 # What one activity costs inside `segment_execution`, in each of the two shapes it has.
 # This is the per-row half of that field's discipline and the half that survives issue
@@ -440,17 +463,6 @@ def _domain() -> context_core.SourceDomain:
                 "elevation_gain_m": 24.0,
                 "subjective_feel": None,
             })
-    segments = [{
-        "index": index,
-        "provider_type": "WORK",
-        "distance_m": 1001.5,
-        "moving_time_sec": 463,
-        "average_pace_sec_per_km": 462,
-        "average_hr": 156.0,
-        "max_hr": 171.0,
-        "min_hr": 129.0,
-        "elevation_gain_m": 1.4,
-    } for index in range(20)]
     coverage = coverage_entry(7)
     trend = {"status": "within_baseline", "observed_days": 7, "expected_days": 7}
     return context_core.SourceDomain(
@@ -488,19 +500,33 @@ def _domain() -> context_core.SourceDomain:
             for offset in range(41, -1, -1)
             if offset % 7 in (2, 5)
         ],
+        # Every distance reached, which is the most rows the field can hold (issue #563).
+        best_efforts={
+            "source": "intervals-icu-api",
+            "window_start": (AS_OF_DATE - dt.timedelta(days=41)).isoformat(),
+            "window_end": AS_OF_DATE.isoformat(),
+            "effort_fields": list(validation.BEST_EFFORT_ROW_FIELDS),
+            "efforts": [
+                [
+                    distance,
+                    pace,
+                    (AS_OF_DATE - dt.timedelta(days=offset)).isoformat(),
+                    f"intervals:i3000{offset:02d}",
+                    False,
+                ]
+                for distance, pace, offset in ((1000, 396, 8), (5000, 405, 15), (10000, 429, 22))
+            ],
+        },
+        best_efforts_read=True,
         segment_execution={
             "source": "intervals-icu-api",
             "window_start": (AS_OF_DATE - dt.timedelta(days=27)).isoformat(),
             "window_end": AS_OF_DATE.isoformat(),
             "full_detail_start": (AS_OF_DATE - dt.timedelta(days=13)).isoformat(),
+            # The full-detail session and the two after it are read by step in
+            # step_execution below; the segments keep the quality sessions behind them
+            # (issue #575).
             "activities": [
-                {
-                    "activity_id": "intervals:i300008",
-                    "date": "2026-01-08",
-                    "sport": "running",
-                    "recorded_indoors": False,
-                    "segments": segments,
-                },
                 # Two quality sessions a week for the fourteen days behind the
                 # full-detail window -- the heaviest quality cadence the compact shape
                 # has to carry, and the whole of what widening to one cycle added
@@ -518,9 +544,74 @@ def _domain() -> context_core.SourceDomain:
                             ["WORK", 1001.5, 463] for _ in range(20)
                         ],
                     }
-                    for offset in (14, 17, 21, 24)
+                    for offset in (21, 24)
                 ),
             ],
+        },
+        # The same interval session as the full-detail one above, read by the watch's
+        # step index: twenty segments are a warm-up, nine passes of a repetition and its
+        # recovery, and a cool-down, so eighteen rows (issue #562).
+        step_execution={
+            "source": "intervals-icu-api",
+            "window_start": (AS_OF_DATE - dt.timedelta(days=41)).isoformat(),
+            "window_end": AS_OF_DATE.isoformat(),
+            "row_fields": list(validation.STEP_ROW_FIELDS),
+            # The three most recent structured runs, each the shape of the full-detail
+            # session above read by the watch's step index: twenty segments are a
+            # warm-up, nine passes of a repetition and its recovery, and a cool-down, so
+            # eighteen rows a session (issues #562, #575).
+            "sessions": [
+                {
+                    "activity_id": "intervals:i300008" if offset == 0 else f"intervals:i3000{offset}",
+                    "date": (AS_OF_DATE - dt.timedelta(days=offset)).isoformat(),
+                    "planned_session_id": f"run-quality-{offset:02d}",
+                    "label": "interval_run",
+                    "cycle_start": "2025-12-15",
+                    "activity_source": "reconciled",
+                    "recorded_indoors": False,
+                    "steps": [
+                        {
+                            "name": "暖身",
+                            "duration": {"kind": "time", "seconds": 720},
+                            "target": {"kind": "open"},
+                            "rows": [[1, 720, 1700, 424, 135, 142]],
+                        },
+                        {
+                            "repetitions": 9,
+                            "steps": [
+                                {
+                                    "name": "1公里",
+                                    "duration": {"kind": "distance", "meters": 1000},
+                                    "target": {
+                                        "kind": "pace", "unit": "sec_per_km",
+                                        "low_seconds_per_km": 300, "high_seconds_per_km": 310,
+                                    },
+                                    "rows": [[n, 305, 1000, 305, 168, 176] for n in range(1, 10)],
+                                },
+                                {
+                                    "name": "慢跑恢復",
+                                    "duration": {"kind": "time", "seconds": 120},
+                                    "target": {"kind": "open"},
+                                    "rows": [[n, 120, 250, 480, 150, 160] for n in range(1, 10)],
+                                },
+                            ],
+                        },
+                        {
+                            "name": "緩和",
+                            "duration": {"kind": "time", "seconds": 480},
+                            "target": {"kind": "open"},
+                            "rows": [[1, 480, 1050, 457, 140, 146]],
+                        },
+                    ],
+                    # A run carried on after the workout ended: the watch recorded it under
+                    # no step (65535).
+                    "after_workout": [1, 600, 1400, 429, 142, 150],
+                }
+                # The three most recent of the quality sessions segment_execution holds:
+                # read by step, they are not repeated there (issue #575).
+                for offset in (0, 14, 17)
+            ],
+            "unreadable": [],
         },
         run_drift={
             "source": "intervals-icu-api",
@@ -683,11 +774,21 @@ def _evidence_groups() -> dict[str, Any]:
                        "target_date": "2027-03-01", "note": None,
                        "recorded_at": "2026-01-08T12:00:00+00:00"}],
         },
-        "training_preferences": {
+        "training_habits": {
+            "days": {"value": {"available_days": ["mon", "tue", "wed", "thu", "fri", "sat"],
+                               "unavailable_days": ["sun"]},
+                     "basis": "athlete_stated", "recorded_at": "2026-01-08T12:00:00+00:00"},
+            "weekly_hours": {"value": {"low": 7, "high": 9},
+                             "basis": "observed_from_training",
+                             "recorded_at": "2026-01-08T12:00:00+00:00"},
+            "sports": {"value": ["running", "strength"], "basis": "athlete_stated",
+                       "recorded_at": "2026-01-08T12:00:00+00:00"},
+        },
+        "training_notes": {
             "source": "athlete_reported",
-            "preferences": [{"topic": "每週訓練頻率",
-                             "statement": "一週練五次肌力，跑步排在早上",
-                             "recorded_at": "2026-01-08T12:00:00+00:00"}],
+            "notes": [{"topic": "跑步時段", "statement": "跑步排在早上",
+                       "starts_on": "2026-01-08", "review_on": None,
+                       "recorded_at": "2026-01-08T12:00:00+00:00", "review_due": False}],
         },
         "training_history_activities": history_activities,
         "training_history_strength_reports": strength_sessions,
@@ -733,6 +834,21 @@ def _heavy_context() -> dict[str, Any]:
 QUALITY_CADENCE_FULL_DETAIL = 4
 
 
+def _twenty_segments() -> list[dict[str, Any]]:
+    """One interval session of twenty segments, as the provider grouped it."""
+    return [{
+        "index": index,
+        "provider_type": "WORK",
+        "distance_m": 1001.5,
+        "moving_time_sec": 463,
+        "average_pace_sec_per_km": 462,
+        "average_hr": 156.0,
+        "max_hr": 171.0,
+        "min_hr": 129.0,
+        "elevation_gain_m": 1.4,
+    } for index in range(20)]
+
+
 def _quality_cadence_context() -> dict[str, Any]:
     """The heavy fixture at two quality sessions a week rather than one a fortnight.
 
@@ -753,7 +869,16 @@ def _quality_cadence_context() -> dict[str, Any]:
     # The heavy fixture's own newest session is kept verbatim rather than regenerated,
     # so a focus on its day narrows to the identical rows in both fixtures and a test
     # can compare them directly instead of comparing two sizes that happen to agree.
-    newest = next(row for row in group["activities"] if "segments" in row)
+    # The heavy fixture's newest quality session is read by step, so it is not in its
+    # segments (issue #575); the cadence here is of sessions that were not -- runs not
+    # recorded against a delivered workout, which the provider's grouping alone holds.
+    newest = {
+        "activity_id": "intervals:i420000",
+        "date": AS_OF_DATE.isoformat(),
+        "sport": "running",
+        "recorded_indoors": False,
+        "segments": _twenty_segments(),
+    }
     added = [
         {
             **copy.deepcopy(newest),
@@ -935,11 +1060,6 @@ class ContextBudgetTests(unittest.TestCase):
             "ceiling; the ceiling is set from the fixture's mix instead of from the "
             "shape that grows most",
         )
-        self.assertLessEqual(
-            _size({**self.context, "cycle_sessions": attached}),
-            MAX_CONTEXT_CHARACTERS,
-            "the same fully-trained cycle is over the whole-context budget",
-        )
 
     def test_the_widest_row_shape_carries_every_key_the_builder_can_emit(self):
         """Named against the builder rather than trusted, so a new activity field
@@ -953,29 +1073,12 @@ class ContextBudgetTests(unittest.TestCase):
             "the builder emits an activity key the widest-row shape does not carry",
         )
 
-    def test_the_whole_context_fits_one_client_result(self):
-        """The property the per-field ceilings exist to hold.
-
-        Every field inside its own budget still adds up to a response nobody can read
-        if the number of fields keeps growing, so the total is held separately -- a new
-        field is paid for out of this, not beside it.
-
-        This is the retained-build early warning on the heavy fixture. The runtime
-        owner of the client-facing 66,000 is ``MAX_CLIENT_RESULT_CHARACTERS`` in
-        ``mcp_transport.py``; a real athlete over that number is refused there, not
-        caught here.
-        """
-        self.assertLessEqual(
-            _size(self.context), MAX_CONTEXT_CHARACTERS,
-            "the whole CoachContext is over budget; a new field costs an old one",
-        )
-
     def test_the_quality_cadence_build_is_not_cut_to_fit_a_client_result(self):
         """Issue #441 residual: the retained build may exceed 66,000; that is not a
         reason to drop sessions. The client-facing ceiling is a refusal, not a trim.
         """
         context = _quality_cadence_context()
-        self.assertGreater(_size(context), MAX_CONTEXT_CHARACTERS)
+        self.assertGreater(_size(context), MAX_CLIENT_RESULT_CHARACTERS)
         full = [
             row for row in context["segment_execution"]["activities"] if "segments" in row
         ]
@@ -983,11 +1086,11 @@ class ContextBudgetTests(unittest.TestCase):
         self.assertTrue(all(len(row["segments"]) == 20 for row in full))
 
     def test_the_total_stays_tied_to_the_budgets_that_add_up_to_it(self):
-        """The total cannot drift without a budget line moving in the same diff.
+        """What no budget line covers stays small.
 
-        Without this, MAX_CONTEXT_CHARACTERS and FIELD_BUDGETS could be raised
-        independently until neither says anything about the other. The allowance is for
-        the fixed-size fields nobody budgets individually.
+        Every field that grows is in FIELD_BUDGETS; the allowance is for the fixed-size
+        fields nobody budgets individually. A field that starts growing without a line
+        of its own fails here.
         """
         budgeted = sum(_size(self.context.get(field)) for field in FIELD_BUDGETS)
         self.assertLessEqual(

@@ -247,7 +247,8 @@ class CoachSessionScenarioTests(unittest.TestCase):
                 self.assertEqual(
                     sorted(before), sorted(after),
                     f"{scenario.name}: the context gained or lost a field. A new field is "
-                    f"paid for out of the budget in test_context_budget.py. {FIX}",
+                    f"budgeted in test_context_budget.py and fits the reads it lands in "
+                    f"(test_context_view.READ_CEILINGS). {FIX}",
                 )
 
     def test_the_decision_the_read_made_is_unchanged(self):
