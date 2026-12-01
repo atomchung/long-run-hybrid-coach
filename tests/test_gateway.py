@@ -5195,6 +5195,7 @@ class GatewayDecisionTests(GatewayTestCase):
 
         self.assertEqual(1, len(self._serves_warnings(prepared)), prepared["warnings"])
         self.assertIn("半馬完賽", self._serves_warnings(prepared)[0])
+        self.assertIn("when this session read it", self._serves_warnings(prepared)[0])
         self.assertNotIn("VO2max", self._serves_warnings(prepared)[0])
         self.assertEqual(
             ["VO2max", "半馬完賽"], read_current_plan(self.state_dir)["current_plan"]["goal"]["serves"]

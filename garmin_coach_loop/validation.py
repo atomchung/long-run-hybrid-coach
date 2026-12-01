@@ -4921,27 +4921,33 @@ def _check_athlete_activity_match_semantics(
 
 
 def _unlinked_serves_warnings(context: dict[str, Any], after: dict[str, Any]) -> list[str]:
-    """Name each ``plan.goal.serves`` entry that is not on the athlete's long-term list.
+    """Name each ``plan.goal.serves`` entry that was not on the long-term list the session read.
 
     A warning and never an error: the list is written by a separate act, so a cycle may
     name a goal the athlete has not recorded yet, and the model decides what to do with
     that. Identity is the list's own (``statement_key``), so case, punctuation and
-    spacing do not make a listed goal look unlinked.
+    spacing do not make a listed goal look unlinked. The list is the one in ``context``,
+    read when the session started, so a goal recorded since is not on it and the warning
+    says only what was read. A shape the validators already report yields no warning.
     """
     # Imported here because athlete_evidence imports this module at load time.
     from .athlete_evidence import statement_key
 
-    serves = (after.get("goal") or {}).get("serves")
+    goal = after.get("goal")
+    serves = goal.get("serves") if isinstance(goal, dict) else None
     if not isinstance(serves, list):
         return []
-    goals = (context.get("long_term_goals") or {}).get("goals")
+    group = context.get("long_term_goals")
+    if group is not None and not isinstance(group, dict):
+        return []
+    goals = group.get("goals") if isinstance(group, dict) else None
     listed = {
         statement_key(goal["metric"])
         for goal in (goals if isinstance(goals, list) else [])
         if isinstance(goal, dict) and isinstance(goal.get("metric"), str)
     }
     return [
-        f"plan.goal.serves names {metric!r}, which is not on the long-term goal list"
+        f"plan.goal.serves names {metric!r}, which was not on the long-term goal list when this session read it"
         for metric in serves
         if isinstance(metric, str) and statement_key(metric) not in listed
     ]

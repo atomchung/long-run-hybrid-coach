@@ -1643,6 +1643,22 @@ class WeekAndCycleAreSeparateDecisionsTests(PlanChangeTestCase):
                 plan["goal"]["serves"] = bad
                 self.assertEqual("blocked", validate_plan_state(plan)["status"])
 
+    def test_the_serves_warning_reports_instead_of_raising_on_shapes_the_validators_flag(self):
+        projection = self.project(coaching_request(decision_scope="cycle", goal=self.before["goal"]))
+        after = copy.deepcopy(projection["after_plan"])
+        after["goal"] = "VO2max"
+        report = validate_bundle(self.context, self.before, after, projection["decision_event"])
+        self.assertEqual("blocked", report["status"])
+        self.assertTrue(any("plan.goal" in error for error in report["errors"]), report["errors"])
+
+        context = copy.deepcopy(self.context)
+        context["long_term_goals"] = [{"metric": "VO2max"}]
+        after = copy.deepcopy(projection["after_plan"])
+        after["goal"]["serves"] = ["VO2max"]
+        report = validate_bundle(context, self.before, after, projection["decision_event"])
+        self.assertIsInstance(report["errors"], list)
+        self.assertFalse(any("serves" in warning for warning in report["warnings"]))
+
     def test_goal_serves_must_be_a_list_of_distinct_names(self):
         for bad in ("VO2max", [3], ["VO2max", "VO2max"], [""]):
             with self.subTest(serves=bad), self.assertRaisesRegex(
