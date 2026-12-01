@@ -1,5 +1,9 @@
 <resources>
     <string id="AppName">PacePal Run</string>
+    <string id="SignUpTitle">還沒有 Intervals.icu 帳號？先註冊，再到它的設定連接 Garmin</string>
+    <string id="ConnectorTitle">要在 Claude 加入的連接器網址</string>
+    <string id="SetupTitle">完整設定步驟</string>
     <string id="PairingCodeTitle">配對代碼</string>
-    <string id="PairingCodePrompt">Coach 在對話裡給你的代碼</string>
+    <string id="PairingCodePrompt">最快的做法：打開「在錶上顯示配對代碼」，開啟跑步，把錶上的代碼告訴 Coach。或在這裡貼上 Coach 在對話裡給你的代碼。</string>
+    <string id="ShowCodeTitle">在錶上顯示配對代碼</string>
 </resources>

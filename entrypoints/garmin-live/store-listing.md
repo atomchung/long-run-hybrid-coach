@@ -35,8 +35,11 @@ What you need:
 - The Garmin Connect app on your phone during the run. Without it nothing is sent, and the run
   reaches the coach the usual way, through Intervals.icu.
 
-Pairing: add PacePal Run as a data screen in Run. Before your first run it shows an 8-character code.
-Tell the coach "connect my watch" and the code.
+Pairing: add PacePal Run as a data screen in Run. Tell the coach "connect my watch": it gives you a
+code to paste into PacePal Run's settings in the Connect IQ app, and the watch pairs by itself. Or
+turn on "Show pairing code on the watch" in those settings, open Run and tell the coach the
+8-character code the field shows. Until you pair, the field shows no code, so it also works as a
+plain running screen.
 
 What is sent: about every five seconds while the timer runs, heart rate, cadence, speed, time,
 distance, altitude, ascent, descent, power and completed workout steps. No location. The service
@@ -64,7 +67,9 @@ PacePal Run 是跑步用的資料欄位。跑步時它把這一趟送到 Long Ru
   登入要用 Intervals.icu 帳號。設定步驟：paceandstaystrong.com。ChatGPT Plugin 版不能配對手錶。
 - 跑步時手機上要有 Garmin Connect App。沒有手機就不會送出，這一趟照原本的方式經 Intervals.icu 到教練那裡。
 
-配對：在「跑步」加一頁 PacePal Run 資料欄位。第一次跑步前它會顯示 8 碼代碼，在對話裡跟教練說「連接我的手錶」加上代碼。
+配對：在「跑步」加一頁 PacePal Run 資料欄位。在對話裡跟教練說「連接我的手錶」，教練會給你一組代碼，貼到 Connect IQ App 裡
+PacePal Run 的設定，手錶會自己完成配對。也可以在同一個設定打開「在錶上顯示配對代碼」，開啟跑步，把欄位顯示的 8 碼代碼告訴教練。
+沒配對時欄位不顯示代碼，單純當跑步畫面用也可以。
 
 送出什麼：計時進行中約每五秒一筆，心率、步頻、速度、時間、距離、海拔、爬升、下降、功率與完成的課表步驟數。
 不送位置。服務只保留你最近的一趟，24 小時。隱私說明：paceandstaystrong.com/zh/privacy.html

@@ -4,6 +4,7 @@ import Toybox.System;
 
 // A scripted 80-second run for the simulator and store screenshots, built with
 // `build.py --demo`. It feeds the field made-up readings and never touches the network.
+// The timer passes the hour twenty seconds in, so both widths of the middle row show.
 (:demo)
 function newCoachField() {
     return new DemoField();
@@ -51,6 +52,11 @@ class DemoField extends LiveCoachField {
 
     function newUpload(endpoint, credential) {
         return new DemoUpload();
+    }
+
+    // The code shows in the demo whatever the setting says.
+    function codeSwitchedOn() {
+        return true;
     }
 
     // A fixed set, so the scripted heart rates land in zones 1, 5 and 2: the drawn eye moves in
@@ -112,7 +118,7 @@ class DemoField extends LiveCoachField {
         fake.currentSpeed = speed;
         fake.currentCadence = cadence;
         fake.timerState = state;
-        fake.timerTime = (s < 10) ? 0 : (1600 + s) * 1000;
+        fake.timerTime = (s < 10) ? 0 : (3580 + s) * 1000;
         fake.elapsedDistance = (s < 10) ? 0.0 : metres;
         LiveCoachField.compute(fake);
     }
