@@ -26,7 +26,8 @@ There are no words on the field, so nothing needs translating.
   pixels per metre run, so the scene keeps the runner's real speed and stops when they stop;
   farther layers move a fraction of that. The cyclops has one look whatever the heart rate
   (the zone is on the arc).
-  - **Running:** a trail in the PacePal watch face's style: far hills, its hatched pines at
+  - **Running:** a trail in the PacePal watch face's style: far hills with a shoulder and a
+    dip, hatched on the shaded side, its hatched pines at
     half the ground's speed, stones and grass at the ground's. The mascot walks below 80% of
     the run's median moving cadence (the `live_run.py` rule), stands when not moving, and
     sits while the timer is paused.

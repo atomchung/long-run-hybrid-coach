@@ -23,16 +23,44 @@ module Scene {
         return v - RunMath.floorDiv(v, period) * period;
     }
 
-    // A row of outlined hills standing on base, scrolled by g times f.
+    // One hill's ridge from foot to foot: [x as a fraction of the half-width, height as a
+    // fraction of the peak], with a shoulder on the way up and a dip and a hump on the way down.
+    const RIDGE = [[-1.0, 0.0], [-0.7, 0.3], [-0.55, 0.38], [-0.38, 0.55], [-0.2, 0.8], [-0.08, 0.88],
+                   [0.0, 1.0], [0.1, 0.93], [0.24, 0.74], [0.38, 0.68], [0.52, 0.52], [0.7, 0.3], [1.0, 0.0]];
+    const PEAK = 6;
+
+    // A row of hills standing on base, scrolled by g times f. Each is black inside, so it hides
+    // the hills behind it, and is shaded on the side away from the light with strokes running
+    // down and to the left from the ridge, in the woodcut hatching of the face's pines.
     function hills(p as Painter, g, f, base, colour, period, seedH, seedW, h0, hSpan, w0, wSpan) as Void {
-        p.pen(2.2, colour);
         var shift = g * f;
         for (var k = RunMath.floorDiv(shift - 200, period); k <= RunMath.floorDiv(shift + 700, period); k += 1) {
             var x = k * period - shift;
             var h = h0 + hSpan * Trail.noise(k, seedH);
             var w = w0 + wSpan * Trail.noise(k, seedW);
-            p.line(x - w, base, x, base - h);
-            p.line(x, base - h, x + w, base);
+            var pts = new [RIDGE.size()];
+            for (var n = 0; n < RIDGE.size(); n += 1) {
+                pts[n] = [x + RIDGE[n][0] * w, base - RIDGE[n][1] * h];
+            }
+            p.poly(pts, Ink.BLACK);
+            p.pen(2.0, HILL_LIGHT);
+            var i = PEAK;
+            for (var s = x + 5; s < x + w * 0.9; s += 7) {
+                while (pts[i + 1][0] < s) {
+                    i += 1;
+                }
+                var a = pts[i];
+                var b = pts[i + 1];
+                var top = a[1] + (b[1] - a[1]) * (s - a[0]) / (b[0] - a[0]) + 4;
+                var drop = (base - top) * 0.75;
+                if (drop > 3) {
+                    p.line(s, top, s - drop * 0.45, top + drop);
+                }
+            }
+            p.pen(2.2, colour);
+            for (var n = 1; n < pts.size(); n += 1) {
+                p.line(pts[n - 1][0], pts[n - 1][1], pts[n][0], pts[n][1]);
+            }
         }
     }
 
