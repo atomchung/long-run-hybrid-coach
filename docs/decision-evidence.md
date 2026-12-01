@@ -183,9 +183,10 @@ stands over the week, and `weekly_training` for the weeks a habit is read agains
 `week_edges` for the days the week's Monday follows and its Sunday leads into: a week
 checked only Monday to Sunday copies a fixed menu across the seam without seeing it.
 Measured in `evals/ab/suites/week-boundary-ab.json` (issue #602): the same facts were
-already in `recent_actuals` and `cycle_sessions` and no answer used them at the seam;
-named beside the week, they were. Laid out as one undifferentiated date line instead,
-with the cycle's weekly drafts, they were not -- the drafts were copied as settled.
+already in `recent_actuals` and `cycle_sessions` and no answer used them at the seam
+(0 of 3 either way); named beside the week, 3 of 3 named the weekend before Monday and
+1 of 3 the Monday after Sunday. Laid out as one undifferentiated date line with the
+cycle's weekly drafts instead, they were not used -- the drafts were copied as settled.
 
 **Supporting.** `recent_actuals` from `detail_horizon_start`, `segment_execution`
 (28-day window, full detail from 14 days, and only for runs the plan prescribed
