@@ -180,6 +180,12 @@ window in the context is a rolling span ending at `as_of` and a review framed on
 one of those answers a different question. `goal_context.primary_goal` for what
 the week is for. `training_habits` as where planning starts, `training_notes` for what
 stands over the week, and `weekly_training` for the weeks a habit is read against.
+`week_edges` for the days the week's Monday follows and its Sunday leads into: a week
+checked only Monday to Sunday copies a fixed menu across the seam without seeing it.
+Measured in `evals/ab/suites/week-boundary-ab.json` (issue #602): the same facts were
+already in `recent_actuals` and `cycle_sessions` and no answer used them at the seam;
+named beside the week, they were. Laid out as one undifferentiated date line instead,
+with the cycle's weekly drafts, they were not -- the drafts were copied as settled.
 
 **Supporting.** `recent_actuals` from `detail_horizon_start`, `segment_execution`
 (28-day window, full detail from 14 days, and only for runs the plan prescribed

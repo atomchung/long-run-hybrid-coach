@@ -173,6 +173,12 @@ FIELD_BUDGETS: dict[str, int] = {
     # week, six rows in each of eight weeks (~1,750), because the field grows with how
     # many kinds of training a week holds.
     "weekly_training": 1_900,
+    # The three days before the athlete's week and the two after it, each beside what it
+    # held (issue #602): what a week planned Monday to Sunday is read against at its seams.
+    # Measured at 1,478 on this fixture, whose edge days carry two to three sessions and
+    # activities each. Five days is fixed; what grows is sessions per day, so the line is
+    # set from three per day on every edge day.
+    "week_edges": 2_000,
     # The three habit slots (issue #575): a fixed shape, at most seven weekdays and every
     # reportable sport. Measured at 397 with all three slots recorded; the widest shape,
     # seven days and eight sports, is ~480. In the core, so every read pays it.

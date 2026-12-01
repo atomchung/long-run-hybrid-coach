@@ -952,6 +952,69 @@
         "goal_context.measurement: this cycle names no reference session and no measurement week, so nothing in it is scheduled to be read as its comparison; a first plan could not name one -- declaring one is a goal change: declare cycle scope, which may include the week changes",
         "movement_history: 輔助引體 matched no baseline entry by name; baselines with no observations in this window: pull-up -- if any pair names one lift, only the athlete can join them"
       ],
+      "week_edges": {
+        "after": [
+          {
+            "date": "2026-09-07",
+            "latest_same_weekday": {
+              "date": "2026-08-31",
+              "prescribed": []
+            },
+            "prescribed": null,
+            "weekday": "mon"
+          },
+          {
+            "date": "2026-09-08",
+            "latest_same_weekday": {
+              "date": "2026-09-01",
+              "prescribed": [
+                {
+                  "body_stress": "lower",
+                  "cost": "easy",
+                  "session_id": "run-easy-04",
+                  "sport": "running"
+                }
+              ]
+            },
+            "prescribed": null,
+            "weekday": "tue"
+          }
+        ],
+        "before": [
+          {
+            "date": "2026-08-28",
+            "prescribed": [
+              {
+                "body_stress": "upper",
+                "cost": "moderate",
+                "session_id": "strength-upper-03",
+                "sport": "strength"
+              }
+            ],
+            "recorded": [],
+            "weekday": "fri"
+          },
+          {
+            "date": "2026-08-29",
+            "prescribed": [],
+            "recorded": [],
+            "weekday": "sat"
+          },
+          {
+            "date": "2026-08-30",
+            "prescribed": [
+              {
+                "body_stress": "lower",
+                "cost": "moderate",
+                "session_id": "run-long-03",
+                "sport": "running"
+              }
+            ],
+            "recorded": [],
+            "weekday": "sun"
+          }
+        ]
+      },
       "weekly_training": {
         "provider_weeks_from": "2026-07-27",
         "row_fields": [

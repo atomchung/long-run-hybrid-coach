@@ -2157,6 +2157,7 @@ def validate_coach_context(context: dict[str, Any]) -> dict[str, Any]:
             "evidence_expectations",
             "other_activities",
             "best_efforts",
+            "week_edges",
         ),
     )
     if context.get("schema_version") != COACH_CONTEXT_SCHEMA_VERSION:
@@ -2279,6 +2280,15 @@ def validate_coach_context(context: dict[str, Any]) -> dict[str, Any]:
     if horizon is not None and previous_week_start is not None and horizon > previous_week_start:
         errors.append(
             "context.review_frame.detail_horizon_start is later than previous_week_start"
+        )
+    # The days on either side of the week (issue #602). Optional: a context built before
+    # the field existed is still a context, and a read that did not load the week or
+    # cycle group does not carry it. What is checked is the one thing its meaning rests
+    # on -- that the days are the ones adjacent to *this* frame's week, so an edge can
+    # never describe a different seam than the week the coach is looking at.
+    if context.get("week_edges") is not None:
+        _validate_week_edges(
+            context["week_edges"], parsed_frame["week_start"], parsed_frame["week_end"], errors
         )
 
     constraints = _mapping(context.get("constraints"), "context.constraints", errors)
@@ -3104,6 +3114,41 @@ _ACTIVITY_EVIDENCE = (
     "outside_evidence_window",
     "none_found",
 )
+
+
+def _validate_week_edges(
+    edges: Any, week_start: dt.date | None, week_end: dt.date | None, errors: list[str]
+) -> None:
+    """``week_edges``: the three days before the frame's week and the two after it.
+
+    Shape, and that each day is the one adjacent to this frame's week. Whether a day was
+    planned or trained is the builder's reading; what this refuses is an edge that sits
+    beside some other week, which would describe a seam the coach is not looking at.
+    """
+    field = "context.week_edges"
+    edges = _mapping(edges, field, errors)
+    _keys(edges, field, ("before", "after"), errors)
+    expected = {
+        "before": [week_start - dt.timedelta(days=n) for n in (3, 2, 1)] if week_start else None,
+        "after": [week_end + dt.timedelta(days=n) for n in (1, 2)] if week_end else None,
+    }
+    for side in ("before", "after"):
+        days = _list(edges.get(side), f"{field}.{side}", errors)
+        dates = []
+        for index, day in enumerate(days):
+            day_field = f"{field}.{side}[{index}]"
+            day = _mapping(day, day_field, errors)
+            required = ("date", "weekday", "prescribed", "recorded") if side == "before" else ("date", "weekday", "prescribed")
+            optional = () if side == "before" else ("latest_same_weekday",)
+            _keys(day, day_field, required, errors, optional=optional)
+            dates.append(_date(day.get("date"), f"{day_field}.date", errors))
+            for key in ("prescribed", "recorded"):
+                if day.get(key) is not None:
+                    _list(day[key], f"{day_field}.{key}", errors)
+            if "latest_same_weekday" in day and day.get("prescribed") is not None:
+                errors.append(f"{day_field}.latest_same_weekday is only stated for an unplanned day")
+        if expected[side] is not None and dates != expected[side]:
+            errors.append(f"{field}.{side} must be the days adjacent to week_start and week_end")
 
 
 def _validate_measurement_evidence(
