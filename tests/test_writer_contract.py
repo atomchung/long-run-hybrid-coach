@@ -66,7 +66,7 @@ class FrozenStoreFixtureTests(unittest.TestCase):
         # The literal, not the constant: a frozen fixture asserting WRITER_CONTRACT_VERSION
         # would agree with any value and so would check nothing. Moving the contract means
         # regenerating this store and moving this number with it.
-        self.assertEqual(6, report["writer_contract_version"])
+        self.assertEqual(7, report["writer_contract_version"])
         self.assertEqual(2, report["current_version"])
         self.assertEqual(1, report["event_count"])
 
@@ -200,6 +200,63 @@ class FrozenStoreFixtureTests(unittest.TestCase):
                             if session["session_id"] == "run-long-01"
                         ),
                     )
+
+    def test_a_store_carrying_goal_serves_replays_in_full(self):
+        """Contract 7 (issue #575): `plan.goal.serves`, empty list included.
+
+        Optional, so a plan without it stays valid. A plan with it is a store a checkout
+        that predates the field cannot open, because `goal` refuses an unexpected key.
+        """
+        self.assertEqual([], validate_plan_state(load("plan-state-v1.json"))["errors"])
+        before = load("plan-state-v1.json")
+        before["goal"]["serves"] = []
+        after = load("plan-state-v2-day-4.json")
+        after["goal"] = before["goal"]
+        after["cycle"] = before["cycle"]
+        context = load("coach-context-day-4.json")
+        context["goal_context"]["serves"] = []
+
+        with tempfile.TemporaryDirectory() as directory:
+            state_dir = Path(directory) / "coach-state"
+            init_store(state_dir, before)
+            applied = apply_decision(
+                state_dir, context=context, after=after, event=load("decision-event-day-4.json")
+            )
+            self.assertEqual("passed", applied["status"], applied)
+
+            report = doctor_store(state_dir)
+
+            self.assertEqual("passed", report["status"], report)
+            self.assertEqual(WRITER_CONTRACT_VERSION, report["writer_contract_version"])
+            for commit in sorted((state_dir / "commits").iterdir()):
+                plan = json.loads((commit / "plan.json").read_text(encoding="utf-8"))
+                with self.subTest(commit=commit.name):
+                    self.assertEqual([], plan["goal"]["serves"])
+
+    def test_a_store_one_contract_behind_is_snapshotted_before_the_first_write(self):
+        """A store written at 6 is behind this checkout's 7, which is what the guard is for."""
+        state_dir = self._copy_fixture("pre_writer_contract_field")
+        manifest_path = state_dir / "store.json"
+        manifest = json.loads(manifest_path.read_text())
+        manifest["writer_contract_version"] = 6
+        manifest_path.write_text(json.dumps(manifest))
+        self.assertEqual(6, doctor_store(state_dir)["writer_contract_version"])
+
+        result = apply_decision(
+            state_dir,
+            context=load("coach-context-day-4.json"),
+            after=load("plan-state-v2-day-4.json"),
+            event=load("decision-event-day-4.json"),
+        )
+
+        self.assertEqual("passed", result["status"], result)
+        self.assertIn("writer_contract_snapshot", result)
+        self.assertEqual(
+            6, doctor_store(Path(result["writer_contract_snapshot"]))["writer_contract_version"]
+        )
+        self.assertEqual(
+            7, json.loads(manifest_path.read_text())["writer_contract_version"]
+        )
 
     def test_an_equal_contract_store_takes_an_ordinary_write_with_no_backup(self):
         # The other half, and the common one: writing to a store this checkout itself

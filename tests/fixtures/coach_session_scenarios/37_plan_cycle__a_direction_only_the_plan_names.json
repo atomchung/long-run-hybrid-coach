@@ -583,7 +583,8 @@
         "measurement_protocol": "Repeat the same controlled 5K route in comparable conditions at Day 0 and Day 28",
         "plan_id": "fixture-plan-001",
         "plan_version": 4,
-        "primary_goal": "threshold — 朝提高最大攝氧量（VO2max）的方向，讓重複 5 公里的表現進步，同時維持下肢肌力"
+        "primary_goal": "threshold — 朝提高最大攝氧量（VO2max）的方向，讓重複 5 公里的表現進步，同時維持下肢肌力",
+        "serves": null
       },
       "long_term_goals": {
         "goals": [

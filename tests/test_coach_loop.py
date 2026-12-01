@@ -95,6 +95,7 @@ def project_context(context: dict, plan: dict) -> dict:
         "maintenance_goal": plan["cycle"]["maintenance_adaptation"],
         "measurement_protocol": plan["goal"]["measurement_protocol"],
         "measurement": plan["goal"].get("measurement") or None,
+        "serves": plan["goal"].get("serves"),
     }
     projected["measurement_evidence"] = (
         None

@@ -54,7 +54,8 @@
       "reference_session_id": "run-measure-ref",
       "measurement_week_start": "2026-09-14",
       "compare": "Same measured 10K loop at the same effort; compare elapsed time and average heart rate"
-    }
+    },
+    "serves": null
   },
   "review_frame": {
     "week_start": "2026-09-07",

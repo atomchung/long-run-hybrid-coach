@@ -64,6 +64,7 @@ def make_context() -> dict:
         "maintenance_goal": plan["cycle"]["maintenance_adaptation"],
         "measurement_protocol": plan["goal"]["measurement_protocol"],
         "measurement": plan["goal"].get("measurement") or None,
+        "serves": plan["goal"].get("serves"),
     }
     context["measurement_evidence"] = None
     context["athlete_baseline"] = copy.deepcopy(plan["athlete_baseline"])
