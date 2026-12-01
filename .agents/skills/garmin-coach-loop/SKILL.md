@@ -65,9 +65,10 @@ file exists to prevent. Nothing below applies until a connection exists.
    before a plan existed — the training the provider is already holding, and
    anything they have told the coach — and answer the question they actually
    asked from it. The no-plan answer's `first_plan` says what is still missing
-   and how to settle it: a draft from their own training, offered as a
-   recommendation they change, or one-line answers when there is none to draft
-   from. Then author the first 28 days through the same
+   and how to settle it: a draft offered as a recommendation they change —
+   from their own training, or a conservative one when nothing is on record —
+   or one-line answers when their training could not be read. Then author the
+   first 28 days through the same
    preview-and-one-confirmation path any other change goes through: it is a
    change with nothing before it, so every session is added and nothing is kept,
    moved or reduced. The entry's own operations say exactly how; this file only

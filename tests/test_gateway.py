@@ -11282,9 +11282,39 @@ class PrePlanObservationTests(GatewayTestCase):
         for payload in (empty, failed):
             self.assertNotIn("Keep my current rhythm for now", payload["first_plan"]["replies"])
             self.assertEqual(["goal", "training_days"], payload["first_plan"]["missing"])
-            # Nothing to draft from, so the athlete's own answer is what the plan waits on.
-            self.assertNotIn("draft", payload["first_plan"]["use"])
-            self.assertIn("until then neither is filled in", payload["first_plan"]["use"])
+        # A read that failed knows nothing either way (AGENTS.md 3): "could not read" is
+        # not "does not train", so the athlete's own answer is what the plan waits on.
+        self.assertNotIn("draft", failed["first_plan"]["use"])
+        self.assertIn("until then neither is filled in", failed["first_plan"]["use"])
+        self.assertNotIn("New account, no activity evidence yet", failed["coaching_guidance"])
+        # A refused credential is the same unknown, not an empty account.
+        self.fake.read_status = 403
+        _, refused = self.route("session", body={"read": ["today"]}, token=TOKEN_A)
+        self.assertNotIn("draft", (refused.get("first_plan") or {}).get("use", ""))
+
+    def test_an_account_with_nothing_on_record_gets_a_conservative_draft(self):
+        """An account Intervals read successfully with no session in it, and nothing
+        self-reported, still gets a first plan on the first reply: a conservative draft
+        that says why, in the same reply as where to connect the watch."""
+        self.fake.activities = []
+        _, payload = self.route("session", body={"read": ["today"]}, token=TOKEN_A)
+
+        first_plan = payload["first_plan"]
+        self.assertEqual(["goal", "training_days"], first_plan["missing"])
+        self.assertEqual(
+            ["I'm training for <race or distance> by <date>", "I can train on <days>"],
+            first_plan["replies"],
+        )
+        self.assertIn("draft a conservative first plan", first_plan["use"])
+        self.assertIn("because nothing is on record", first_plan["use"])
+        self.assertIn("where to connect their watch", first_plan["use"])
+        # The pointer it defers to arrives in this same answer.
+        self.assertIn("New account, no activity evidence yet", payload["coaching_guidance"])
+        # No template rides along: no distance, pace, count or weekday is stated for it.
+        self.assertNotRegex(first_plan["use"], r"\d")
+        for day in ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"):
+            self.assertNotIn(day, first_plan["use"].lower())
+        self.assertFalse(self.state_dir.exists())
 
     def test_what_the_athlete_already_stated_is_not_offered_again(self):
         """The false-positive control: an account that stated its goal and its days has

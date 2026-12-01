@@ -2524,9 +2524,12 @@ def _no_activity_evidence(observations: dict[str, Any]) -> bool:
 # The first-plan offer on a no-plan answer (issue #578). A new account's first reply used
 # to end in two to five open questions, and every external account that never got a plan
 # stopped right there. Where the athlete's own training is visible, the coach drafts the
-# first plan from it as a recommendation and the athlete changes it from the preview;
-# where it is not, the athlete answers in one line. Either way a goal or training days the
-# athlete states still wins, and nothing is written before the one confirmation.
+# first plan from it as a recommendation and the athlete changes it from the preview.
+# Where the read succeeded and nothing is on record, it drafts a conservative one and
+# says why, beside where to connect the watch (``_EMPTY_ACCOUNT_GUIDANCE``). Where the
+# read failed or was not made, nothing is known either way (AGENTS.md 3), so the athlete
+# answers in one line. A goal or training days the athlete states still wins, and
+# nothing is written before the one confirmation.
 #
 # A field on the answer rather than a sentence in ``orchestration.md``: claude.ai drops
 # server instructions, so the tool result is the only text every client's model reads on
@@ -2542,6 +2545,12 @@ _FIRST_PLAN_DRAFT = (
     "Answer their question first, then draft the first plan from their recent training "
     "as your recommendation -- say that it is one -- and show its preview; offer replies "
     "as one-line ways to change it."
+)
+_FIRST_PLAN_DRAFT_NOTHING_ON_RECORD = (
+    "Answer their question first. Nothing is on record yet, so in the same reply as where "
+    "to connect their watch, draft a conservative first plan as your recommendation -- say "
+    "it is conservative because nothing is on record -- and show its preview; offer "
+    "replies as one-line ways to change it."
 )
 _FIRST_PLAN_ASK = (
     "Answer their question first, then offer replies as one-line answers they can send "
@@ -2565,7 +2574,12 @@ def _training_seen(observations: dict[str, Any]) -> bool:
     )
 
 
-def _first_plan(evidence: dict[str, Any] | None, *, training_seen: bool | None) -> dict[str, Any]:
+def _first_plan(
+    evidence: dict[str, Any] | None,
+    *,
+    training_seen: bool | None,
+    nothing_on_record: bool = False,
+) -> dict[str, Any]:
     """What a first plan still lacks from the athlete, and how they answer it in a line.
 
     ``missing`` names only what the athlete has not stated: a goal unless a long-term goal
@@ -2577,8 +2591,10 @@ def _first_plan(evidence: dict[str, Any] | None, *, training_seen: bool | None) 
     ``training_seen`` is ``True`` when this read holds training to draft from, ``False``
     when it looked and found none or could not tell, and ``None`` when it did not look
     (the status read, which makes no provider call). Keeping the current rhythm is
-    offered unless the read looked and found nothing to keep; drafting is asked for only
-    where the training is in this same answer.
+    offered unless the read looked and found nothing to keep. ``nothing_on_record`` is
+    ``_no_activity_evidence``: the provider read succeeded and neither it nor the athlete
+    holds a session. A draft is asked for from training in this same answer, or, with
+    nothing on record, as a conservative one; a failed or absent read asks instead.
     """
     evidence = evidence or {}
     missing = []
@@ -2595,7 +2611,12 @@ def _first_plan(evidence: dict[str, Any] | None, *, training_seen: bool | None) 
         replies.append(_FIRST_PLAN_REPLIES["keep_current_rhythm"])
     replies.extend(_FIRST_PLAN_REPLIES[gap] for gap in missing)
     answer["replies"] = replies
-    answer["use"] = _FIRST_PLAN_DRAFT if training_seen else _FIRST_PLAN_ASK
+    if training_seen:
+        answer["use"] = _FIRST_PLAN_DRAFT
+    elif nothing_on_record:
+        answer["use"] = _FIRST_PLAN_DRAFT_NOTHING_ON_RECORD
+    else:
+        answer["use"] = _FIRST_PLAN_ASK
     return answer
 
 
@@ -5283,6 +5304,7 @@ class CoachGateway:
                 "first_plan": _first_plan(
                     observations.get("athlete_evidence"),
                     training_seen=_training_seen(observations),
+                    nothing_on_record=_no_activity_evidence(observations),
                 ),
                 **recovery_recording,
                 # The first plan is authored from this response, so it is the turn that

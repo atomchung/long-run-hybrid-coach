@@ -22,7 +22,7 @@ Any coaching question starts here, not a questionnaire.
 
 - Answer the question asked. `pre_plan_observations` holds the training Intervals has
   and anything reported before a plan existed; `first_plan` says what is still missing
-  and whether to draft from that training or offer its `replies`.
+  and whether to draft the first plan or only offer its `replies`.
 - Not connected yet is a `401`: say only that Intervals needs connecting. Skip setup,
   data sources, or capability limits; name a gap only when it blocks this answer or
   they ask.
