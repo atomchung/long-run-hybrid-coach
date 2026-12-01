@@ -173,6 +173,7 @@ class LiveCoachField extends WatchUi.DataField {
 
     function initialize() {
         DataField.initialize();
+        AppVersion.save();
         cadence = new CadenceMedian();
         ride = newRide();
         var settings = System.getDeviceSettings();

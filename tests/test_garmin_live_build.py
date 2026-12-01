@@ -41,6 +41,19 @@ class BetaBuildTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             build.with_version(text, "1.0")
 
+    def test_the_version_the_settings_show_follows_the_package_version(self):
+        stamp = (ROOT / "source" / "AppVersion.mc").read_text(encoding="utf-8")
+        manifest = (ROOT / "manifest.xml").read_text(encoding="utf-8")
+        # Unversioned builds show the manifest's own version.
+        named = build.APP_VERSION.findall(stamp)
+        self.assertEqual(len(named), 1)
+        self.assertIn(f'version="{named[0]}">', manifest)
+        self.assertEqual(build.APP_VERSION.findall(build.with_app_version(stamp, "1.0.7")), ["1.0.7"])
+        with self.assertRaises(ValueError):
+            build.with_app_version(stamp, "1.0")
+        with self.assertRaises(ValueError):
+            build.with_app_version("module AppVersion {}", "1.0.7")
+
     def test_beta_refuses_a_watch_the_manifest_does_not_list(self):
         with self.assertRaises(SystemExit):
             with unittest.mock.patch("sys.argv", ["build.py", "--beta", "--device", "fr570", "--output-dir", "/tmp/x"]):

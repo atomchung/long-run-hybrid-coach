@@ -76,7 +76,10 @@ Nothing secret is in a build. The field's settings in the Connect IQ app (the wa
 PacePal Run, Settings) list, read-only, where to sign up for Intervals.icu, the connector
 URL to add in an AI chat and the full setup steps (`resources/settings/`; a property's
 stored value outlives a new build, so a changed address would reach only new installs),
-then "Pairing code" and "Show pairing code on the watch". Both ways of pairing end in the
+then "Pairing code" and "Show pairing code on the watch", and last, read-only, the version
+on the watch: the field saves its own version there each time it starts
+(`source/AppVersion.mc`, stamped by `build.py --version`), because the store page names the
+newest version uploaded, not the installed one. Both ways of pairing end in the
 same credential, which can only upload that account's runs and is kept in
 `Application.Storage`.
 
