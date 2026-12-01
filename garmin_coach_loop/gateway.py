@@ -2483,8 +2483,12 @@ def _initialization_claims(*, owner: str, initial_plan: dict[str, Any]) -> dict[
 _EMPTY_ACCOUNT_GUIDANCE = (
     "## New account, no activity evidence yet\n\n"
     "Nothing from Intervals and nothing self-reported: say so as their guide, not "
-    "with more questions. Tell them where to go -- connect the watch or training app "
-    "that already holds their history under Intervals' own device settings -- and "
+    "with more questions. Tell them where to go -- in Intervals.icu, Settings → "
+    "Connections, connect the watch or training app that already holds their history; "
+    "for a Garmin watch, Upload planned workouts on the same page is what carries "
+    "delivered sessions to it. The step-by-step page is "
+    "https://paceandstaystrong.com/#connect-device (Traditional Chinese: "
+    "https://paceandstaystrong.com/zh/#connect-device); give them the link. Then say "
     "what happens next: historical activity backfills into Intervals on its own, and "
     "the next `startCoachSession` reads it as a real baseline instead of nothing. "
     "Mention the alternative once: handing a CSV, Apple Health export, or `.fit` file "
@@ -8279,9 +8283,46 @@ _JOINED_METADATA_PREFIX = MCP_PATH
 # on that domain.
 OPENAI_APPS_CHALLENGE_PATH = "/.well-known/openai-apps-challenge"
 
+# Where somebody holding only this server's address finds out what it is and how to get
+# from no account at all to a first plan. The OAuth path carries no page of this
+# gateway's, and adding one is an owner decision, so the pointer rides on what anyone can
+# read without a token: a GET on the root, a GET on `/mcp`, and the two discovery
+# documents. The pages themselves live on the product site, which owns the setup steps.
+SETUP_GUIDE_URL = "https://paceandstaystrong.com/#setup"
+SETUP_GUIDE_URL_ZH_HANT = "https://paceandstaystrong.com/zh/#setup"
+LLMS_TXT_URL = "https://paceandstaystrong.com/llms.txt"
+_SETUP_POINTER = {
+    "setup_guide": SETUP_GUIDE_URL,
+    "setup_guide_zh_hant": SETUP_GUIDE_URL_ZH_HANT,
+    "llms_txt": LLMS_TXT_URL,
+}
+
+
+def service_index(base_url: str | None) -> dict[str, Any]:
+    """What a GET on the root answers: what this server is, and where setup starts.
+
+    Static, anonymous and owner-free. A person or an agent given only the MCP address
+    tends to try the address itself and then its root; both now name the setup guide
+    instead of answering with a bare refusal.
+    """
+    index: dict[str, Any] = {
+        "name": mcp_transport.SERVER_TITLE,
+        "about": (
+            "A running and strength coach used from Claude or ChatGPT as a custom "
+            "connector (remote MCP server). It reads training from the athlete's own "
+            "Intervals.icu account; the setup guide starts from no account at all."
+        ),
+        **_SETUP_POINTER,
+    }
+    if base_url is not None:
+        index["mcp_endpoint"] = f"{base_url}{MCP_PATH}"
+    return index
+
+
 # path -> (allowed method, route kind). Unknown paths 404, known paths with the wrong
 # method 405; neither reaches an owner or a provider.
 ROUTES: dict[str, tuple[str, str]] = {
+    "/": ("GET", "service_index"),
     "/healthz": ("GET", "health"),
     "/readyz": ("GET", "readiness"),
     AUTHORIZATION_PATH: ("GET", "gateway_authorize"),
@@ -8393,9 +8434,15 @@ def protected_resource_metadata(
     server. RFC 9728 recommends it, and a client that reads only this document
     -- which is the one the ``401`` challenge names -- would otherwise have to fetch the
     other one before it could tell the athlete what it is about to ask Intervals for.
+
+    ``resource_name`` and ``resource_documentation`` are RFC 9728's human-readable pair:
+    the first document a client reads before any token exists is also where a person
+    holding only this address learns what it is and where setup starts.
     """
     return {
         "resource": f"{base_url}{MCP_PATH}",
+        "resource_name": mcp_transport.SERVER_TITLE,
+        "resource_documentation": SETUP_GUIDE_URL,
         "authorization_servers": [base_url],
         "bearer_methods_supported": ["header"],
         "scopes_supported": list(scopes),
@@ -8418,9 +8465,13 @@ def authorization_server_metadata(
     verifier is checked at the token endpoint (see ``CoachGateway.issue_access_token``).
     Intervals still implements no PKCE, and no longer needs to -- the leg it runs is a
     server-to-server exchange with a secret the client never sees.
+
+    ``service_documentation`` is RFC 8414's pointer to human-readable documentation:
+    the same setup guide the protected-resource document names.
     """
     return {
         "issuer": base_url,
+        "service_documentation": SETUP_GUIDE_URL,
         "authorization_endpoint": f"{base_url}{AUTHORIZATION_PATH}",
         "token_endpoint": f"{base_url}{ACCESS_TOKEN_PATH}",
         "registration_endpoint": f"{base_url}{REGISTRATION_PATH}",
@@ -8529,7 +8580,14 @@ class CoachGatewayHandler(BaseHTTPRequestHandler):
                 raise GatewayError(HTTPStatus.NOT_FOUND, "not_found")
             allowed_method, kind = route
             if method != allowed_method:
-                raise GatewayError(HTTPStatus.METHOD_NOT_ALLOWED, "method_not_allowed")
+                # The status stays 405 -- an MCP client opening a stream reads only that
+                # -- but a GET on `/mcp` is also what somebody pasting the address into a
+                # browser or a fetch tool sends, so its body says where setup starts.
+                raise GatewayError(
+                    HTTPStatus.METHOD_NOT_ALLOWED,
+                    "method_not_allowed",
+                    extra=_SETUP_POINTER if kind == "mcp" and method == "GET" else None,
+                )
             if path in WATCH_ROUTES:
                 gateway.limit_watch_route(kind, self._client_address())
             if kind == "watch_pairing_start":
@@ -8553,6 +8611,9 @@ class CoachGatewayHandler(BaseHTTPRequestHandler):
                     )
                 except ValueError:
                     raise _invalid("invalid live run sample") from None
+                status = HTTPStatus.OK
+            elif kind == "service_index":
+                payload = service_index(self._public_base_url())
                 status = HTTPStatus.OK
             elif kind in {"health", "readiness"}:
                 payload = gateway.health()
