@@ -17,23 +17,21 @@ module Ink {
     // Zone 1 to 5 lit, then the same colour at about a quarter strength as the scale.
     const ZONE = [0x9C9C9C, 0x4FA3E0, 0x5DC46B, 0xF59A3A, 0xE5484D];
     const ZONE_DIM = [0x2C2C2C, 0x162E3F, 0x1A371E, 0x452B10, 0x401416];
-    // The trail.
-    const FAR = 0x1A1712;
-    const SNOW = 0x4A4237;
-    const PINE = 0x3A332A;
-    const TRUNK = 0x5A5246;
+    // Stones and grass, bush outlines and power lines in the scenes.
     const NEAR = 0x8A806E;
 }
 
 // Draws in the 454 x 454 design space of the running field, scaled and centred on the slot.
 class Painter {
     var dc as Graphics.Dc;
+    var size as Lang.Number;
     var k as Lang.Float;
     var ox as Lang.Float;
     var oy as Lang.Float;
 
-    function initialize(target as Graphics.Dc, size as Lang.Number) {
+    function initialize(target as Graphics.Dc, side as Lang.Number) {
         dc = target;
+        size = side;
         k = size / 454.0;
         ox = (target.getWidth() - size) / 2.0;
         oy = (target.getHeight() - size) / 2.0;
@@ -42,6 +40,23 @@ class Painter {
     function x(v) { return (ox + v * k).toNumber(); }
     function y(v) { return (oy + v * k).toNumber(); }
     function len(v) { return (v * k + 0.5).toNumber(); }
+
+    // The same page drawn dy design units lower, for a scene the cyclops is rising out of.
+    function shifted(dy) as Painter {
+        var q = new Painter(dc, size);
+        q.oy = oy + dy * k;
+        return q;
+    }
+
+    function rect(x0, y0, w, h, width, colour) as Void {
+        pen(width, colour);
+        dc.drawRectangle(x(x0), y(y0), len(w), len(h));
+    }
+
+    function box(x0, y0, w, h, colour) as Void {
+        dc.setColor(colour, Graphics.COLOR_TRANSPARENT);
+        dc.fillRectangle(x(x0), y(y0), len(w), len(h));
+    }
 
     function pen(width, colour) as Void {
         var w = len(width);
@@ -116,7 +131,8 @@ class Painter {
 module Face {
     const GROUND = 410;
     const RUN_X = 186;
-    const PX_PER_M = 12.0;
+    // Design pixels the ground scrolls per metre run.
+    const PX_PER_M = 20.0;
     // Where the sprite box sits in the design space (from the sprite generator).
     const SPRITE_X = 72;
     const SPRITE_Y = 285;
@@ -384,76 +400,14 @@ module Face {
     }
 }
 
-// The mountain trail behind the runner: far peaks, pines, then rocks, grass and stones near
-// the runner. Each layer scrolls left by the distance run times its own speed, and repeats
-// more than twice its one-second shift apart, or at one frame a second the eye reads it as
-// moving backwards.
+// Shape noise for the scenes (Scene): the same value every time object n of a layer is drawn.
 module Trail {
-    // Shape noise in [0, 1) for object n of a layer, the same every time it is drawn.
+    // Noise in [0, 1) for integer n and seed.
     function noise(n, seed) {
         var v = (n * 7919 + seed * 104729) % 10007;
         if (v < 0) {
             v += 10007;
         }
         return v / 10007.0;
-    }
-
-    // Object positions of a layer: [index, design x] for every object in view.
-    function placed(shift, period, jitter, seed) as Lang.Array {
-        var out = [];
-        var first = RunMath.floorDiv(shift - 140, period);
-        var last = RunMath.floorDiv(shift + 600, period);
-        for (var n = first; n <= last; n += 1) {
-            out.add([n, n * period + (noise(n, seed) * 2 - 1) * jitter * period - shift]);
-        }
-        return out;
-    }
-
-    function draw(p as Painter, scroll) as Void {
-        var g = Face.GROUND;
-        var objs = placed(scroll * 0.1, 150, 0.15, 11);
-        for (var i = 0; i < objs.size(); i += 1) {
-            var n = objs[i][0];
-            var cx = objs[i][1];
-            var h = 50 + 30 * noise(n, 12);
-            var w = 70 + 30 * noise(n, 13);
-            p.poly([[cx - w, g], [cx, g - h], [cx + w, g]], Ink.FAR);
-            p.poly([[cx - w * 0.22, g - h * 0.78], [cx, g - h], [cx + w * 0.22, g - h * 0.78]], Ink.SNOW);
-        }
-        objs = placed(scroll * 0.45, 100, 0.2, 21);
-        for (var i = 0; i < objs.size(); i += 1) {
-            var n = objs[i][0];
-            var cx = objs[i][1];
-            var h = 40 + 22 * noise(n, 22);
-            var w = h * 0.36;
-            p.dc.setColor(Ink.TRUNK, Graphics.COLOR_TRANSPARENT);
-            p.dc.fillRectangle(p.x(cx - 2), p.y(g - 10), p.len(4), p.len(10));
-            p.poly([[cx, g - h], [cx + w, g - h * 0.45], [cx + w * 0.55, g - h * 0.45], [cx + w * 1.2, g - 10],
-                    [cx - w * 1.2, g - 10], [cx - w * 0.55, g - h * 0.45], [cx - w, g - h * 0.45]], Ink.PINE);
-        }
-        p.pen(3, Ink.CREAM);
-        p.line(0, g, 454, g);
-        objs = placed(scroll, 140, 0.12, 31);
-        for (var i = 0; i < objs.size(); i += 1) {
-            var cx = objs[i][1];
-            p.poly([[cx - 9, g + 14], [cx - 5, g + 5], [cx + 4, g + 3], [cx + 10, g + 14]], Ink.NEAR);
-            p.pen(1.6, Ink.OFF);
-            p.line(cx + 14, g + 9, cx + 30, g + 9);
-        }
-        objs = placed(scroll, 115, 0.12, 41);
-        for (var i = 0; i < objs.size(); i += 1) {
-            var cx = objs[i][1];
-            p.pen(2, Ink.NEAR);
-            p.line(cx, g + 30, cx + 3, g + 22);
-            p.line(cx + 3, g + 22, cx + 5, g + 30);
-            p.line(cx + 5, g + 30, cx + 8, g + 24);
-            p.line(cx + 8, g + 24, cx + 10, g + 30);
-        }
-        objs = placed(scroll * 1.5, 210, 0.2, 51);
-        for (var i = 0; i < objs.size(); i += 1) {
-            var n = objs[i][0];
-            p.dc.setColor(Ink.NEAR, Graphics.COLOR_TRANSPARENT);
-            p.dc.fillEllipse(p.x(objs[i][1]), p.y(g + 40), p.len(4 + 3 * noise(n, 52)), p.len(3));
-        }
     }
 }

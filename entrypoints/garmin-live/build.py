@@ -55,6 +55,19 @@ def with_version(text: str, version: str) -> str:
     return text.replace(found[0], f'version="{version}">')
 
 
+APP_VERSION = re.compile(r'const NAME = "(\d+\.\d+\.\d+)";')
+
+
+def with_app_version(text: str, version: str) -> str:
+    """source/AppVersion.mc naming the package's version, which the settings show as the
+    version on the watch."""
+    if not re.fullmatch(r"\d+\.\d+\.\d+", version):
+        raise ValueError("Use a version such as 1.0.3")
+    if len(APP_VERSION.findall(text)) != 1:
+        raise ValueError("source/AppVersion.mc no longer names the version once")
+    return APP_VERSION.sub(f'const NAME = "{version}";', text)
+
+
 def beta_name(text: str) -> str:
     """App names that say Beta, so the watch's list tells the two apps apart."""
     marker = '<string id="AppName">'
@@ -204,6 +217,8 @@ def main() -> None:
             manifest = project / "manifest.xml"
             try:
                 manifest.write_text(with_version(manifest.read_text(encoding="utf-8"), args.version), encoding="utf-8")
+                stamp = project / "source" / "AppVersion.mc"
+                stamp.write_text(with_app_version(stamp.read_text(encoding="utf-8"), args.version), encoding="utf-8")
             except ValueError as error:
                 parser.error(str(error))
         if server:

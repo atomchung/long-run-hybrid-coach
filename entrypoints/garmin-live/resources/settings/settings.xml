@@ -15,5 +15,8 @@
         <setting propertyKey="@Properties.showPairingCode" title="@Strings.ShowCodeTitle">
             <settingConfig type="boolean"/>
         </setting>
+        <setting propertyKey="@Properties.appVersion" title="@Strings.VersionTitle">
+            <settingConfig type="alphaNumeric" readonly="true"/>
+        </setting>
     </settings>
 </resources>

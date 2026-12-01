@@ -3,10 +3,11 @@
 // pixels of the 454 design space from the sprite's top-left corner, and its radius.
 module SpriteEyes {
     const RADIUS = 14.9;
-    // Zones 1 and 2, stride frames 0 to 3.
-    const RUN = [
-        [[114.0, 75.4], [114.0, 70.2], [114.0, 73.9], [114.0, 70.2]],
-        [[114.7, 75.3], [114.8, 63.7], [114.9, 73.9], [114.8, 63.7]]
-    ];
+    // Running, stride frames 0 to 3.
+    const RUN = [[114.7, 75.3], [114.8, 63.7], [114.9, 73.9], [114.8, 63.7]];
     const WALK = [[114.3, 76.6], [114.4, 73.6]];
+    // Where the speed forms' own box starts in the 454 design space (the body sprites' box
+    // is Face.SPRITE_X, Face.SPRITE_Y).
+    const RIDE_X = 24;
+    const RIDE_Y = 294;
 }
