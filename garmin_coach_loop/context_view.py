@@ -245,11 +245,18 @@ def _row_count(value: Any) -> int | None:
     what "this is big" means for that field is how far back it goes. This is a size hint
     for a model deciding whether to expand, never a figure to answer a question with:
     the rows themselves are one call away and are what an answer cites.
+
+    A list under a key ending ``_fields`` (``row_fields``, ``effort_fields``) names the
+    columns of the rows beside it, so it is not a row list and is never counted.
     """
     if isinstance(value, list):
         return len(value)
     if isinstance(value, dict):
-        lists = [item for item in value.values() if isinstance(item, list)]
+        lists = [
+            item
+            for key, item in value.items()
+            if isinstance(item, list) and not str(key).endswith("_fields")
+        ]
         if lists:
             return max(len(item) for item in lists)
     return None
