@@ -166,6 +166,21 @@ FIELD_BUDGETS: dict[str, int] = {
     # provider's alone: before it, an athlete whose account starts after their training
     # read five weeks of zero kilometres beside a training_history month of 118.
     "baseline_evidence": 3_500,
+    # Eight natural weeks of sessions and minutes per sport, and per provider type no
+    # sport maps (issue #575), as positional rows under one row_fields list: what a habit
+    # on record -- days, weekly time, sports -- is read against. Measured at 1,079 on this
+    # fixture, which trains two sports and logs two unmapped types; set from a wider
+    # week, six rows in each of eight weeks (~1,750), because the field grows with how
+    # many kinds of training a week holds.
+    "weekly_training": 1_900,
+    # The three habit slots (issue #575): a fixed shape, at most seven weekdays and every
+    # reportable sport. Measured at 397 with all three slots recorded; the widest shape,
+    # seven days and eight sports, is ~480. In the core, so every read pays it.
+    "training_habits": 500,
+    # Notes for a period, one row each (~180 characters), newest first. Grows with how
+    # many standing notes an athlete keeps rather than with how much they train, and a
+    # note whose period is over is retracted at its review. Set for eight at once.
+    "training_notes": 1_500,
     # Null on this fixture -- a year of continuous training has no stop in it -- so the
     # ceiling is set from the shape rather than the mix, the same rule run_drift and
     # set_structure above follow. TRAINING_BREAKS_MAX_ROWS caps the list at six, and the
@@ -759,11 +774,21 @@ def _evidence_groups() -> dict[str, Any]:
                        "target_date": "2027-03-01", "note": None,
                        "recorded_at": "2026-01-08T12:00:00+00:00"}],
         },
-        "training_preferences": {
+        "training_habits": {
+            "days": {"value": {"available_days": ["mon", "tue", "wed", "thu", "fri", "sat"],
+                               "unavailable_days": ["sun"]},
+                     "basis": "athlete_stated", "recorded_at": "2026-01-08T12:00:00+00:00"},
+            "weekly_hours": {"value": {"low": 7, "high": 9},
+                             "basis": "observed_from_training",
+                             "recorded_at": "2026-01-08T12:00:00+00:00"},
+            "sports": {"value": ["running", "strength"], "basis": "athlete_stated",
+                       "recorded_at": "2026-01-08T12:00:00+00:00"},
+        },
+        "training_notes": {
             "source": "athlete_reported",
-            "preferences": [{"topic": "每週訓練頻率",
-                             "statement": "一週練五次肌力，跑步排在早上",
-                             "recorded_at": "2026-01-08T12:00:00+00:00"}],
+            "notes": [{"topic": "跑步時段", "statement": "跑步排在早上",
+                       "starts_on": "2026-01-08", "review_on": None,
+                       "recorded_at": "2026-01-08T12:00:00+00:00", "review_due": False}],
         },
         "training_history_activities": history_activities,
         "training_history_strength_reports": strength_sessions,

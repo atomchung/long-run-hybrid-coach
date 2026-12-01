@@ -15,7 +15,7 @@
     "constraints.unavailable_days",
     "constraints.week_constraints",
     "constraints.availability_source",
-    "training_preferences.preferences[].statement",
+    "training_notes.notes[].statement",
     "review_frame.week_start"
   ],
   "expected": {

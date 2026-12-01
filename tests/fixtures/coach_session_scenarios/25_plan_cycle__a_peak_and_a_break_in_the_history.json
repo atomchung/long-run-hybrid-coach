@@ -696,6 +696,11 @@
           "start": "2026-03-09"
         }
       ],
+      "training_habits": {
+        "days": null,
+        "sports": null,
+        "weekly_hours": null
+      },
       "training_history": {
         "earliest_observed_month": "2025-11",
         "months": [
@@ -813,14 +818,71 @@
         "source": "athlete_imported",
         "truncated": false
       },
-      "training_preferences": null,
+      "training_notes": null,
       "unknowns": [
         "session_minutes_not_confirmed",
         "red_flags_not_confirmed",
         "strength_execution: no local strength log configured; recent lift execution unverified",
         "segment_execution: no per-segment execution available; recent quality sessions readable only as whole-session averages",
         "goal_context.measurement: this cycle names no reference session and no measurement week, so nothing in it is scheduled to be read as its comparison; a first plan could not name one -- declaring one is a goal change: declare cycle scope, which may include the week changes"
-      ]
+      ],
+      "weekly_training": {
+        "provider_weeks_from": "2026-07-13",
+        "row_fields": [
+          "week_start",
+          "sport",
+          "sessions",
+          "minutes",
+          "sessions_missing_minutes"
+        ],
+        "rows": [
+          [
+            "2026-08-10",
+            "running",
+            2,
+            137,
+            0
+          ],
+          [
+            "2026-07-27",
+            "running",
+            2,
+            112,
+            0
+          ],
+          [
+            "2026-07-20",
+            "running",
+            3,
+            168,
+            0
+          ],
+          [
+            "2026-07-13",
+            "running",
+            3,
+            208,
+            0
+          ],
+          [
+            "2026-07-06",
+            "running",
+            3,
+            168,
+            0
+          ],
+          [
+            "2026-06-29",
+            "running",
+            4,
+            219,
+            0
+          ]
+        ],
+        "unmapped_rows": [],
+        "window_end": "2026-08-17",
+        "window_start": "2026-06-29"
+      }
     },
     "context_id": "ctx-20260817-083000",
     "delivery": {

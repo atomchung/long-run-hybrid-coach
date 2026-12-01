@@ -181,6 +181,78 @@ class DeclaredContractChangeTests(unittest.TestCase):
             with self.subTest(unpinned=unpinned.split(":")[1]):
                 self.assertFalse(gate.covered_by_pins([*covered, unpinned]))
 
+    def body(self, text, description="How to drive the coach operations."):
+        return {
+            "description": description,
+            "messages": [{"role": "user", "content": {"type": "text", "text": text}}],
+        }
+
+    def surface(self, instructions, **prompts):
+        return {"instructions": instructions, "prompt_bodies": prompts}
+
+    def test_the_orchestration_prompt_restating_pinned_instructions_is_covered(self):
+        """The prompt is the instructions in a fixed wrapper, so a declared instructions
+        change always moves it; without this no instruction change could ever pass."""
+        base = self.surface("Old.", coach_orchestration=self.body("Old."))
+        served = self.surface(
+            "New.", coach_orchestration={**self.body("New."), "_meta": {"era": "modern"}}
+        )
+        self.assertTrue(gate.restates_pinned_instructions(base, served))
+        differences = [
+            "legacy: instructions changed:\n    base: Old.\n    served: New.",
+            "legacy: prompt coach_orchestration changed:\n    base: a\n    served: b",
+            "modern: prompt coach_orchestration changed:\n    base: a\n    served: b",
+        ]
+        left = gate.without_restated_prompt(differences, base, {"legacy": served, "modern": served})
+        self.assertEqual(differences[:1], left)
+        self.assertTrue(gate.covered_by_pins(left))
+
+    def test_a_prompt_that_moved_any_other_way_is_still_refused(self):
+        base = self.surface("Old.", coach_orchestration=self.body("Old."))
+        moved = {
+            "text beside the instructions": self.surface(
+                "New.", coach_orchestration=self.body("New. And one more sentence.")
+            ),
+            "description": self.surface(
+                "New.", coach_orchestration=self.body("New.", description="Something else.")
+            ),
+            "a second message": self.surface(
+                "New.",
+                coach_orchestration={
+                    **self.body("New."),
+                    "messages": self.body("New.")["messages"] * 2,
+                },
+            ),
+            "prompt gone": self.surface("New."),
+        }
+        difference = "legacy: prompt coach_orchestration changed:\n    base: a\n    served: b"
+        for how, served in moved.items():
+            with self.subTest(how=how):
+                self.assertFalse(gate.restates_pinned_instructions(base, served))
+                left = gate.without_restated_prompt(
+                    [difference], base, {"legacy": served, "modern": served}
+                )
+                self.assertEqual([difference], left)
+                self.assertFalse(gate.covered_by_pins(left))
+
+    def test_the_training_judgment_prompt_is_never_set_aside(self):
+        base = self.surface(
+            "Old.",
+            coach_orchestration=self.body("Old."),
+            coach_training_judgment=self.body("Judgment."),
+        )
+        served = self.surface(
+            "New.",
+            coach_orchestration=self.body("New."),
+            coach_training_judgment=self.body("Other judgment."),
+        )
+        difference = "modern: prompt coach_training_judgment changed:\n    base: a\n    served: b"
+        left = gate.without_restated_prompt(
+            [difference], base, {"legacy": served, "modern": served}
+        )
+        self.assertEqual([difference], left)
+        self.assertFalse(gate.covered_by_pins(left))
+
     def test_pins_are_read_from_the_profile_module_text(self):
         text = Path(gate.ROOT / "garmin_coach_loop" / "profile_hybrid.py").read_text(encoding="utf-8")
         pins = gate.profile_pins(text)

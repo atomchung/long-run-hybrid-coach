@@ -2148,19 +2148,21 @@ def _activity_observations(
     recorded only per exercise would read as a stop.
 
     Rows too damaged to carry a date or a sport are dropped -- there is nothing to place
-    them on. Distance is carried when the row states a measured one and ``None``
-    otherwise; nothing is inferred from duration.
+    them on. Distance and minutes are carried when the row states a measured one and
+    ``None`` otherwise; nothing is inferred from either. A strength report states no
+    duration, so its minutes are ``None``.
     """
     observations: list[dict[str, Any]] = []
     provider_day_sports = _actual_day_sports(recent_actuals)
     day_sports: set[tuple[dt.date, str]] = set()
 
-    def _add(day: dt.date, sport: str, distance: Any, source: str) -> None:
+    def _add(day: dt.date, sport: str, distance: Any, minutes: Any, source: str) -> None:
         observations.append(
             {
                 "date": day,
                 "sport": sport,
                 "distance_km": distance if _measured_number(distance) else None,
+                "duration_minutes": minutes if _measured_number(minutes) else None,
                 "source": source,
             }
         )
@@ -2173,7 +2175,10 @@ def _activity_observations(
         sport = row.get("sport")
         if day is None or not isinstance(sport, str) or not sport:
             continue
-        _add(day, sport, row.get("distance_km"), PROVIDER_ACTUAL_SOURCE)
+        _add(
+            day, sport, row.get("distance_km"), row.get("duration_minutes"),
+            PROVIDER_ACTUAL_SOURCE,
+        )
 
     for row in durable_activities or []:
         if not isinstance(row, dict):
@@ -2190,7 +2195,7 @@ def _activity_observations(
         # can never answer differently about the same pair.
         if (row.get("date"), sport) in provider_day_sports:
             continue
-        _add(day, sport, row.get("distance_km"), source)
+        _add(day, sport, row.get("distance_km"), row.get("duration_minutes"), source)
 
     for row in durable_strength_reports or []:
         if not isinstance(row, dict):
@@ -2202,7 +2207,7 @@ def _activity_observations(
         held = (day, "strength") in day_sports
         if held or (row.get("date"), "strength") in provider_day_sports:
             continue
-        _add(day, "strength", None, source)
+        _add(day, "strength", None, None, source)
 
     observations.sort(key=lambda item: (item["date"], item["sport"], item["source"]))
     return observations
@@ -2256,32 +2261,10 @@ def _weekly_running_volume(
     """
     dated = [item for item in observations if item["date"] <= as_of]
     runs = [item for item in dated if item["sport"] == "running"]
-    # How far back to look, not how far back to report: the per-week coverage test below
-    # decides which of these weeks is stated. The provider's own edge is its window
-    # start, because a week clipped by it would undercount and read as a down week that
-    # never happened; a stored record has no such edge, so its earliest row's own week is
-    # the bound -- a row on a Wednesday makes that whole week reachable.
-    earliest = min((item["date"] for item in dated), default=None)
-    span_start = provider_window_start
-    if earliest is not None:
-        earliest_week = earliest - dt.timedelta(days=earliest.weekday())
-        span_start = min(span_start, earliest_week)
-
     weeks: list[dict[str, Any]] = []
-    week_start = as_of - dt.timedelta(days=as_of.weekday())
-    while week_start >= span_start and len(weeks) < BASELINE_EVIDENCE_MAX_WEEKS:
-        through = min(week_start + dt.timedelta(days=6), as_of)
-        in_week = [item for item in runs if week_start <= item["date"] <= through]
-        sources = set()
-        if week_start >= provider_window_start:
-            sources.add(PROVIDER_ACTUAL_SOURCE)
-        sources.update(
-            item["source"] for item in in_week if item["source"] != PROVIDER_ACTUAL_SOURCE
-        )
-        if not sources:
-            # Nothing covers this week, and nothing older can be reported without
-            # stepping over it. See the docstring on why the list stays contiguous.
-            break
+    for week_start, through, sources, in_week in _covered_weeks(
+        dated, runs, provider_window_start=provider_window_start, as_of=as_of
+    ):
         measured = [
             item["distance_km"] for item in in_week if item["distance_km"] is not None
         ]
@@ -2305,12 +2288,150 @@ def _weekly_running_volume(
         if missing:
             week["runs_missing_distance"] = missing
         weeks.append(week)
-        week_start -= dt.timedelta(days=7)
 
     reported_start = (
         dt.date.fromisoformat(weeks[-1]["week_start"]) if weeks else provider_window_start
     )
     return weeks, reported_start
+
+
+def _covered_weeks(
+    dated: list[dict[str, Any]],
+    counted: list[dict[str, Any]],
+    *,
+    provider_window_start: dt.date,
+    as_of: dt.date,
+) -> list[tuple[dt.date, dt.date, set[str], list[dict[str, Any]]]]:
+    """The natural weeks a weekly tally may state, newest first: the one coverage rule.
+
+    Each entry is the week's Monday, the last day counted, the sources that cover it, and
+    the ``counted`` observations inside it. The provider covers every week starting on or
+    after its read window's start; a stored record covers only the week it sits in, and
+    only through an observation in ``counted``. The first week nothing covers ends the
+    list, and at most ``BASELINE_EVIDENCE_MAX_WEEKS`` weeks are returned --
+    ``_weekly_running_volume``'s docstring is why on both counts.
+    """
+    # How far back to look, not how far back to report. The provider's own edge is its
+    # window start; a stored record's earliest row makes its whole week reachable.
+    earliest = min((item["date"] for item in dated), default=None)
+    span_start = provider_window_start
+    if earliest is not None:
+        span_start = min(span_start, earliest - dt.timedelta(days=earliest.weekday()))
+    weeks: list[tuple[dt.date, dt.date, set[str], list[dict[str, Any]]]] = []
+    week_start = as_of - dt.timedelta(days=as_of.weekday())
+    while week_start >= span_start and len(weeks) < BASELINE_EVIDENCE_MAX_WEEKS:
+        through = min(week_start + dt.timedelta(days=6), as_of)
+        in_week = [item for item in counted if week_start <= item["date"] <= through]
+        sources: set[str] = set()
+        if week_start >= provider_window_start:
+            sources.add(PROVIDER_ACTUAL_SOURCE)
+        sources.update(
+            item["source"] for item in in_week if item["source"] != PROVIDER_ACTUAL_SOURCE
+        )
+        if not sources:
+            break
+        weeks.append((week_start, through, sources, in_week))
+        week_start -= dt.timedelta(days=7)
+    return weeks
+
+
+# The columns of one weekly_training row, named once beside the rows.
+WEEKLY_TRAINING_ROW_FIELDS: tuple[str, ...] = (
+    "week_start",
+    "sport",
+    "sessions",
+    "minutes",
+    "sessions_missing_minutes",
+)
+
+
+def _tally_rows(week_start: dt.date, by_kind: dict[str, list[Any]]) -> list[list[Any]]:
+    """One row per kind in one week, by the honest-partial-sum rule the running rows use.
+
+    ``minutes`` sums the sessions that stated a duration and is ``None`` when none did;
+    ``sessions_missing_minutes`` says how many were left out of it.
+    """
+    rows = []
+    for kind in sorted(by_kind):
+        minutes = by_kind[kind]
+        measured = [value for value in minutes if value is not None]
+        rows.append(
+            [
+                week_start.isoformat(),
+                kind,
+                len(minutes),
+                round(sum(measured)) if measured else None,
+                len(minutes) - len(measured),
+            ]
+        )
+    return rows
+
+
+def _weekly_training(
+    observations: list[dict[str, Any]],
+    other_activities: list[dict[str, Any]] | None,
+    *,
+    provider_window_start: dt.date,
+    as_of: dt.date,
+) -> dict[str, Any] | None:
+    """Sessions and minutes per sport per natural week, newest first, or ``None``.
+
+    The weeks are ``_covered_weeks`` over every sport, which is the running rows' own
+    rule: every Monday from ``window_start`` to ``window_end`` is a covered week, and a
+    week with no row for a sport is a week in which no session of it was recorded.
+    Weeks starting on or after ``provider_weeks_from`` are covered by the provider read.
+    Earlier weeks are listed only when the athlete's own records reach them, and hold
+    what is on record and nothing more: a sport with no row there is unknown, not
+    untrained. ``None`` when no week is covered.
+
+    ``unmapped_rows`` counts the provider's own activity types no sport here maps, each
+    under its own name, over the provider-covered weeks. It is ``None`` when the source
+    cannot report those types (``other_activities`` is ``None``), which is not the same
+    fact as reporting none.
+    """
+    dated = [item for item in observations if item["date"] <= as_of]
+    weeks = _covered_weeks(
+        dated, dated, provider_window_start=provider_window_start, as_of=as_of
+    )
+    if not weeks:
+        return None
+    rows: list[list[Any]] = []
+    for week_start, _, _, in_week in weeks:
+        by_sport: dict[str, list[Any]] = {}
+        for item in in_week:
+            by_sport.setdefault(item["sport"], []).append(item["duration_minutes"])
+        rows.extend(_tally_rows(week_start, by_sport))
+
+    unmapped_rows: list[list[Any]] | None = None
+    if other_activities is not None:
+        unmapped_rows = []
+        for week_start, through, _, _ in weeks:
+            if week_start < provider_window_start:
+                continue
+            by_type: dict[str, list[Any]] = {}
+            for row in other_activities:
+                day = _safe_date(row.get("date")) if isinstance(row, dict) else None
+                kind = row.get("provider_type") if isinstance(row, dict) else None
+                if day is None or not isinstance(kind, str) or not kind:
+                    continue
+                if week_start <= day <= through:
+                    minutes = row.get("duration_minutes")
+                    by_type.setdefault(kind, []).append(
+                        minutes if _measured_number(minutes) else None
+                    )
+            unmapped_rows.extend(_tally_rows(week_start, by_type))
+
+    first_provider_week = provider_window_start + dt.timedelta(
+        days=(7 - provider_window_start.weekday()) % 7
+    )
+    return {
+        "window_start": weeks[-1][0].isoformat(),
+        "window_end": as_of.isoformat(),
+        "provider_weeks_from": first_provider_week.isoformat(),
+        "row_fields": list(WEEKLY_TRAINING_ROW_FIELDS),
+        "rows": rows,
+        "unmapped_rows": unmapped_rows,
+    }
 
 
 def _baseline_evidence_scalar_row(
@@ -2725,7 +2846,8 @@ def assemble_context(
     subjective_states: dict[str, Any] | None = None,
     reported_recovery: dict[str, Any] | None = None,
     long_term_goals: dict[str, Any] | None = None,
-    training_preferences: dict[str, Any] | None = None,
+    training_habits: dict[str, Any] | None = None,
+    training_notes: dict[str, Any] | None = None,
     training_history_activities: list[dict[str, Any]] | None = None,
     training_history_strength_reports: list[dict[str, Any]] | None = None,
     body_measurement_history: list[dict[str, Any]] | None = None,
@@ -2809,19 +2931,16 @@ def assemble_context(
     dizziness and unusual symptoms are ``red_flags`` on the request, where an explicit true
     limits the day rather than waiting to be read (AGENTS.md 9).
 
-    ``long_term_goals`` and ``training_preferences`` are what the athlete is training for
-    past this cycle, and how they say they like to train. Both outlive the 28-day cycle
-    and neither belongs to it: ``goal_context`` above is this cycle's milestone, chosen by
-    the coach as one step toward these, and a cycle that ended would take a long-term
-    target with it if the target lived there.
+    ``long_term_goals``, ``training_habits`` and ``training_notes`` outlive the 28-day
+    cycle and none belongs to it: ``goal_context`` above is this cycle's milestone,
+    chosen by the coach as one step toward the long-term goals. ``training_habits`` is
+    the three slots -- days, weekly time, sports -- where planning starts, and
+    ``training_notes`` the notes for a period the coach respects while they stand
+    (``athlete_evidence.training_habits`` and ``training_notes``).
 
-    Neither constrains anything. No validator reads a preference, nothing here compares
-    one against ``recent_actuals`` or ``cycle_sessions``, and no divergence is computed:
-    a stated five strength sessions beside three weeks of three is a comparison the coach
-    can make from evidence already in this context, and a number computed here would be
-    that judgment made in the wrong layer (AGENTS.md 4, 5). What the coach owes a
-    preference it plans against is the reason, and the athlete owns whether the habit
-    itself changes -- nothing infers that it lapsed.
+    None of them constrains anything. No validator reads them and nothing here compares
+    one against ``recent_actuals`` or ``cycle_sessions``: how the recent weeks relate to
+    a habit is the coach's reading of ``weekly_training`` beside it (AGENTS.md 4, 5).
 
     ``training_history_activities`` and ``training_history_strength_reports`` are the
     athlete's complete, unwindowed evidence history -- every row
@@ -2963,7 +3082,13 @@ def assemble_context(
     elif stored_days_stated:
         available_days = list(athlete_availability.get("available_days") or [])
         unavailable_days = list(athlete_availability.get("unavailable_days") or [])
-        availability_source = "athlete_evidence"
+        # Standing days the coach read from recent training are not the athlete's
+        # word, and say so; a week statement the athlete made on top of them is.
+        availability_source = (
+            "observed_from_training"
+            if athlete_availability.get("source") == "observed_from_training"
+            else "athlete_evidence"
+        )
     else:
         # Including the case where the athlete said something about this week without
         # naming a day -- "I'm travelling". That is a real constraint and it is carried
@@ -3432,6 +3557,27 @@ def assemble_context(
         activity_observations=activity_observations,
     )
 
+    # The same observations again, per sport per natural week (issue #575): what a habit
+    # on record -- days, weekly time, sports -- is read against, over the same weeks and
+    # under the same coverage rule as the running rows above.
+    weekly_training = _weekly_training(
+        activity_observations,
+        domain.other_activities,
+        provider_window_start=domain.actuals_window_start,
+        as_of=window.window_end,
+    )
+    # Null says no read covers a week, which is unknown rather than a week of nothing.
+    if weekly_training is None:
+        unknowns.append(
+            "weekly_training: no natural week is covered by the provider read or the "
+            "athlete's records; sessions per week unknown"
+        )
+    elif weekly_training["unmapped_rows"] is None:
+        unknowns.append(
+            "weekly_training: this source does not report activity types no sport maps; "
+            "unmapped_rows unknown"
+        )
+
     training_breaks, training_breaks_truncated = _build_training_breaks(
         activity_observations,
         training_history,
@@ -3502,6 +3648,7 @@ def assemble_context(
         "constraints": constraints,
         "athlete_baseline": athlete_baseline,
         "baseline_evidence": baseline_evidence,
+        "weekly_training": weekly_training,
         # Beside the baseline rows because the threshold claim is what these are most
         # often read against, and kept apart from them because they are not a reading of
         # any baseline field: a best effort is what the athlete happened to run fastest,
@@ -3556,7 +3703,10 @@ def assemble_context(
         "subjective_states": subjective_states,
         "reported_recovery": reported_recovery,
         "long_term_goals": long_term_goals,
-        "training_preferences": training_preferences,
+        "training_habits": training_habits
+        if training_habits is not None
+        else {slot: None for slot in ("days", "weekly_hours", "sports")},
+        "training_notes": training_notes,
         "training_history": training_history,
         # Null rather than an empty list when no blank ran long enough to report, the
         # same shape every other derived group here takes. See ``_build_training_breaks``

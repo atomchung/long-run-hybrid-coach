@@ -727,12 +727,15 @@ def build_context_with_domain(
             window_start=reported_recovery_start,
         ),
         # Standing statements, so no window applies: a target set six months ago and a
-        # habit stated last week are equally current until the athlete changes them.
-        # Handed across whole and uninterpreted -- nothing here compares a preference
-        # against what was actually trained, and nothing promotes what was actually
-        # trained into a preference (issue #164).
+        # habit stated last week are equally current until they are changed. Handed
+        # across uninterpreted. A note's review is due on its own review day (issue #575).
         long_term_goals=athlete_evidence.stated_long_term_goals(evidence),
-        training_preferences=athlete_evidence.stated_training_preferences(evidence),
+        training_habits=athlete_evidence.training_habits(evidence),
+        training_notes=athlete_evidence.training_notes(
+            evidence,
+            as_of=window.as_of.date(),
+            timezone_name=request.timezone_name,
+        ),
         # The complete, unwindowed evidence history -- not the 42-day slice the two reads
         # above are clipped to -- so ``training_history`` (issue #101's hosted half) can
         # answer "how has this changed over the past year", which the cycle-planning

@@ -70,8 +70,8 @@ holds, plus anything reported before a plan existed — and the athlete's answer
 to the gaps it leaves. Nothing else exists: no `plan`, no `cycle_sessions`, no
 `goal_context`, no `athlete_baseline` the product wrote.
 
-**Supporting.** `athlete_evidence` alongside it: stated long-term goals, stated
-preferences, imported history.
+**Supporting.** `athlete_evidence` alongside it: stated long-term goals, habits,
+notes for a period, imported history.
 
 **Must not participate.** Any inferred baseline. `orchestration.md` is explicit —
 ask for the gaps that change the answer, "never fill one in". A threshold pace
@@ -178,7 +178,8 @@ never as a ratio. `constraints` for what the athlete stated about this week.
 `review_frame.week_start`/`week_end` — Monday to Sunday, because every other
 window in the context is a rolling span ending at `as_of` and a review framed on
 one of those answers a different question. `goal_context.primary_goal` for what
-the week is for. `training_preferences` as a stated starting point.
+the week is for. `training_habits` as where planning starts, `training_notes` for what
+stands over the week, and `weekly_training` for the weeks a habit is read against.
 
 **Supporting.** `recent_actuals` from `detail_horizon_start`, `segment_execution`
 (28-day window, full detail from 14 days, and only for runs the plan prescribed
@@ -244,7 +245,7 @@ used to be gone with the conversation (issue #358). A cycle review can reach its
 conclusion without it; what it could not do before was see that the athlete had said
 anything at all three weeks ago. `strength_execution`, `movement_history`,
 `reported_activities`, `training_history` (unwindowed monthly buckets),
-`training_preferences`, `athlete_baseline`.
+`training_habits`, `training_notes`, `athlete_baseline`.
 
 **Must not participate.**
 

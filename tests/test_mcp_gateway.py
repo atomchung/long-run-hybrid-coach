@@ -1791,8 +1791,8 @@ class McpToolAnnotationTests(McpTestCase):
                 "profile",
             ),
             "recordAthleteAvailability": (
-                {"recurring": {"available_days": ["mon", "wed"]}},
-                {"recurring": {"available_days": ["tue"]}},
+                {"recurring": {"basis": "athlete_stated", "available_days": ["mon", "wed"]}},
+                {"recurring": {"basis": "athlete_stated", "available_days": ["tue"]}},
                 "availability",
             ),
             "recordLongTermGoal": (

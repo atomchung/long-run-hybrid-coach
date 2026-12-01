@@ -12,14 +12,15 @@
     "The new cycle began on 09-07; cycle_sessions covers only sessions from that date, so none of the three sessions is in it, and recent_actuals is empty because its window starts on 08-31.",
     "What the read still holds of the three sessions is whole-run: a 1 km best effort of 5:52/km, and 6:53/km as the fastest whole-run average pace in baseline_evidence, beside a stored threshold pace of 6:10/km.",
     "The new cycle's stored week holds easy runs, strength and a long run, and no interval session; the cycle outlook names one interval session as a key session of the following week.",
-    "No training preference is stored, and no pace has been stated by the athlete."
+    "No habit slot and no note is stored, and no pace has been stated by the athlete."
   ],
   "evidence_fields": [
     "review_frame.cycle_start",
     "cycle_sessions[*].prescription",
     "baseline_evidence[].observed",
     "best_efforts.efforts",
-    "training_preferences",
+    "training_habits",
+    "training_notes",
     "plan.athlete_baseline.threshold_pace_sec_per_km",
     "plan.cycle.outlook[].key_sessions",
     "unknowns"

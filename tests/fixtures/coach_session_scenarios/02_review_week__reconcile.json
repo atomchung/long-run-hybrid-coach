@@ -748,6 +748,11 @@
       "subjective_states": null,
       "timezone": "Asia/Taipei",
       "training_breaks": null,
+      "training_habits": {
+        "days": null,
+        "sports": null,
+        "weekly_hours": null
+      },
       "training_history": {
         "earliest_observed_month": "2026-08",
         "months": [
@@ -798,10 +803,13 @@
         "source": "athlete_reported+athlete_imported",
         "truncated": false
       },
-      "training_preferences": {
-        "preferences": [
+      "training_notes": {
+        "notes": [
           {
             "recorded_at": "2026-08-15T12:00:00Z",
+            "review_due": false,
+            "review_on": null,
+            "starts_on": "2026-08-15",
             "statement": "習慣週五品質跑",
             "topic": "quality_day"
           }
@@ -814,7 +822,36 @@
         "red_flags_not_confirmed",
         "segment_execution: no per-segment execution available; recent quality sessions readable only as whole-session averages",
         "goal_context.measurement: this cycle names no reference session and no measurement week, so nothing in it is scheduled to be read as its comparison; a first plan could not name one -- declaring one is a goal change: declare cycle scope, which may include the week changes"
-      ]
+      ],
+      "weekly_training": {
+        "provider_weeks_from": "2026-07-13",
+        "row_fields": [
+          "week_start",
+          "sport",
+          "sessions",
+          "minutes",
+          "sessions_missing_minutes"
+        ],
+        "rows": [
+          [
+            "2026-08-10",
+            "running",
+            4,
+            150,
+            0
+          ],
+          [
+            "2026-08-10",
+            "strength",
+            1,
+            null,
+            1
+          ]
+        ],
+        "unmapped_rows": [],
+        "window_end": "2026-08-17",
+        "window_start": "2026-07-13"
+      }
     },
     "context_id": "ctx-20260817-083000",
     "delivery": {

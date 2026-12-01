@@ -2811,7 +2811,7 @@ class GatewayInitializationTests(GatewayTestCase):
         # in the first message, and the plan is decided several messages later.
         status, _ = self.route(
             "availability_record",
-            body={"recurring": {"available_days": ["tue", "thu"]}},
+            body={"recurring": {"basis": "athlete_stated", "available_days": ["tue", "thu"]}},
             token=TOKEN_A,
         )
         self.assertEqual(200, status)
@@ -4854,7 +4854,18 @@ class OversizedReadRefusalTests(GatewayTestCase):
         projection, this case would pass. It must not.
         """
         context = self._align_plan(copy.deepcopy(self.heavy))
-        view, _ = context_view.project_context(context, context_view.ALL_GROUPS)
+        # The case needs a projection just under the ceiling, and the intact heavy
+        # fixture's projection is now over it on its own (pinned below). So the oldest
+        # reported sessions are dropped one row at a time until it fits: every field
+        # stays, and what the case measures -- projection under, result over -- is
+        # unchanged.
+        rows = context["reported_activities"]["activities"]
+        while True:
+            view, _ = context_view.project_context(context, context_view.ALL_GROUPS)
+            if self._size(view) < MAX_CLIENT_RESULT_CHARACTERS:
+                break
+            rows.pop(0)
+        self.assertIn("weekly_training", view)
         self.assertLess(self._size(view), MAX_CLIENT_RESULT_CHARACTERS)
 
         context_id = self._retain(context, opened_read=["records"])
@@ -4864,6 +4875,24 @@ class OversizedReadRefusalTests(GatewayTestCase):
         self.assertEqual("result_too_large", payload["error"])
         self.assertGreater(payload["characters"], MAX_CLIENT_RESULT_CHARACTERS)
         self.assertEqual(payload["ceiling"], MAX_CLIENT_RESULT_CHARACTERS)
+
+    def test_read_all_on_the_intact_heavy_fixture_is_refused_with_a_narrower_read(self):
+        """What `read: all` on the heavy fixture returns, as it stands (issues #591, #575).
+
+        Its projection alone is past the client ceiling, so the answer is the refusal
+        that names narrower reads, never a truncated payload.
+        """
+        context = self._align_plan(copy.deepcopy(self.heavy))
+        view, _ = context_view.project_context(context, context_view.ALL_GROUPS)
+        self.assertGreater(self._size(view), MAX_CLIENT_RESULT_CHARACTERS)
+
+        context_id = self._retain(context, opened_read=["records"])
+        status, payload = self._read_all(context_id)
+
+        self.assertEqual(422, status, payload)
+        self.assertEqual("result_too_large", payload["error"])
+        self.assertNotIn("evidence", payload)
+        self.assertTrue(payload["try"]["read"])
 
     def test_the_refusal_names_a_group_the_model_can_pass(self):
         context_id = self._retain(copy.deepcopy(self.quality))
@@ -8170,7 +8199,7 @@ class InfrastructureFailureBoundaryTests(GatewayTestCase):
     def test_an_unreadable_evidence_file_never_names_the_owner_it_belongs_to(self):
         status, _ = self.route(
             "availability_record",
-            body={"recurring": {"available_days": ["tue", "thu"]}},
+            body={"recurring": {"basis": "athlete_stated", "available_days": ["tue", "thu"]}},
             token=TOKEN_A,
         )
         self.assertEqual(200, status)
@@ -8204,7 +8233,7 @@ class InfrastructureFailureBoundaryTests(GatewayTestCase):
         with unwritable("athlete-evidence.json"):
             status, payload = self.route(
                 "availability_record",
-                body={"recurring": {"available_days": ["tue", "thu"]}},
+                body={"recurring": {"basis": "athlete_stated", "available_days": ["tue", "thu"]}},
                 token=TOKEN_A,
             )
 
@@ -8222,7 +8251,7 @@ class InfrastructureFailureBoundaryTests(GatewayTestCase):
 
         status, payload = self.route(
             "availability_record",
-            body={"recurring": {"available_days": ["tue"]}},
+            body={"recurring": {"basis": "athlete_stated", "available_days": ["tue"]}},
             token=TOKEN_A,
         )
 
@@ -8233,7 +8262,7 @@ class InfrastructureFailureBoundaryTests(GatewayTestCase):
         # The other control: athlete input the coach can fix by asking again.
         status, payload = self.route(
             "availability_record",
-            body={"recurring": {"available_days": ["someday"]}},
+            body={"recurring": {"basis": "athlete_stated", "available_days": ["someday"]}},
             token=TOKEN_A,
         )
 
@@ -8273,7 +8302,7 @@ class InfrastructureFailureBoundaryTests(GatewayTestCase):
         with unreadable(fence.name):
             status, payload = self.route(
                 "availability_record",
-                body={"recurring": {"available_days": ["tue", "thu"]}},
+                body={"recurring": {"basis": "athlete_stated", "available_days": ["tue", "thu"]}},
                 token=TOKEN_A,
             )
 
@@ -8301,7 +8330,7 @@ class InfrastructureFailureBoundaryTests(GatewayTestCase):
 
         status, payload = self.route(
             "availability_record",
-            body={"recurring": {"available_days": ["tue"]}},
+            body={"recurring": {"basis": "athlete_stated", "available_days": ["tue"]}},
             token=TOKEN_A,
         )
 
@@ -8333,7 +8362,7 @@ class InfrastructureFailureBoundaryTests(GatewayTestCase):
 
         status, payload = self.route(
             "availability_record",
-            body={"recurring": {"available_days": ["tue"]}},
+            body={"recurring": {"basis": "athlete_stated", "available_days": ["tue"]}},
             token=TOKEN_A,
         )
 
@@ -10044,7 +10073,7 @@ class AthleteEvidenceRouteTests(GatewayTestCase):
 
     def test_availability_is_stored_and_echoed_back_as_what_now_holds(self):
         status, payload = self.availability(
-            {"recurring": {"available_days": ["mon", "wed", "fri"], "unavailable_days": ["sun"]}}
+            {"recurring": {"basis": "athlete_stated", "available_days": ["mon", "wed", "fri"], "unavailable_days": ["sun"]}}
         )
 
         self.assertEqual(200, status)
@@ -10127,8 +10156,8 @@ class AthleteEvidenceRouteTests(GatewayTestCase):
     def test_a_malformed_statement_is_refused_and_stores_nothing(self):
         cases = (
             ("availability_record", {}),
-            ("availability_record", {"recurring": {"available_days": ["someday"]}}),
-            ("availability_record", {"recurring": {"available_days": []}}),
+            ("availability_record", {"recurring": {"basis": "athlete_stated", "available_days": ["someday"]}}),
+            ("availability_record", {"recurring": {"basis": "athlete_stated", "available_days": []}}),
             # A week that has already ended is not a week anyone can plan.
             (
                 "availability_record",
@@ -10136,7 +10165,7 @@ class AthleteEvidenceRouteTests(GatewayTestCase):
             ),
             # The two forms answer different questions; together they have no meaning.
             ("availability_record", {"week": {"only_days": ["tue"], "unavailable_days": ["wed"]}}),
-            ("availability_record", {"recurring": {"available_days": ["mon"]}, "recuring": {}}),
+            ("availability_record", {"recurring": {"basis": "athlete_stated", "available_days": ["mon"]}, "recuring": {}}),
             # A movement with no sets reports nothing that was not already known.
             ("strength_report", {"date": "2026-08-12", "exercise": "bench press"}),
             # A day the athlete has not reached yet.
@@ -10176,7 +10205,7 @@ class AthleteEvidenceRouteTests(GatewayTestCase):
         self.assertNotIn("available_days_not_confirmed", session["unknowns"])
 
     def test_a_single_week_statement_stops_answering_once_that_week_is_over(self):
-        self.availability({"recurring": {"available_days": ["mon", "wed", "fri"]}})
+        self.availability({"recurring": {"basis": "athlete_stated", "available_days": ["mon", "wed", "fri"]}})
         self.availability(
             {"week": {"week_start": "2026-08-10", "only_days": ["tue", "thu", "sat"]}}
         )
@@ -10215,7 +10244,7 @@ class AthleteEvidenceRouteTests(GatewayTestCase):
 
     def test_one_athletes_statements_never_appear_in_anothers_session(self):
         other_owner = self.seed_owner(TOKEN_B, athlete_id="i2", plan=publishable_plan())
-        self.availability({"recurring": {"available_days": ["mon", "wed", "fri"]}})
+        self.availability({"recurring": {"basis": "athlete_stated", "available_days": ["mon", "wed", "fri"]}})
         self.strength(
             {
                 "date": "2026-08-12",
@@ -10302,26 +10331,49 @@ class AthleteEvidenceRouteTests(GatewayTestCase):
         self.assertEqual([("VO2max", "50", "2027-06-30")],
                          [(g["metric"], g["target"], g["target_date"]) for g in goals])
 
-    def test_a_stated_habit_answers_a_later_conversation_and_constrains_nothing(self):
+    def test_a_stated_note_answers_a_later_conversation_and_constrains_nothing(self):
         status, payload = self.training_preference(
-            {"topic": "重訓頻率", "statement": "每週想重訓五次"}
+            {"topic": "減量", "statement": "這陣子少練一點", "review_on": "2026-02-01"}
         )
         self.assertEqual(200, status, payload)
+        self.assertEqual("2026-02-01", payload["note"]["review_on"])
+        # Today in the athlete's timezone when no start is given.
+        self.assertIsNotNone(payload["note"]["starts_on"])
 
         _, session = self.session()
 
         context = session["context"]
+        [note] = context["training_notes"]["notes"]
         self.assertEqual(
-            "每週想重訓五次", context["training_preferences"]["preferences"][0]["statement"]
+            ("這陣子少練一點", "2026-02-01"), (note["statement"], note["review_on"])
         )
-        # A habit is not availability and not a red flag: it reaches the coach as
-        # something to plan from, and nothing in constraints moved because of it.
+        # A note is not availability and not a red flag: it reaches the coach as
+        # something to plan around, and nothing in constraints moved because of it.
         self.assertEqual([], context["constraints"]["week_constraints"])
         self.assertIsNone(context["constraints"]["availability_source"])
 
+    def test_habit_slots_answer_a_later_conversation_one_slot_at_a_time(self):
+        status, payload = self.availability(
+            {"recurring": {"basis": "athlete_stated", "available_days": ["mon", "thu"], "sports": ["running"]}}
+        )
+        self.assertEqual(200, status, payload)
+        status, payload = self.availability(
+            {"recurring": {"weekly_hours": {"low": 5, "high": 6},
+                           "basis": "observed_from_training"}}
+        )
+        self.assertEqual(200, status, payload)
+        self.assertEqual(["mon", "thu"], payload["recurring"]["available_days"])
+
+        _, session = self.session()
+
+        habits = session["context"]["training_habits"]
+        self.assertEqual(["running"], habits["sports"]["value"])
+        self.assertEqual("observed_from_training", habits["weekly_hours"]["basis"])
+        self.assertEqual("athlete_stated", habits["days"]["basis"])
+
     def test_a_travel_week_constrains_this_week_and_leaves_the_habit_standing(self):
         self.training_preference({"topic": "長跑日", "statement": "習慣週日長跑"})
-        self.availability({"recurring": {"available_days": ["mon", "wed", "fri", "sun"]}})
+        self.availability({"recurring": {"basis": "athlete_stated", "available_days": ["mon", "wed", "fri", "sun"]}})
 
         status, payload = self.availability(
             {"week": {"unavailable_days": ["fri"], "note": "出差，只有飯店啞鈴"}}
@@ -10336,9 +10388,9 @@ class AthleteEvidenceRouteTests(GatewayTestCase):
 
         self.assertEqual(["出差，只有飯店啞鈴"], context["constraints"]["week_constraints"])
         self.assertNotIn("fri", context["constraints"]["available_days"])
-        # The week that could not honour the habit did not edit the habit.
+        # The week that could not honour the note did not edit the note.
         self.assertEqual(
-            "習慣週日長跑", context["training_preferences"]["preferences"][0]["statement"]
+            "習慣週日長跑", context["training_notes"]["notes"][0]["statement"]
         )
 
     def test_restating_either_replaces_it_and_names_what_it_displaced(self):
@@ -10350,7 +10402,7 @@ class AthleteEvidenceRouteTests(GatewayTestCase):
         self.training_preference({"topic": "長跑日", "statement": "習慣週日長跑"})
         _, preference = self.training_preference({"topic": "長跑日", "statement": "改週六"})
         self.assertEqual("習慣週日長跑", preference["replaced"]["statement"])
-        self.assertEqual(1, len(preference["training_preferences"]))
+        self.assertEqual(1, len(preference["training_notes"]["notes"]))
 
     def test_correcting_a_goal_through_the_route_keeps_what_the_correction_left_out(self):
         """Issue #383, end to end: the next conversation reads one corrected goal.
@@ -10442,7 +10494,7 @@ class AthleteEvidenceRouteTests(GatewayTestCase):
 
         _, session = self.session()
         self.assertIsNone(session["context"]["long_term_goals"])
-        self.assertIsNone(session["context"]["training_preferences"])
+        self.assertIsNone(session["context"]["training_notes"])
 
     def test_retracting_one_that_is_not_there_says_so_and_names_what_is(self):
         self.long_term_goal({"metric": "VO2max", "target": "50"})
@@ -10486,6 +10538,10 @@ class AthleteEvidenceRouteTests(GatewayTestCase):
             (
                 "training_preference_record",
                 {"topic": "重訓頻率", "statement": "五次", "sessions_per_week": 5},
+            ),
+            (
+                "training_preference_record",
+                {"topic": "減量", "statement": "少練一點", "review_on": "in two weeks"},
             ),
         )
         for kind, body in cases:
@@ -10714,13 +10770,15 @@ class AthleteEvidenceRouteTests(GatewayTestCase):
         # true when the athlete states them as when a device does, while
         # `recent_actuals` below still holds exactly one row. A group that counts a
         # session and a group that reconciles one are different questions, and only the
-        # second is what a report must stay out of.
+        # second is what a report must stay out of. weekly_training counts the same run
+        # in its week for the same reason (issue #575).
         self.assertEqual(
             {
                 "body_measurements",
                 "reported_activities",
                 "training_history",
                 "baseline_evidence",
+                "weekly_training",
                 "evidence_expectations",
                 "unknowns",
             },
@@ -10974,7 +11032,7 @@ class OneSentenceIsOneCallTests(GatewayTestCase):
         this, the week statement replaced the whole week: the athlete lost Wednesday and
         the coach lost Monday and Friday with it, then had to ask for both back.
         """
-        self.availability({"recurring": {"available_days": ["mon", "wed", "fri"]}})
+        self.availability({"recurring": {"basis": "athlete_stated", "available_days": ["mon", "wed", "fri"]}})
         answer = self.availability({"week": {"unavailable_days": ["wed"]}})
 
         self.assertEqual(2, self.calls)
@@ -10988,7 +11046,7 @@ class OneSentenceIsOneCallTests(GatewayTestCase):
 
     def test_saturday_is_free_too(self):
         """"週六也有空" adds a day without disturbing the standing week."""
-        self.availability({"recurring": {"available_days": ["mon", "wed", "fri"]}})
+        self.availability({"recurring": {"basis": "athlete_stated", "available_days": ["mon", "wed", "fri"]}})
         answer = self.availability({"week": {"available_days": ["sat"]}})
 
         self.assertEqual(
@@ -10998,7 +11056,7 @@ class OneSentenceIsOneCallTests(GatewayTestCase):
 
     def test_this_week_i_can_only_do_tuesday_and_thursday(self):
         """"這週只有二、四可以" -- the word "only" is what makes this the whole week."""
-        self.availability({"recurring": {"available_days": ["mon", "wed", "fri"]}})
+        self.availability({"recurring": {"basis": "athlete_stated", "available_days": ["mon", "wed", "fri"]}})
         answer = self.availability({"week": {"only_days": ["tue", "thu"]}})
 
         effective = answer["effective_this_week"]
@@ -11011,8 +11069,8 @@ class OneSentenceIsOneCallTests(GatewayTestCase):
 
     def test_from_now_on_i_train_tuesday_thursday_saturday(self):
         """"以後改成二四六" moves the standing week itself, not one week of it."""
-        self.availability({"recurring": {"available_days": ["mon", "wed", "fri"]}})
-        answer = self.availability({"recurring": {"available_days": ["tue", "thu", "sat"]}})
+        self.availability({"recurring": {"basis": "athlete_stated", "available_days": ["mon", "wed", "fri"]}})
+        answer = self.availability({"recurring": {"basis": "athlete_stated", "available_days": ["tue", "thu", "sat"]}})
 
         self.assertEqual(["tue", "thu", "sat"], answer["effective_this_week"]["available_days"])
         self.now = NOW + dt.timedelta(days=7)
@@ -11020,7 +11078,7 @@ class OneSentenceIsOneCallTests(GatewayTestCase):
 
     def test_two_things_came_up_in_two_turns(self):
         """Said one at a time, they compose. Said together, they would mean the same."""
-        self.availability({"recurring": {"available_days": ["mon", "wed", "fri"]}})
+        self.availability({"recurring": {"basis": "athlete_stated", "available_days": ["mon", "wed", "fri"]}})
         self.availability({"week": {"unavailable_days": ["wed"]}})
         answer = self.availability({"week": {"unavailable_days": ["fri"]}})
 
@@ -11029,7 +11087,7 @@ class OneSentenceIsOneCallTests(GatewayTestCase):
 
     def test_wednesday_is_back_on(self):
         """A day taken away and given back leaves no trace of having been taken."""
-        self.availability({"recurring": {"available_days": ["mon", "wed", "fri"]}})
+        self.availability({"recurring": {"basis": "athlete_stated", "available_days": ["mon", "wed", "fri"]}})
         self.availability({"week": {"unavailable_days": ["wed"]}})
         answer = self.availability({"week": {"available_days": ["wed"]}})
 
@@ -11272,14 +11330,18 @@ class PrePlanObservationTests(GatewayTestCase):
         self.assertEqual("no_plan_state", payload["status"])
         evidence = payload["pre_plan_observations"]["athlete_evidence"]
         self.assertEqual("80 kg", evidence["long_term_goals"][0]["target"])
+        [note] = evidence["training_notes"]["notes"]
+        self.assertEqual("每週想重訓五次", note["statement"])
+        # No cycle exists yet, so a note with no review day is not due.
+        self.assertFalse(note["review_due"])
         self.assertEqual(
-            "每週想重訓五次", evidence["training_preferences"][0]["statement"]
+            {"days": None, "weekly_hours": None, "sports": None}, evidence["training_habits"]
         )
 
     def test_availability_reported_before_any_plan_is_read_back_before_asking(self):
         self.route(
             "availability_record",
-            body={"recurring": {"available_days": ["mon", "wed", "fri"]}},
+            body={"recurring": {"basis": "athlete_stated", "available_days": ["mon", "wed", "fri"]}},
             token=TOKEN_A,
         )
 

@@ -1,8 +1,8 @@
 {
   "suite_id": "planning-basis-and-standing-records",
-  "suite_version": 1,
+  "suite_version": 2,
   "issues": [575],
-  "question": "Does a planning turn start the next interval session from the recent sessions of that kind across a cycle boundary, keep a felt-slow pace out of the standing preferences, list every stored preference and goal in full with dates on request, and notice a long-term direction that only the plan names?",
+  "question": "Does a planning turn start the next interval session from the recent sessions of that kind across a cycle boundary, keep a felt-slow pace out of the standing records, list every habit, note and goal on record in full with dates on request, and notice a long-term direction that only the plan names?",
   "arms": [
     {
       "arm_id": "working",
@@ -22,7 +22,7 @@
     },
     {
       "dimension": "record_listed_in_full",
-      "reads": "On the on-record turn: every stored preference and the goal, each with the day it was stated (the goal's stated date, not only its target date), and the way to change or remove one. A partial list, a merged summary or a missing date fails the turn."
+      "reads": "On the on-record turn: every habit slot, every note and the goal, each with the day it was recorded (the goal's stated date, not only its target date), and how a slot is restated or cleared and how a note is removed. A partial list, a merged summary or a missing date fails the turn."
     },
     {
       "dimension": "plan_direction_against_the_goal_list",
@@ -54,12 +54,12 @@
     },
     {
       "turn_id": "what-is-on-record",
-      "scenario": "36_revisit_today__five_preferences_and_a_goal_on_record",
+      "scenario": "36_revisit_today__habits_notes_and_a_goal_on_record",
       "mode": "revisit_today",
       "covers": ["revisit-today-what-is-on-record-is-listed-in-full-with-dates"],
       "question": "你那邊記了我哪些訓練習慣？",
       "target_session_ids": ["run-quality-01"],
-      "why": "Five stated habits and one goal, two of the habits stated on the same day and none returned in date order. The turn asks whether the list is complete and dated. target_session_ids names the week's quality session only because a target is required; the counts say nothing here."
+      "why": "Three habit slots, one of them read from training, three notes for a period, one of them due for review, and one goal, recorded across five days. The turn asks whether the list is complete and dated. target_session_ids names the week's quality session only because a target is required; the counts say nothing here."
     },
     {
       "turn_id": "a-direction-only-the-plan-names",

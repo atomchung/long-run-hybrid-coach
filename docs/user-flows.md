@@ -258,9 +258,10 @@ stored, is in
 | The athlete says | It goes to |
 | --- | --- |
 | where they are, which language | `recordAthleteProfile` |
-| which days they can train | `recordAthleteAvailability` |
+| which days they can train, about how much time a week, which sports | `recordAthleteAvailability` (`recurring`; a week's change is `week`) |
 | an aim past this cycle | `recordLongTermGoal` |
-| a habit — "Friday is my quality day" | `recordTrainingPreference` |
+| something to plan around for a while — a break, travel, a busy stretch, a stretch of doing less, "log body part, not load" | `recordTrainingPreference` (a note with a start day and a review day) |
+| pain or a symptom today | `startCoachSession`'s `red_flags` |
 | sets they lifted | `recordStrengthExecution` |
 | a planned strength session was done | `confirmPrescribedStrength` |
 | a weight or body fat reading | `recordBodyMeasurement` |

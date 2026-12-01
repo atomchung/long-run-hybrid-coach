@@ -1181,13 +1181,18 @@ def main(argv: list[str] | None = None) -> int:
             timezone_name, _ = resolve_settings(
                 args.state_dir, timezone_override=args.timezone
             )
+            recurring = _availability_days(
+                args.recurring_available, args.recurring_unavailable
+            )
+            if recurring is not None:
+                # The person at the command line is stating the days, not reading them
+                # off recent training.
+                recurring["basis"] = "athlete_stated"
             report = {
                 "status": "passed",
                 **record_availability(
                     args.state_dir,
-                    recurring=_availability_days(
-                        args.recurring_available, args.recurring_unavailable
-                    ),
+                    recurring=recurring,
                     week=_week_statement(args),
                     timezone_name=timezone_name,
                 ),

@@ -86,7 +86,8 @@ CORE_FIELDS: tuple[str, ...] = (
     "unknowns",
     "recovery_trends",
     "long_term_goals",
-    "training_preferences",
+    "training_habits",
+    "training_notes",
     "evidence_expectations",
 )
 
@@ -137,6 +138,9 @@ EVIDENCE_GROUPS: dict[str, tuple[str, ...]] = {
         # How the last structured sessions went, across the cycle boundary: a week is
         # planned from where the last sessions of a kind left off (issue #575).
         "step_execution",
+        # Sessions and minutes per sport per week: what a habit on record is read
+        # against when the next week is planned (issue #575).
+        "weekly_training",
     ),
     # Reassessing the 28-day direction: the same sessions, plus what the athlete's
     # training looked like before this cycle and where it stopped.
@@ -150,6 +154,7 @@ EVIDENCE_GROUPS: dict[str, tuple[str, ...]] = {
         # were of a type the plan does not hold was not a week of nothing (issue #558).
         "other_activities",
         "step_execution",
+        "weekly_training",
     ),
     # Lifting: the sets as reported, the per-movement arithmetic, and how a session's
     # sets were actually structured.
@@ -168,9 +173,9 @@ EVIDENCE_GROUPS: dict[str, tuple[str, ...]] = {
         "baseline_evidence",
         "best_efforts",
     ),
-    # What the athlete stated themselves. Their goals and habits are in the core already
-    # -- a coach must not contradict a stated habit in any turn -- so this adds the
-    # measurements and sessions they reported that no device recorded.
+    # What the athlete stated themselves. Their goals, habits and notes are in the core
+    # already, so this adds the measurements and sessions they reported that no device
+    # recorded.
     "records": ("body_measurements", "reported_activities"),
 }
 
