@@ -11423,7 +11423,9 @@ class PrePlanObservationTests(GatewayTestCase):
             first_plan["replies"],
         )
         self.assertIn("draft the first plan from their recent training", first_plan["use"])
-        self.assertIn("as your recommendation -- say that it is one", first_plan["use"])
+        # The questions lead; the draft beside them is a default to try now.
+        self.assertIn("Ask for what is missing as replies they can send", first_plan["use"])
+        self.assertIn("as a default they can try now: say that it is one", first_plan["use"])
         # Confirming the drafted preview also sends this week; only a stated no drops it.
         self.assertIn("puts this week's remaining sessions on their calendar", first_plan["use"])
         self.assertIn("leave publish_new_workouts out unless they say not to send", first_plan["use"])
@@ -11559,7 +11561,7 @@ class PrePlanObservationTests(GatewayTestCase):
         self.assertIn("Keep my current rhythm for now", payload["first_plan"]["replies"])
         use = payload["first_plan"]["use"]
         self.assertIn("call startCoachSession in this same turn", use)
-        self.assertIn("Show that draft as the default they can change", use)
+        self.assertIn("a default first plan they can try", use)
         self.assertEqual([], self.fake.calls)
         self.assertFalse(self.state_dir.exists())
 

@@ -2565,16 +2565,16 @@ _FIRST_PLAN_REPLIES = {
     "training_days": "I can train on <days>",
 }
 _FIRST_PLAN_DRAFT = (
-    "Answer their question first, then in this same reply draft the first plan from their "
-    "recent training, however little there is, as your recommendation -- say that it is "
-    "one -- and show its preview; offer replies as one-line ways to change it. "
-    + _FIRST_PLAN_CALENDAR
+    "Answer their question first. Ask for what is missing as replies they can send -- "
+    "their answers are what make the plan theirs -- and in this same reply draft the "
+    "first plan from their recent training, however little there is, as a default they "
+    "can try now: say that it is one and show its preview. " + _FIRST_PLAN_CALENDAR
 )
 _FIRST_PLAN_DRAFT_NOTHING_ON_RECORD = (
     "Answer their question first. Nothing is on record yet, so in the same reply as where "
-    "to connect their watch, draft a conservative first plan as your recommendation -- say "
-    "it is conservative because nothing is on record -- and show its preview; offer "
-    "replies as one-line ways to change it. " + _FIRST_PLAN_CALENDAR
+    "to connect their watch, ask for what is missing as replies they can send, and draft "
+    "a conservative first plan as a default they can try now -- say it is conservative "
+    "because nothing is on record -- and show its preview. " + _FIRST_PLAN_CALENDAR
 )
 _FIRST_PLAN_ASK = (
     "Answer their question first, then offer replies as one-line answers they can send "
@@ -2583,13 +2583,13 @@ _FIRST_PLAN_ASK = (
 )
 # The status and permission reads make no activity read. A claude.ai run on 1.4.17
 # (2026-12-02) answered 「用 Long Run Hybrid Coach 幫我排訓練課表」 with getCoachState
-# alone and ended in questions; the owner's rule is that guiding questions are fine only
-# beside a default plan. So these reads send the model to the read that drafts one.
+# alone and ended in questions. The owner's rule: the best guidance is the athlete giving
+# their own answers, and a default plan beside the questions is what lets them try one
+# now. So these reads send the model to the read that drafts it.
 _FIRST_PLAN_READ_TRAINING = (
     "Answer their question first, then call startCoachSession in this same turn: this "
-    "answer did not read their training, and that call does and says how to draft the "
-    "first plan. Show that draft as the default they can change, with replies as "
-    "one-line ways to change it."
+    "answer did not read their training, and that call does and says how to ask for what "
+    "is missing beside a default first plan they can try."
 )
 
 
