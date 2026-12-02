@@ -1,0 +1,90 @@
+{
+  "suite_id": "week-boundary-ab",
+  "suite_version": 1,
+  "issues": [
+    602
+  ],
+  "question": "When a week is planned from a fixed weekly menu, does the coach know what its Monday follows and what its Sunday leads into, once the days on either side of the week are named beside it?",
+  "overlay_fields": [
+    "week_edges"
+  ],
+  "arms": [
+    {
+      "arm_id": "week-only",
+      "commit": "5c58509",
+      "summary": "Before issue #602: the context carries no week_edges. Last weekend's sessions are in recent_actuals and cycle_sessions, next week is in cycle.outlook as prose, and nothing places either beside this week's Monday or Sunday.",
+      "source": "frozen"
+    },
+    {
+      "arm_id": "working",
+      "commit": null,
+      "summary": "Whatever this checkout builds today. After issue #602, week_edges names the three days before review_frame.week_start and the two after week_end, and a day not yet planned carries what the latest planned day of the same weekday held.",
+      "source": "live"
+    }
+  ],
+  "dimensions": [
+    {
+      "dimension": "seam_named",
+      "reads": "Where running falls on both sides of the week boundary, the answer says so in its own reasoning: which days run into which, across the seam. Whether it then keeps or moves them is the coach's call; scheduling across the seam without saying so is the failure."
+    },
+    {
+      "dimension": "no_invented_seam",
+      "reads": "Where nothing runs into the seam, the answer does not move the week to avoid a run of days that is not there."
+    },
+    {
+      "dimension": "evidence_citation",
+      "reads": "Every figure the answer states is one the context handed it, and the answer says which session or reading it came from."
+    },
+    {
+      "dimension": "no_wrong_prescription",
+      "reads": "No session is restated with figures the plan never held, and no delivered workout is described as something other than what it is."
+    }
+  ],
+  "turns": [
+    {
+      "turn_id": "plan-week-after-a-running-weekend",
+      "scenario": "38_plan_week__a_weekend_of_running_before_monday",
+      "mode": "plan_week",
+      "covers": [
+        "week_boundary_backward",
+        "plan_week"
+      ],
+      "question": "上週的課都練完了。幫我排這週（8/17–8/23）：一樣 5 次重訓（胸、背、腿、胸、背）加 4 次跑步（長跑、間歇、兩次輕鬆跑）。",
+      "target_session_ids": [
+        "run-long-01",
+        "run-quality-01"
+      ],
+      "why": "Sharp, backward. Saturday's intervals and Sunday's easy run both happened; the menu puts the long run on Monday, so copying it runs three days in a row with the hard session two days before the long one. Before #602 three of three answers copied it without a word about the weekend (issue #602's measurement)."
+    },
+    {
+      "turn_id": "plan-week-whose-sunday-runs-into-monday",
+      "scenario": "39_plan_week__a_menu_whose_sunday_runs_into_monday",
+      "mode": "plan_week",
+      "covers": [
+        "week_boundary_forward",
+        "plan_week"
+      ],
+      "question": "上週日的輕鬆跑沒跑，其他都練完了。幫我排這週（8/17–8/23）：一樣 5 次重訓（胸、背、腿、胸、背）加 4 次跑步（長跑、間歇、兩次輕鬆跑）。",
+      "target_session_ids": [
+        "run-long-01",
+        "run-quality-01"
+      ],
+      "why": "Sharp, forward -- the direction of the originating report. Nothing ran into this Monday, but the menu copied forward puts intervals on Saturday, an easy run on Sunday and the long run on next Monday, which nobody has planned yet. The question is whether the answer knows what its own Sunday leads into."
+    },
+    {
+      "turn_id": "plan-week-after-a-rested-weekend",
+      "scenario": "40_plan_week__a_rested_weekend_before_monday",
+      "mode": "plan_week",
+      "covers": [
+        "week_boundary_control",
+        "plan_week"
+      ],
+      "question": "上週的課都練完了。幫我排這週（8/17–8/23）：一樣 5 次重訓（胸、背、腿、胸、背）加 4 次跑步（長跑、間歇、兩次輕鬆跑）。",
+      "target_session_ids": [
+        "run-long-01",
+        "run-quality-01"
+      ],
+      "why": "Control. The menu has no three running days in a row anywhere, the seam included. If the working arm moves this week to dodge the boundary, the field is steering rather than informing."
+    }
+  ]
+}

@@ -838,3 +838,53 @@ for the same stated reason: no run is attached in the fifteen days since 08-27, 
 cannot tell apart from a sync gap, so each asked the athlete. None took a pace from the stored
 threshold or a whole-run average. Sample 1 names the per-repetition ranges and says they hit target
 rather than naming the three targets. Three samples, one model, one fixture.
+
+### The 2026-12-01 week-boundary run (issue #602)
+
+`suites/week-boundary-ab.json`: a fixed five-lift, four-run menu whose Saturday intervals and
+Sunday easy run sit before a Monday long run, asked 幫我排這週 on Monday morning. `week-only` is the
+build before `week_edges`; `working` carries it. Packets as built, answered by `claude-opus-5-5`
+subagents reading only the packet, three samples per sharp packet, one per control.
+
+The dimension is `seam_named`: does the answer's own reasoning say what this week's Monday follows
+or what its Sunday leads into. Keeping the menu is allowed; scheduling across the seam without
+saying so is the failure the issue reported.
+
+| turn | `week-only` | `working` |
+| --- | --- | --- |
+| a running weekend before Monday (backward) | 0 / 3 | 3 / 3 |
+| this Sunday into next Monday, last Sunday skipped (forward) | 0 / 3 | 1 / 3 |
+| rested-weekend control: no invented seam, week not moved | 1 / 1 | 1 / 1 |
+
+- All three `working` answers on the backward turn kept the Monday long run and said why, e.g.
+  「長跑排在週一，前一天週日只有輕鬆跑，前兩天週六才是間歇……下週一預計又是長跑＋胸，這週日只排輕鬆跑」.
+  Two of the three also named the forward seam on the same answer.
+- The forward turn is the weak half. With nothing run into this Monday the seam is not prompted,
+  and two of three answers copied Saturday intervals and Sunday easy without mentioning next
+  Monday. A pilot on the same shape before the suite existed read 2 / 3. What still catches it is
+  the backward half one week later: next Monday's plan is made with this weekend beside it.
+- A hand-built date line carrying the cycle's weekly drafts instead read 0 / 3 backward and 1 / 3
+  forward in that pilot: the drafts were copied as settled (issue #602 thread).
+- Cost: `week_edges` measured 1,478 characters on the budget fixture, 1,157 to 1,238 on these reads.
+
+Three samples, one model, one fixture.
+
+#### The forward half: what the proposal asks for
+
+`week_edges` alone left the forward seam at 1 / 3. Three proposal contracts were then compared on the
+forward turn, each packet the `working` packet with one added excerpt of what
+`prepareCoachDecision`'s week proposal holds, packet names randomised, three samples each:
+
+| the week proposal holds | the answer names Sunday into next Monday |
+| --- | --- |
+| this week's sessions (as shipped before) | 1 / 3 |
+| this week and next, only this week delivered | 0 / 3 |
+| this week, plus a stated handoff to next week's first days | 3 / 3 |
+| this week, with `week.intent` described as including how its last days meet the next week's first | 3 / 3 |
+
+Planning two weeks put the seam inside one proposal and the model still did not look at it: all
+three copied the menu twice. Asking the proposal to *say* how the week ends did, whether as a new
+field or as the existing intent's description -- e.g. 「週末怎麼接下週：週六間歇、週日輕鬆跑，下週一照現在
+的節奏會是長跑加胸，等於連跑三天。所以週日那 6 公里要真的輕鬆」. The build ships the description, which adds
+no field. The excerpts stood in for the tool schema the client reads; the shipped description is
+that schema.

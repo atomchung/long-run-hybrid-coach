@@ -19,6 +19,7 @@ from unittest import mock
 
 from garmin_coach_loop import athlete_evidence, privacy_request
 from garmin_coach_loop import gateway as gateway_module
+from garmin_coach_loop import store as store_module
 from garmin_coach_loop.identity import lookup_or_create_owner, record_token_fingerprint
 from garmin_coach_loop.mcp_transport import RETIRED_TOOLS, TOOLS_BY_NAME
 from garmin_coach_loop.privacy_request import PrivacyRequestError
@@ -248,9 +249,14 @@ class FirstPlanPublicFlowTests(PublicFlowCase):
 
     def test_duplicate_identical_first_apply_replays(self):
         prepared = self.prepare_first_plan()
-        first = self.tool("applyCoachDecision", apply_from_prepare(prepared))
-        committed = self.snapshot(self.state_dir)
-        replayed = self.tool("applyCoachDecision", apply_from_prepare(prepared))
+        # The replay retries the delivery operation the fake read-back leaves unverified,
+        # and the attempt stamps that retry to the second. A wall clock made this fail
+        # whenever the two applies fell in different seconds (issue #614); the store's own
+        # stamp is held still so the comparison is about the replay, not the clock.
+        with mock.patch.object(store_module, "_utc_stamp", lambda: "2026-08-13T00:00:00Z"):
+            first = self.tool("applyCoachDecision", apply_from_prepare(prepared))
+            committed = self.snapshot(self.state_dir)
+            replayed = self.tool("applyCoachDecision", apply_from_prepare(prepared))
         self.assertTrue(replayed["idempotent_replay"], replayed)
         self.assertEqual(first["plan_id"], replayed["plan_id"])
         self.assertEqual(committed, self.snapshot(self.state_dir))

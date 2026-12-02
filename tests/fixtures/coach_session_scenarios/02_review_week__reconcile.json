@@ -824,6 +824,95 @@
         "segment_execution: no per-segment execution available; recent quality sessions readable only as whole-session averages",
         "goal_context.measurement: this cycle names no reference session and no measurement week, so nothing in it is scheduled to be read as its comparison; a first plan could not name one -- declaring one is a goal change: declare cycle scope, which may include the week changes"
       ],
+      "week_edges": {
+        "after": [
+          {
+            "date": "2026-08-24",
+            "latest_same_weekday": {
+              "date": "2026-08-10",
+              "prescribed": [
+                {
+                  "body_stress": "full",
+                  "cost": "moderate",
+                  "session_id": "strength-full-01",
+                  "sport": "strength"
+                }
+              ]
+            },
+            "prescribed": null,
+            "weekday": "mon"
+          },
+          {
+            "date": "2026-08-25",
+            "latest_same_weekday": {
+              "date": "2026-08-11",
+              "prescribed": [
+                {
+                  "body_stress": "lower",
+                  "cost": "easy",
+                  "session_id": "run-easy-01",
+                  "sport": "running"
+                }
+              ]
+            },
+            "prescribed": null,
+            "weekday": "tue"
+          }
+        ],
+        "before": [
+          {
+            "date": "2026-08-14",
+            "prescribed": [
+              {
+                "body_stress": "upper",
+                "cost": "moderate",
+                "session_id": "strength-upper-01",
+                "sport": "strength"
+              }
+            ],
+            "recorded": [],
+            "weekday": "fri"
+          },
+          {
+            "date": "2026-08-15",
+            "prescribed": [
+              {
+                "body_stress": "systemic",
+                "cost": "easy",
+                "session_id": "rest-01",
+                "sport": "rest"
+              }
+            ],
+            "recorded": [
+              {
+                "athlete_reported": true,
+                "duration_minutes": 40,
+                "sport": "running"
+              }
+            ],
+            "weekday": "sat"
+          },
+          {
+            "date": "2026-08-16",
+            "prescribed": [
+              {
+                "body_stress": "lower",
+                "cost": "moderate",
+                "session_id": "run-long-01",
+                "sport": "running"
+              }
+            ],
+            "recorded": [
+              {
+                "duration_minutes": 55,
+                "planned_session_id": "run-long-01",
+                "sport": "running"
+              }
+            ],
+            "weekday": "sun"
+          }
+        ]
+      },
       "weekly_training": {
         "provider_weeks_from": "2026-07-13",
         "row_fields": [

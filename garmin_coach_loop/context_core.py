@@ -962,6 +962,136 @@ def review_horizon_start(
     return horizon
 
 
+_WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+# How far either side of the athlete's week ``week_edges`` reaches. Three days back covers
+# a hard Saturday that a Monday long run would follow; two days forward covers the Monday
+# and Tuesday a Sunday leads into. Wider would repeat ``recent_actuals`` at a second grain.
+WEEK_EDGE_DAYS_BEFORE = 3
+WEEK_EDGE_DAYS_AFTER = 2
+# How many weeks back an unplanned day looks for the latest planned day of its weekday.
+# Four is one cycle: further back than that is a different plan's week.
+WEEK_EDGE_SAME_WEEKDAY_WEEKS = 4
+
+
+def _week_edges(
+    *,
+    week_start: dt.date,
+    week_end: dt.date,
+    as_of_date: dt.date,
+    plan: dict[str, Any],
+    cycle_sessions: list[dict[str, Any]],
+    earlier_cycle_sessions: list[dict[str, Any]],
+    recent_actuals: list[dict[str, Any]],
+    reported_activities: dict[str, Any] | None,
+    activities_fresh: bool,
+    actuals_window_start: dt.date,
+) -> dict[str, Any]:
+    """The days on either side of the athlete's week, each beside what it held (issue #602).
+
+    A week planned Monday to Sunday is checked Monday to Sunday: whatever ran on the
+    Saturday before it, or will run on the Monday after it, sits in other fields at other
+    grains, and a coach copying a fixed weekly menu then schedules three running days in a
+    row across the seam without knowing it did. Naming the edge days beside the week is
+    what the measurement found moves that (issue #602); laying the same days out as one
+    undifferentiated date line did not.
+
+    Facts only, the same as the rest of ``review_frame``. A day's ``prescribed`` is what
+    this product planned for it, an empty list for a planned rest day, and null where no
+    plan this product holds reaches that day. ``recorded`` is what the provider and the
+    athlete's own reports hold for it, and null -- never an empty list -- where the
+    activities read is not fresh or does not reach the day (AGENTS.md 3). A day after the
+    week that nothing is planned for yet carries ``latest_same_weekday``: what the latest
+    planned day of the same weekday held. That is a record of that day, not a forecast of
+    this one; whether a weekly menu repeats is the coach's reading, not this function's.
+    """
+    plan_week = plan.get("week") if isinstance(plan.get("week"), dict) else {}
+    sessions = [
+        *(plan_week.get("sessions") or []),
+        *cycle_sessions,
+        *(entry.get("session") or {} for entry in earlier_cycle_sessions),
+    ]
+    by_date: dict[str, dict[str, dict[str, Any]]] = {}
+    for session in sessions:
+        date, session_id = session.get("scheduled_date"), session.get("session_id")
+        if isinstance(date, str) and isinstance(session_id, str):
+            # The plan's own week comes first, so its current state wins over a record
+            # of the same session written before it last changed.
+            by_date.setdefault(date, {}).setdefault(session_id, session)
+
+    cycle = plan.get("cycle") if isinstance(plan.get("cycle"), dict) else {}
+    cycle_start = _safe_date(cycle.get("start"))
+    plan_week_start = _safe_date(plan_week.get("start"))
+    planned_through = plan_week_start + dt.timedelta(days=6) if plan_week_start else None
+
+    def prescribed(day: dt.date) -> list[dict[str, Any]] | None:
+        found = by_date.get(day.isoformat())
+        if found:
+            return [
+                {
+                    key: value
+                    for key, value in (
+                        ("session_id", session.get("session_id")),
+                        ("sport", session.get("sport")),
+                        ("cost", session.get("cost")),
+                        ("body_stress", session.get("body_stress")),
+                    )
+                    if value is not None
+                }
+                for session in found.values()
+            ]
+        if cycle_start is not None and planned_through is not None and cycle_start <= day <= planned_through:
+            return []
+        return None
+
+    def recorded(day: dt.date) -> list[dict[str, Any]] | None:
+        if not activities_fresh or day < actuals_window_start or day > as_of_date:
+            return None
+        iso = day.isoformat()
+        rows: list[dict[str, Any]] = []
+        for actual in recent_actuals:
+            if actual.get("date") == iso:
+                row = {"sport": actual.get("sport"), "duration_minutes": actual.get("duration_minutes")}
+                if actual.get("planned_session_id"):
+                    row["planned_session_id"] = actual["planned_session_id"]
+                rows.append(row)
+        for report in (reported_activities or {}).get("activities") or []:
+            if report.get("date") == iso:
+                rows.append({
+                    "sport": report.get("sport"),
+                    "duration_minutes": report.get("duration_minutes"),
+                    "athlete_reported": True,
+                })
+        return rows
+
+    before = []
+    for offset in range(WEEK_EDGE_DAYS_BEFORE, 0, -1):
+        day = week_start - dt.timedelta(days=offset)
+        before.append({
+            "date": day.isoformat(),
+            "weekday": _WEEKDAYS[day.weekday()],
+            "prescribed": prescribed(day),
+            "recorded": recorded(day),
+        })
+    after = []
+    for offset in range(1, WEEK_EDGE_DAYS_AFTER + 1):
+        day = week_end + dt.timedelta(days=offset)
+        entry: dict[str, Any] = {
+            "date": day.isoformat(),
+            "weekday": _WEEKDAYS[day.weekday()],
+            "prescribed": prescribed(day),
+        }
+        if entry["prescribed"] is None:
+            entry["latest_same_weekday"] = None
+            for weeks in range(1, WEEK_EDGE_SAME_WEEKDAY_WEEKS + 1):
+                earlier = day - dt.timedelta(days=7 * weeks)
+                held = prescribed(earlier)
+                if held is not None:
+                    entry["latest_same_weekday"] = {"date": earlier.isoformat(), "prescribed": held}
+                    break
+        after.append(entry)
+    return {"before": before, "after": after}
+
+
 def prescribed_reps_dates(sessions: list[dict[str, Any]]) -> frozenset[dt.date]:
     """The days these sessions prescribed more than one step on.
 
@@ -3637,6 +3767,19 @@ def assemble_context(
         },
     ]
 
+    week_edges = _week_edges(
+        week_start=week_start,
+        week_end=week_start + dt.timedelta(days=6),
+        as_of_date=as_of_date,
+        plan=plan,
+        cycle_sessions=list(cycle_sessions or []),
+        earlier_cycle_sessions=list(earlier_cycle_sessions or []),
+        recent_actuals=recent_actuals,
+        reported_activities=reported_activities,
+        activities_fresh=domain.freshness_activities == "fresh",
+        actuals_window_start=domain.actuals_window_start,
+    )
+
     context: dict[str, Any] = {
         "schema_version": COACH_CONTEXT_SCHEMA_VERSION,
         "context_id": f"ctx-{window.as_of.strftime('%Y%m%d-%H%M%S')}",
@@ -3648,6 +3791,7 @@ def assemble_context(
         "coverage": coverage,
         "goal_context": goal_context,
         "review_frame": review_frame,
+        "week_edges": week_edges,
         "constraints": constraints,
         "athlete_baseline": athlete_baseline,
         "baseline_evidence": baseline_evidence,
