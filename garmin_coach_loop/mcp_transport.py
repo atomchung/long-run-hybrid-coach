@@ -254,7 +254,11 @@ _OUTLOOK_WEEK: dict[str, Any] = {
     "properties": {
         "week_start": {
             "type": "string",
-            "description": "ISO date, exactly seven days after the week before it.",
+            "description": (
+                "ISO date: the current week's start plus 7, 14 and 21 days, in order, for "
+                "the weeks left before the cycle's end. A first plan's current week starts "
+                "on the cycle's start, whatever weekday that is."
+            ),
         },
         "intent": {"type": "string", "description": "What this week is for."},
         "key_sessions": {
@@ -682,7 +686,13 @@ _COACH_CHANGE_REQUEST: dict[str, Any] = {
         },
         "cycle": {
             "type": "object",
-            "description": "Send only the cycle fields that change; everything else is kept.",
+            "description": (
+                "Send only the cycle fields that change; everything else is kept. A first "
+                "plan has nothing to keep: send start, primary_adaptation, planned_evidence, "
+                "adjust_conditions, stop_conditions and outlook. A cycle runs 28 days from "
+                "any start day: end is start plus 27 days. A first plan's cycle usually "
+                "starts today."
+            ),
             "properties": {
                 "start": {"type": "string"},
                 "end": {"type": "string"},
@@ -748,7 +758,10 @@ _COACH_CHANGE_REQUEST: dict[str, Any] = {
         },
         "week": {
             "type": "object",
-            "description": "Send only the week fields that change.",
+            "description": (
+                "Send only the week fields that change. A first plan leaves start out: its "
+                "first week starts on the cycle's start."
+            ),
             "properties": {
                 "start": {"type": "string"},
                 # Issue #602: a week checked only Monday to Sunday copies a fixed menu
@@ -3127,8 +3140,8 @@ TOOLS: tuple[Tool, ...] = (
                 },
                 "publish_new_workouts": {
                     "type": "boolean", "default": True,
-                    "description": "Preview sending this plan's new, undelivered future sessions, every sport but rest, under the same confirmation. "
-                                   "False when the athlete said not to send them yet; it still updates workouts this product already delivered.",
+                    "description": "Leave unset: the preview then includes sending this plan's new, undelivered future sessions, every sport but rest, and the one confirmation sends them. "
+                                   "Set false only when the athlete said not to send them; it still updates workouts this product already delivered.",
                 },
                 "change_request": _COACH_CHANGE_REQUEST,
             },

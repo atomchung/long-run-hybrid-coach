@@ -2750,6 +2750,49 @@ class GatewayInitializationTests(GatewayTestCase):
         _, session = self.route("session", body={"read": "all"}, token=TOKEN_A)
         self.assertEqual(["半馬"], session["context"]["goal_context"]["serves"])
 
+    def test_the_schema_names_what_a_first_plan_cycle_and_week_must_send(self):
+        """The first claude.ai run on 1.4.16 had its first plan refused twice: the cycle
+        description said "send only the fields that change", which a first plan cannot
+        do, and a first week was given a start that was not the cycle's. The schema now
+        names every cycle field a first plan requires, and that a first week has no start
+        of its own."""
+        from garmin_coach_loop import plan_init
+        from garmin_coach_loop.mcp_transport import _COACH_CHANGE_REQUEST
+
+        cycle = _COACH_CHANGE_REQUEST["properties"]["cycle"]["description"]
+        required = plan_init._CYCLE_REQUIRED
+        self.assertIn("send " + ", ".join(required[:-1]) + " and " + required[-1], cycle)
+        self.assertIn("A first plan leaves start out", _COACH_CHANGE_REQUEST["properties"]["week"]["description"])
+
+    def test_a_cycle_starts_on_any_day_and_its_weeks_count_from_that_day(self):
+        """The rule the schema states, held against the first-plan validator: a cycle that
+        starts on a Sunday has outlook weeks on the following Sundays, and Monday weeks --
+        the habit that cost a refused first plan -- are refused with the dates it wanted.
+        The same sentence counts from the current week's start, which is what a later
+        change is checked against (`test_a_roll_is_a_week_decision_and_takes_the_outlook_
+        with_it` in test_plan_change.py)."""
+        from garmin_coach_loop import plan_init
+        from garmin_coach_loop.mcp_transport import _COACH_CHANGE_REQUEST, _OUTLOOK_WEEK
+
+        cycle_text = _COACH_CHANGE_REQUEST["properties"]["cycle"]["description"]
+        self.assertIn(f"end is start plus {plan_init.CYCLE_DAYS - 1} days", cycle_text)
+        week_start = _OUTLOOK_WEEK["properties"]["week_start"]["description"]
+        self.assertIn("the current week's start plus 7, 14 and 21 days, in order, for the weeks left before the cycle's end", week_start)
+        self.assertIn("A first plan's current week starts on the cycle's start", week_start)
+
+        def with_outlook(starts):
+            request = copy.deepcopy(ONBOARDING)
+            request["cycle"]["start"] = "2026-08-16"  # a Sunday
+            for week, start in zip(request["cycle"]["outlook"], starts):
+                week["week_start"] = start
+            return request
+
+        status, payload = self.prepare(with_outlook(["2026-08-23", "2026-08-30", "2026-09-06"]))
+        self.assertEqual(200, status, payload)
+        status, payload = self.prepare(with_outlook(["2026-08-24", "2026-08-31", "2026-09-07"]))
+        self.assertEqual(400, payload.get("status_code", status), payload)
+        self.assertIn("2026-08-23, 2026-08-30, 2026-09-06", str(payload.get("detail")))
+
     def test_a_first_plan_still_refuses_a_malformed_serves(self):
         """The false-positive control: the list is checked as it is on a change."""
         for serves, words in ((["半馬", "半馬"], "must not repeat"), ("半馬", "serves")):
@@ -11381,6 +11424,9 @@ class PrePlanObservationTests(GatewayTestCase):
         )
         self.assertIn("draft the first plan from their recent training", first_plan["use"])
         self.assertIn("as your recommendation -- say that it is one", first_plan["use"])
+        # Confirming the drafted preview also sends this week; only a stated no drops it.
+        self.assertIn("puts this week's remaining sessions on their calendar", first_plan["use"])
+        self.assertIn("leave publish_new_workouts out unless they say not to send", first_plan["use"])
         # Drafting is still a preview: nothing is written by reading.
         self.assertFalse(self.state_dir.exists())
 
@@ -11413,6 +11459,7 @@ class PrePlanObservationTests(GatewayTestCase):
         # A read that failed knows nothing either way (AGENTS.md 3): "could not read" is
         # not "does not train", so the athlete's own answer is what the plan waits on.
         self.assertNotIn("draft", failed["first_plan"]["use"])
+        self.assertNotIn("calendar", failed["first_plan"]["use"])
         self.assertIn("until then neither is filled in", failed["first_plan"]["use"])
         self.assertNotIn("New account, no activity evidence yet", failed["coaching_guidance"])
         # A refused credential is the same unknown, not an empty account.
@@ -11434,6 +11481,7 @@ class PrePlanObservationTests(GatewayTestCase):
             first_plan["replies"],
         )
         self.assertIn("draft a conservative first plan", first_plan["use"])
+        self.assertIn("puts this week's remaining sessions on their calendar", first_plan["use"])
         self.assertIn("because nothing is on record", first_plan["use"])
         self.assertIn("where to connect their watch", first_plan["use"])
         # The pointer it defers to arrives in this same answer.

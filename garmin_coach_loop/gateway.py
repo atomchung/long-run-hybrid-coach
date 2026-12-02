@@ -2552,21 +2552,29 @@ def _no_activity_evidence(observations: dict[str, Any]) -> bool:
 # this turn -- and it is read only on this turn, so no later turn pays for it.
 #
 # English on purpose: the model relays the replies in the athlete's own language.
+# A claude.ai run on 1.4.16 (2026-12-02) drafted a first plan and told the athlete
+# confirming would not send it to the calendar, so the week reached the calendar only after
+# two more messages and four more tool calls. The draft says what confirming does.
+_FIRST_PLAN_CALENDAR = (
+    "Confirming that preview also puts this week's remaining sessions on their calendar: leave "
+    "publish_new_workouts out unless they say not to send."
+)
 _FIRST_PLAN_REPLIES = {
     "keep_current_rhythm": "Keep my current rhythm for now",
     "goal": "I'm training for <race or distance> by <date>",
     "training_days": "I can train on <days>",
 }
 _FIRST_PLAN_DRAFT = (
-    "Answer their question first, then draft the first plan from their recent training "
-    "as your recommendation -- say that it is one -- and show its preview; offer replies "
-    "as one-line ways to change it."
+    "Answer their question first, then in this same reply draft the first plan from their "
+    "recent training, however little there is, as your recommendation -- say that it is "
+    "one -- and show its preview; offer replies as one-line ways to change it. "
+    + _FIRST_PLAN_CALENDAR
 )
 _FIRST_PLAN_DRAFT_NOTHING_ON_RECORD = (
     "Answer their question first. Nothing is on record yet, so in the same reply as where "
     "to connect their watch, draft a conservative first plan as your recommendation -- say "
     "it is conservative because nothing is on record -- and show its preview; offer "
-    "replies as one-line ways to change it."
+    "replies as one-line ways to change it. " + _FIRST_PLAN_CALENDAR
 )
 _FIRST_PLAN_ASK = (
     "Answer their question first, then offer replies as one-line answers they can send "
