@@ -11547,18 +11547,30 @@ class PrePlanObservationTests(GatewayTestCase):
         )
         self.assertFalse(self.state_dir.exists())
 
-    def test_the_status_read_offers_the_same_answers_without_reading_intervals(self):
-        """A status check on a new account ended in the same open questions. It offers
-        the same lines; the training they keep is read by the session that follows."""
+    def test_the_status_read_sends_the_model_to_the_read_that_drafts(self):
+        """A claude.ai run on 1.4.17 answered a plan request with this status read alone
+        and ended in questions with no plan beside them. The read still makes no provider
+        call and creates no store; its offer now sends the model to startCoachSession,
+        which reads the training and drafts the default plan the questions sit beside."""
         _, payload = self.route("state", token=TOKEN_A)
 
         self.assertEqual("no_plan_state", payload["status"])
         self.assertEqual(["goal", "training_days"], payload["first_plan"]["missing"])
         self.assertIn("Keep my current rhythm for now", payload["first_plan"]["replies"])
-        # This read holds no training, so it cannot ask for a draft from it.
-        self.assertNotIn("draft", payload["first_plan"]["use"])
+        use = payload["first_plan"]["use"]
+        self.assertIn("call startCoachSession in this same turn", use)
+        self.assertIn("Show that draft as the default they can change", use)
         self.assertEqual([], self.fake.calls)
         self.assertFalse(self.state_dir.exists())
+
+    def test_a_session_whose_read_failed_does_not_send_the_model_round_again(self):
+        """The false-positive control: startCoachSession's own failed read knows nothing
+        either way and must not tell the model to call startCoachSession again."""
+        self.fake.read_status = 500
+        _, payload = self.route("session", body={"read": ["today"]}, token=TOKEN_A)
+
+        self.assertNotIn("startCoachSession", payload["first_plan"]["use"])
+        self.assertIn("until then neither is filled in", payload["first_plan"]["use"])
 
     def test_a_permission_left_unticked_is_reported_on_the_first_conversation_too(self):
         """The first-use half of ``test_revoked_token_fails_explicitly...`` (issue #46).

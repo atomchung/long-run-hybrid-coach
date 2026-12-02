@@ -2581,6 +2581,16 @@ _FIRST_PLAN_ASK = (
     "back. A goal or days counts once the athlete sends one; until then neither is "
     "filled in."
 )
+# The status and permission reads make no activity read. A claude.ai run on 1.4.17
+# (2026-12-02) answered 「用 Long Run Hybrid Coach 幫我排訓練課表」 with getCoachState
+# alone and ended in questions; the owner's rule is that guiding questions are fine only
+# beside a default plan. So these reads send the model to the read that drafts one.
+_FIRST_PLAN_READ_TRAINING = (
+    "Answer their question first, then call startCoachSession in this same turn: this "
+    "answer did not read their training, and that call does and says how to draft the "
+    "first plan. Show that draft as the default they can change, with replies as "
+    "one-line ways to change it."
+)
 
 
 def _training_seen(observations: dict[str, Any]) -> bool:
@@ -2618,7 +2628,8 @@ def _first_plan(
     offered unless the read looked and found nothing to keep. ``nothing_on_record`` is
     ``_no_activity_evidence``: the provider read succeeded and neither it nor the athlete
     holds a session. A draft is asked for from training in this same answer, or, with
-    nothing on record, as a conservative one; a failed or absent read asks instead.
+    nothing on record, as a conservative one. A read that did not look sends the model to
+    startCoachSession, which does; a read that failed asks instead.
     """
     evidence = evidence or {}
     missing = []
@@ -2639,6 +2650,8 @@ def _first_plan(
         answer["use"] = _FIRST_PLAN_DRAFT
     elif nothing_on_record:
         answer["use"] = _FIRST_PLAN_DRAFT_NOTHING_ON_RECORD
+    elif training_seen is None:
+        answer["use"] = _FIRST_PLAN_READ_TRAINING
     else:
         answer["use"] = _FIRST_PLAN_ASK
     return answer
