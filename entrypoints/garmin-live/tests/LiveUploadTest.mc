@@ -1,3 +1,4 @@
+import Toybox.Activity;
 import Toybox.Lang;
 import Toybox.System;
 import Toybox.Test;
@@ -149,9 +150,50 @@ function aRefusedCredentialIsReported(logger) {
 
 (:test)
 function anUnpairedFieldShowsNoCodeOnceTheRunStarts(logger) {
+    clearPhonePairing();
     var field = new LiveCoachField();
+    // Code switched off: not even the crossed-out link.
     field.unpaired(false, 1000);
+    Test.assert(field.linkState() == LiveCoachField.LINK_HIDDEN);
+    CodeSetting.set(true);
+    field.unpaired(false, 2000);
     Test.assert(field.linkState() == LiveCoachField.LINK_NONE);
+    clearPhonePairing();
+    return true;
+}
+
+class PairedPairing extends Pairing {
+    function initialize() {
+        Pairing.initialize("https://example.invalid");
+    }
+    function credential() { return "device-credential"; }
+    function account() { return "t***@gmail.com"; }
+    function pump(ticks) { }
+}
+
+class PairedField extends LiveCoachField {
+    function initialize() {
+        LiveCoachField.initialize();
+    }
+    function newPairing(origin) { return new PairedPairing(); }
+    function newUpload(endpoint, credential) { return new CapturingUpload(); }
+}
+
+// Paired, by either code: the switch goes off, so a credential refused later does not
+// bring the code back unasked.
+(:test)
+function pairingTurnsTheCodeSwitchOff(logger) {
+    clearPhonePairing();
+    CodeSetting.set(true);
+    var field = new PairedField();
+    var info = new Activity.Info();
+    info.timerState = Activity.TIMER_STATE_OFF;
+    info.timerTime = 0;
+    info.elapsedDistance = 0.0;
+    field.compute(info);
+    Test.assert(!CodeSetting.on());
+    Test.assert(field.bannerLines()[0].equals("t***") && field.bannerLines()[1].equals("@gmail.com"));
+    clearPhonePairing();
     return true;
 }
 

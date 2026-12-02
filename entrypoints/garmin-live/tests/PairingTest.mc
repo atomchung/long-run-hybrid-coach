@@ -26,6 +26,7 @@ class CapturingPairing extends Pairing {
 }
 
 class ShowingPairing extends Pairing {
+    var pumps = 0;
     function initialize() {
         Pairing.initialize("https://example.invalid");
     }
@@ -33,14 +34,18 @@ class ShowingPairing extends Pairing {
     function shownCode() { return "K7P4 QX9A"; }
     function resting() { return false; }
     function failing() { return false; }
-    function pump(ticks) { }
+    function pump(ticks) { pumps += 1; }
 }
 
 class ShowingField extends LiveCoachField {
+    var shown = null;
     function initialize() {
         LiveCoachField.initialize();
     }
-    function newPairing(origin) { return new ShowingPairing(); }
+    function newPairing(origin) {
+        shown = new ShowingPairing();
+        return shown;
+    }
 }
 
 function codeReply(code, ttl) {
@@ -163,6 +168,7 @@ function forgettingTheCredentialStartsOver(logger) {
 function theCodeTakesTheRowOfZerosBeforeTheRun(logger) {
     // A code pasted on the phone takes this row too; start from none.
     clearPhonePairing();
+    CodeSetting.set(true);
     Test.assert(Pairing.MAX_CODES == 6);
     var field = new ShowingField();
     field.unpaired(true, 1000);
@@ -171,5 +177,30 @@ function theCodeTakesTheRowOfZerosBeforeTheRun(logger) {
     Test.assert(lines[0].equals("K7P4 QX9A") && lines[1] == null);
     field.unpaired(false, 2000);
     Test.assert(field.bannerLines() == null);
+    clearPhonePairing();
+    return true;
+}
+
+// Installed for the look: nothing about pairing before or during the run, and no request,
+// until the athlete turns the code on.
+(:test)
+function theCodeStaysOffTheWatchUntilAskedFor(logger) {
+    clearPhonePairing();
+    Test.assert(!CodeSetting.on());
+    var field = new ShowingField();
+    field.unpaired(true, 1000);
+    Test.assert(field.linkState() == LiveCoachField.LINK_HIDDEN);
+    Test.assert(field.bannerLines() == null && field.shown.pumps == 0);
+    field.unpaired(false, 2000);
+    Test.assert(field.linkState() == LiveCoachField.LINK_HIDDEN && field.shown.pumps == 0);
+    CodeSetting.set(true);
+    field.unpaired(true, 3000);
+    Test.assert(field.linkState() == LiveCoachField.LINK_CODE && field.shown.pumps == 1);
+    Test.assert(field.bannerLines()[0].equals("K7P4 QX9A"));
+    // Switched off again, before the code is used: gone at once.
+    CodeSetting.set(false);
+    field.unpaired(true, 4000);
+    Test.assert(field.bannerLines() == null && field.shown.pumps == 1);
+    clearPhonePairing();
     return true;
 }

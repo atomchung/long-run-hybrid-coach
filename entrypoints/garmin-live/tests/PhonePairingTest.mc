@@ -9,6 +9,7 @@ const PHONE_KEYS = ["credential", "account", "phoneArmed", "phoneQuick", "phoneT
 
 function clearPhonePairing() as Void {
     Application.Properties.setValue("pairingCode", "");
+    CodeSetting.set(false);
     for (var i = 0; i < PHONE_KEYS.size(); i += 1) {
         Application.Storage.deleteValue(PHONE_KEYS[i]);
     }
@@ -157,6 +158,7 @@ function aNewCodeStartsAnHourOfQuickLooks(logger) {
 (:test)
 function aPastedCodeShowsWhereItIsInTheRowOfZeros(logger) {
     clearPhonePairing();
+    CodeSetting.set(true);
     var field = new ShowingField();
     field.unpaired(true, 1000);
     // Nothing that can be a code: the watch's own code, as before.
@@ -183,6 +185,27 @@ function aPastedCodeShowsWhereItIsInTheRowOfZeros(logger) {
     Test.assert(lines[0].equals("K7P4 QX9A") && lines[1].equals("M2N3 **** no"));
     // The masked part is never on the row, waiting or refused.
     Test.assert(lines[0].find("PQ4R") == null && lines[1].find("PQ4R") == null);
+    clearPhonePairing();
+    return true;
+}
+
+// Pasting is the main way to pair, so a pasted code shows its row with the code on the
+// watch switched off, and the refusal sits on its second line.
+(:test)
+function aPastedCodeShowsWithTheCodeSwitchedOff(logger) {
+    clearPhonePairing();
+    var field = new ShowingField();
+    field.unpaired(true, 1000);
+    Test.assert(field.bannerLines() == null);
+    Application.Properties.setValue("pairingCode", "M2N3PQ4R");
+    var lines = field.bannerLines();
+    Test.assert(lines[0].equals("M2N3 ****") && lines[1].equals("--:--"));
+    PhonePairing.noteSeen("M2N3PQ4R", 1795920000);
+    PhonePairing.record("M2N3PQ4R", 200, {"status" => "invalid"}, 1795920300);
+    lines = field.bannerLines();
+    logger.debug(lines[1]);
+    Test.assert(lines[0].equals("M2N3 ****") && lines[1].length() == 14 && lines[1].find(" no") == 11);
+    Test.assert(PhonePairing.waiting() == null && field.shown.pumps == 0);
     clearPhonePairing();
     return true;
 }
