@@ -1082,7 +1082,7 @@
           "activity_id": "intervals:i-quality-solo",
           "actual_minutes": 30,
           "planned_minutes": 60,
-          "reason": "same-day candidate; exact activity linkage is unverified",
+          "reason": "Same-day candidate. Exact linkage is uncertain. Ask only if the answer would change the next coaching decision.",
           "scheduled_date": "2026-08-13",
           "session_id": "run-quality-01",
           "sport": "running"

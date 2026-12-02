@@ -190,7 +190,10 @@ def propose_reconciliation(
                 {
                     "session_id": sid,
                     "activity_id": actual.get("activity_id"),
-                    "reason": "same-day candidate; exact activity linkage is unverified",
+                    "reason": (
+                        "Same-day candidate. Exact linkage is uncertain. "
+                        "Ask only if the answer would change the next coaching decision."
+                    ),
                     "scheduled_date": session.get("scheduled_date"),
                     "sport": session.get("sport"),
                     "planned_minutes": session.get("planned_minutes"),

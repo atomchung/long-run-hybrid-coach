@@ -98,7 +98,10 @@ class ActivityMatchGatewayTests(unittest.TestCase):
                     "sport": "running",
                     "planned_minutes": 60,
                     "actual_minutes": 45,
-                    "reason": "same-day candidate; exact activity linkage is unverified",
+                    "reason": (
+                        "Same-day candidate. Exact linkage is uncertain. "
+                        "Ask only if the answer would change the next coaching decision."
+                    ),
                 }
             ],
             session["reconciliation"]["ambiguous"],

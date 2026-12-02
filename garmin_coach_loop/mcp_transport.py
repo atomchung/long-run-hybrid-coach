@@ -1188,15 +1188,7 @@ _SESSION_OUTPUT = _output(
                 "clearDeliveryAttempt takes."
             ),
         },
-        "reconciliation": {
-            "type": ["object", "null"],
-            "description": (
-                "Activity-linking receipts and candidates. Use the prescription, actual training "
-                "and the athlete's account to judge how much of the session's goal was met. "
-                "A same_day candidate or an ambiguous pair is optional review evidence. "
-                "Ask about missing training details only when the answer would change the next decision."
-            ),
-        },
+        "reconciliation": {"type": ["object", "null"]},
         "recovery_recording": {
             "type": "object",
             "description": (
