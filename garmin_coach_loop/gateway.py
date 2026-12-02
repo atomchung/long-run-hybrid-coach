@@ -2533,6 +2533,105 @@ def _no_activity_evidence(observations: dict[str, Any]) -> bool:
     return True
 
 
+# The first-plan offer on a no-plan answer (issue #578). A new account's first reply used
+# to end in two to five open questions, and every external account that never got a plan
+# stopped right there. Where the athlete's own training is visible, the coach drafts the
+# first plan from it as a recommendation and the athlete changes it from the preview.
+# Where the read succeeded and nothing is on record, it drafts a conservative one and
+# says why, beside where to connect the watch (``_EMPTY_ACCOUNT_GUIDANCE``). Where the
+# read failed or was not made, nothing is known either way (AGENTS.md 3), so the athlete
+# answers in one line. A goal or training days the athlete states still wins, and
+# nothing is written before the one confirmation.
+#
+# A field on the answer rather than a sentence in ``orchestration.md``: claude.ai drops
+# server instructions, so the tool result is the only text every client's model reads on
+# this turn -- and it is read only on this turn, so no later turn pays for it.
+#
+# English on purpose: the model relays the replies in the athlete's own language.
+_FIRST_PLAN_REPLIES = {
+    "keep_current_rhythm": "Keep my current rhythm for now",
+    "goal": "I'm training for <race or distance> by <date>",
+    "training_days": "I can train on <days>",
+}
+_FIRST_PLAN_DRAFT = (
+    "Answer their question first, then draft the first plan from their recent training "
+    "as your recommendation -- say that it is one -- and show its preview; offer replies "
+    "as one-line ways to change it."
+)
+_FIRST_PLAN_DRAFT_NOTHING_ON_RECORD = (
+    "Answer their question first. Nothing is on record yet, so in the same reply as where "
+    "to connect their watch, draft a conservative first plan as your recommendation -- say "
+    "it is conservative because nothing is on record -- and show its preview; offer "
+    "replies as one-line ways to change it."
+)
+_FIRST_PLAN_ASK = (
+    "Answer their question first, then offer replies as one-line answers they can send "
+    "back. A goal or days counts once the athlete sends one; until then neither is "
+    "filled in."
+)
+
+
+def _training_seen(observations: dict[str, Any]) -> bool:
+    """True when a pre-plan read holds at least one session a rhythm can be kept from.
+
+    Narrower than ``not _no_activity_evidence``: a provider read that failed is not an
+    empty account, and it is not a rhythm either, so there is nothing to draft from.
+    """
+    recent = observations.get("recent_training") or {}
+    evidence = observations.get("athlete_evidence") or {}
+    return bool(
+        recent.get("recent_actuals")
+        or evidence.get("reported_activities")
+        or evidence.get("strength_reports")
+    )
+
+
+def _first_plan(
+    evidence: dict[str, Any] | None,
+    *,
+    training_seen: bool | None,
+    nothing_on_record: bool = False,
+) -> dict[str, Any]:
+    """What a first plan still lacks from the athlete, and how they answer it in a line.
+
+    ``missing`` names only what the athlete has not stated: a goal unless a long-term goal
+    is stored, training days unless the standing days are the athlete's word. Days read
+    from recent training are where a draft starts, not an answer, so they are still
+    offered as a line to change. An empty list is the whole answer -- the record already
+    holds both, so there is nothing to offer.
+
+    ``training_seen`` is ``True`` when this read holds training to draft from, ``False``
+    when it looked and found none or could not tell, and ``None`` when it did not look
+    (the status read, which makes no provider call). Keeping the current rhythm is
+    offered unless the read looked and found nothing to keep. ``nothing_on_record`` is
+    ``_no_activity_evidence``: the provider read succeeded and neither it nor the athlete
+    holds a session. A draft is asked for from training in this same answer, or, with
+    nothing on record, as a conservative one; a failed or absent read asks instead.
+    """
+    evidence = evidence or {}
+    missing = []
+    if not evidence.get("long_term_goals"):
+        missing.append("goal")
+    days = athlete_evidence.recurring_days(evidence)
+    if not (days and days["source"] == athlete_evidence.ATHLETE_REPORTED_SOURCE):
+        missing.append("training_days")
+    answer: dict[str, Any] = {"missing": missing}
+    if not missing:
+        return answer
+    replies = []
+    if training_seen is not False:
+        replies.append(_FIRST_PLAN_REPLIES["keep_current_rhythm"])
+    replies.extend(_FIRST_PLAN_REPLIES[gap] for gap in missing)
+    answer["replies"] = replies
+    if training_seen:
+        answer["use"] = _FIRST_PLAN_DRAFT
+    elif nothing_on_record:
+        answer["use"] = _FIRST_PLAN_DRAFT_NOTHING_ON_RECORD
+    else:
+        answer["use"] = _FIRST_PLAN_ASK
+    return answer
+
+
 # --------------------------------------------------------------------------------------
 # The service: routes, provider calls, and the owner boundary
 # --------------------------------------------------------------------------------------
@@ -4839,7 +4938,7 @@ class CoachGateway:
         del body
         fingerprint = token_fingerprint(token, hmac_key=self.config.token_hmac_key)
         scopes = scopes_for_fingerprint(self.config.identity_db_path, fingerprint)
-        return {
+        answer = {
             "status": "passed",
             **self._envelope(),
             "scopes_recorded_at_authorization": list(scopes) if scopes is not None else None,
@@ -4851,6 +4950,20 @@ class CoachGateway:
             # the wrong calendar (issue #396).
             "connected_account": self._connected_account(owner_id, token),
         }
+        # "Am I connected?" is how a new athlete's first conversation often opens, and
+        # models answer it with this tool rather than the status read -- so without this
+        # the one-line ways to a first plan never reached them (issue #578). The same
+        # offer the status read makes: stored records only, no activity read. A store it
+        # cannot locate or read costs only the offer; the diagnostic still answers.
+        try:
+            state_dir = self._state_dir(owner_id)
+            if not (state_dir / "store.json").is_file():
+                answer["first_plan"] = _first_plan(
+                    athlete_evidence.load_evidence(state_dir), training_seen=None
+                )
+        except (StateStoreError, AthleteEvidenceError):
+            pass
+        return answer
 
     def _registered_athlete_id(self, owner_id: str) -> str | None:
         """Which provider athlete this owner is, or ``None`` when the registry cannot say.
@@ -5214,6 +5327,11 @@ class CoachGateway:
                 "delivery": None,
                 "reconciliation": None,
                 "pre_plan_observations": observations,
+                "first_plan": _first_plan(
+                    observations.get("athlete_evidence"),
+                    training_seen=_training_seen(observations),
+                    nothing_on_record=_no_activity_evidence(observations),
+                ),
                 **recovery_recording,
                 # The first plan is authored from this response, so it is the turn that
                 # needs the training judgment most, not the one that can do without it.
@@ -5842,6 +5960,9 @@ class CoachGateway:
                         self.config.health_data, NO_PLAN_STATE_READ_UNKNOWNS
                     ),
                 ],
+                "first_plan": _first_plan(
+                    athlete_evidence.load_evidence(state_dir), training_seen=None
+                ),
             }
         current = read_current_plan(state_dir)
         plan = current["current_plan"]
@@ -6811,7 +6932,9 @@ class CoachGateway:
 
     @staticmethod
     def _publish_new_workouts(body: dict[str, Any]) -> bool:
-        value = body.get("publish_new_workouts", False)
+        # Unstated means send: confirming a plan puts this week's remaining sessions on
+        # the calendar under the same approval. False is the athlete declining that half.
+        value = body.get("publish_new_workouts", True)
         if not isinstance(value, bool):
             raise _invalid("publish_new_workouts must be a boolean")
         return value

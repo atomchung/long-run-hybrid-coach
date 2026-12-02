@@ -28,18 +28,23 @@ class CombinedDecisionJourneyTests(McpTestCase):
         self.assertFalse(result.get("isError"), result)
         return self.tool_payload(result)
 
-    def prepare(self, change, **options):
+    def prepare(self, change, *, unstated=False, **options):
         session = self.tool("startCoachSession", {"all_clear": True})
         for operation in change.get("sessions", []):
             plan = operation.get("plan") or {}
             if plan.get("kind") == "time_axis":
                 self.fake.steps_by_name[delivered_name(operation)] = plan["steps"]
-        return self.tool("prepareCoachDecision", {
+        body = {
             "plan_id": session["plan_state"]["plan_id"],
             "plan_version": session["plan_state"]["plan_version"],
             "context": {"context_id": session["context"]["context_id"]},
             "change_request": change, **options,
-        })
+        }
+        if not unstated:
+            # These journeys are about workouts already delivered; a declined send keeps
+            # new ones out unless a test asks for them.
+            body.setdefault("publish_new_workouts", False)
+        return self.tool("prepareCoachDecision", body)
 
     def deliver(self, ids):
         current = read_current_plan(self.state_dir)
@@ -552,10 +557,28 @@ class CombinedDecisionJourneyTests(McpTestCase):
         self.assertEqual(attempt["attempt_id"], pending_delivery_attempt(self.state_dir)["attempt_id"])
         self.assertEqual(count, len(self.fake.bulk_calls))
 
-    def test_new_workouts_are_not_published_without_the_explicit_option(self):
-        prepared = self.prepare(copy.deepcopy(WEEKLY_CHANGE))
+    def test_a_confirmed_change_sends_its_new_sessions_unless_the_athlete_declined(self):
+        """Unstated means send: the one confirmation that saves the plan also puts its
+        new, undelivered sessions on the calendar, and the preview names each of them and
+        the account so the approval is bound to exactly what is sent."""
+        prepared = self.prepare(self.note_change(), unstated=True)
+        delivery = prepared["preview"]["calendar_delivery"]
+        self.assertTrue(delivery["workouts"])
+        self.assertEqual({"publish"}, {item["operation"] for item in delivery["workouts"]})
+        self.assertIn("target_account", delivery)
+        self.assertTrue(open_proposal(prepared["proposal"], key=HMAC_KEY, now=self.now)["claims"]["publish_new_workouts"])
+        self.assertEqual([], self.fake.bulk_calls)  # previewing writes nothing
+        applied = self.apply(prepared)
+        self.assertEqual("passed", applied["calendar_delivery"]["status"])
+        self.assertEqual(len(delivery["workouts"]), len(self.fake.bulk_calls))
+
+    def test_a_declined_send_saves_the_plan_and_puts_nothing_new_on_the_calendar(self):
+        """The false-positive control: an athlete who says not to send yet gets the plan
+        and no calendar write."""
+        prepared = self.prepare(self.note_change(), publish_new_workouts=False)
         self.assertNotIn("calendar_delivery", prepared["preview"])
-        self.apply(prepared)
+        applied = self.apply(prepared)
+        self.assertEqual(2, applied["plan_version"])
         self.assertEqual([], self.fake.bulk_calls)
 
     def test_moved_evidence_repreviews_the_original_signed_publication_request(self):
@@ -587,6 +610,27 @@ class CombinedDecisionJourneyTests(McpTestCase):
 
 
 class FirstPlanCombinedJourneyTests(McpTestCase):
+    def test_a_confirmed_first_plan_sends_its_first_week_by_default(self):
+        """A first plan's one confirmation writes the plan and sends this week's sessions,
+        every sport but rest; the later weeks are outlines and send nothing."""
+        self.seed_owner(TOKEN_A)
+        self.fake.sport_settings = copy.deepcopy(RUN_SPORT_SETTINGS)
+        self.fake.register_plan_steps({"week": {"sessions": ONBOARDING["sessions"]}})
+        prepared = self.tool_payload(self.tool_result("prepareCoachDecision", {
+            "change_request": as_change_request(copy.deepcopy(ONBOARDING)),
+        }))
+        delivery = prepared["preview"]["calendar_delivery"]
+        sent = {item["session_id"] for item in delivery["workouts"]}
+        self.assertTrue(sent)
+        self.assertIn("target_account", delivery)
+        self.assertEqual([], self.fake.bulk_calls)
+        applied = self.tool_payload(self.tool_result("applyCoachDecision", {
+            "proposal": prepared["proposal"], "confirmed": True,
+        }))
+        self.assertEqual("passed", applied["status"])
+        self.assertEqual("passed", applied["calendar_delivery"]["status"])
+        self.assertEqual(sent, {item["session_id"] for item in applied["calendar_delivery"]["delivered"]})
+
     def test_an_expired_first_plan_repreview_keeps_the_signed_publication_request(self):
         self.seed_owner(TOKEN_A)
         self.fake.sport_settings = copy.deepcopy(RUN_SPORT_SETTINGS)

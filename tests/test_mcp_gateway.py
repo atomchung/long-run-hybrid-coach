@@ -5398,6 +5398,7 @@ class McpJourneyTests(McpTestCase):
             "plan_id": current["plan_state"]["plan_id"],
             "plan_version": current["plan_state"]["plan_version"],
             "context": {"context_id": current["context"]["context_id"]},
+            "publish_new_workouts": False,
             "change_request": {
                 "summary": "改成完全休息",
                 "reason_codes": ["multi_signal_recovery_down"],
