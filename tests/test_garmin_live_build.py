@@ -41,6 +41,19 @@ class BetaBuildTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             build.with_version(text, "1.0")
 
+    def test_the_version_the_settings_show_follows_the_package_version(self):
+        stamp = (ROOT / "source" / "AppVersion.mc").read_text(encoding="utf-8")
+        manifest = (ROOT / "manifest.xml").read_text(encoding="utf-8")
+        # Unversioned builds show the manifest's own version.
+        named = build.APP_VERSION.findall(stamp)
+        self.assertEqual(len(named), 1)
+        self.assertIn(f'version="{named[0]}">', manifest)
+        self.assertEqual(build.APP_VERSION.findall(build.with_app_version(stamp, "1.0.7")), ["1.0.7"])
+        with self.assertRaises(ValueError):
+            build.with_app_version(stamp, "1.0")
+        with self.assertRaises(ValueError):
+            build.with_app_version("module AppVersion {}", "1.0.7")
+
     def test_beta_refuses_a_watch_the_manifest_does_not_list(self):
         with self.assertRaises(SystemExit):
             with unittest.mock.patch("sys.argv", ["build.py", "--beta", "--device", "fr570", "--output-dir", "/tmp/x"]):
@@ -52,6 +65,14 @@ class BetaBuildTest(unittest.TestCase):
             with unittest.mock.patch("sys.argv", ["build.py", "--beta", "--package", "--output-dir", "/tmp/x"]):
                 with unittest.mock.patch("sys.stderr"):
                     build.main()
+
+    def test_a_test_deployment_names_its_own_connector_url_in_the_settings(self):
+        text = (ROOT / "resources" / "settings" / "properties.xml").read_text(encoding="utf-8")
+        moved = build.with_connector(text, "https://staging.example.com")
+        self.assertIn(">https://staging.example.com/mcp<", moved)
+        self.assertNotIn("mcp.paceandstaystrong.com", moved)
+        with self.assertRaises(ValueError):
+            build.with_connector(moved, "https://other.example.com")
 
     def test_a_manifest_without_the_store_id_is_refused(self):
         with self.assertRaises(ValueError):

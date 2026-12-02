@@ -141,6 +141,11 @@ EVIDENCE_GROUPS: dict[str, tuple[str, ...]] = {
         # Sessions and minutes per sport per week: what a habit on record is read
         # against when the next week is planned (issue #575).
         "weekly_training",
+        # The days this week's Monday follows and its Sunday leads into. A week checked
+        # only Monday to Sunday copies a fixed menu across the seam without seeing it
+        # (issue #602). Here and in `cycle`, not in the core: a today answer does not
+        # place a week, and every read would otherwise pay for it.
+        "week_edges",
     ),
     # Reassessing the 28-day direction: the same sessions, plus what the athlete's
     # training looked like before this cycle and where it stopped.
@@ -155,6 +160,8 @@ EVIDENCE_GROUPS: dict[str, tuple[str, ...]] = {
         "other_activities",
         "step_execution",
         "weekly_training",
+        # A cycle authored or reassessed lays out its first week too (issue #602).
+        "week_edges",
     ),
     # Lifting: the sets as reported, the per-movement arithmetic, and how a session's
     # sets were actually structured.

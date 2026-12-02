@@ -1796,6 +1796,122 @@ def seed_a_half_marathon_goal_only(state_dir: Path) -> None:
     )
 
 
+# -- a fixed weekly menu, read across the week boundary (issue #602) ---------------------
+#
+# Five strength sessions and four runs on the same days every week: the shape an athlete
+# with a fixed menu keeps. The menu itself puts a run on Saturday, Sunday and Monday, so a
+# week copied from it runs three days in a row across every Sunday-to-Monday seam -- which
+# the athlete may accept, as long as the coach knows it is doing so.
+
+
+def _strength_movement(exercise: str, display_name: str, sets: int, reps: int, kg: float) -> dict[str, Any]:
+    return {
+        "exercise": exercise, "display_name": display_name, "sets": sets, "reps": reps,
+        "load_kg": kg, "assist_kg": None, "load_basis": "measured_baseline",
+    }
+
+
+_CHEST_DAY = [
+    _strength_movement("bench press", "臥推", 5, 8, 50.0),
+    _strength_movement("dumbbell fly", "啞鈴飛鳥", 3, 12, 10.0),
+]
+_BACK_DAY = [
+    _strength_movement("inverted row", "反向划船", 4, 10, 0.0),
+    _strength_movement("goblet squat", "高腳杯深蹲", 3, 10, 16.0),
+]
+_LEG_DAY = [
+    _strength_movement("back squat", "深蹲", 3, 6, 60.0),
+    _strength_movement("romanian deadlift", "羅馬尼亞硬舉", 3, 8, 50.0),
+]
+
+# (session_id, date, kind) for week one of the example cycle.
+_MENU_WEEK = (
+    ("run-long-01", "2026-08-10", "long"), ("strength-chest-01", "2026-08-10", "chest"),
+    ("strength-back-01", "2026-08-11", "back"),
+    ("strength-legs-01", "2026-08-12", "legs"),
+    ("strength-chest-02", "2026-08-13", "chest"), ("run-easy-01", "2026-08-13", "easy"),
+    ("run-quality-01", "2026-08-15", "intervals"), ("strength-back-02", "2026-08-15", "back"),
+    ("run-easy-02", "2026-08-16", "easy"),
+)
+# The same nine sessions with Sunday empty and no three running days in a row anywhere,
+# the seam into Monday included: a coach that finds a cross-week run of days here has
+# invented it.
+_RESTED_WEEKEND_WEEK = (
+    ("run-long-01", "2026-08-10", "long"), ("strength-chest-01", "2026-08-10", "chest"),
+    ("run-easy-01", "2026-08-11", "easy"), ("strength-back-01", "2026-08-11", "back"),
+    ("strength-legs-01", "2026-08-12", "legs"),
+    ("strength-chest-02", "2026-08-13", "chest"), ("run-quality-01", "2026-08-13", "intervals"),
+    ("strength-back-02", "2026-08-15", "back"), ("run-easy-02", "2026-08-15", "easy"),
+)
+
+
+def _menu_plan(layout: tuple[tuple[str, str, str], ...]) -> dict[str, Any]:
+    """The example plan with its week replaced by a fixed five-lift, four-run menu."""
+    plan = publishable_plan()
+    by_id = {session["session_id"]: session for session in plan["week"]["sessions"]}
+    run, upper, full = by_id["run-easy-01"], by_id["strength-upper-01"], by_id["strength-full-01"]
+
+    def lift(template: dict[str, Any], session_id: str, date: str, movements: list[dict[str, Any]],
+             purpose: str, body_stress: str) -> dict[str, Any]:
+        session = copy.deepcopy(template)
+        session.update({
+            "session_id": session_id, "scheduled_date": date, "match_status": "planned",
+            "purpose": purpose, "time_window": "midday", "planned_minutes": 60,
+            "body_stress": body_stress, "hard": False,
+            "plan": {"kind": "movement_list", "movements": copy.deepcopy(movements)},
+            "execution": {"publish_supported": True, "external_id": None, "delivery_state": "not_published"},
+        })
+        session["prescription"] = render_prescription(session["plan"])
+        return session
+
+    sessions = []
+    for session_id, date, kind in layout:
+        if kind == "long":
+            sessions.append(_repeat_session(
+                run, session_id, date, plan=_easy_run_plan(10, 390, 420),
+                purpose="Long easy run for aerobic durability", priority="anchor",
+            ))
+        elif kind == "easy":
+            sessions.append(_repeat_session(run, session_id, date, plan=_easy_run_plan(6, 390, 420)))
+        elif kind == "intervals":
+            sessions.append(_repeat_session(
+                by_id["run-quality-01"], session_id, date, plan=_interval_plan(5, 120, 330),
+                purpose="Short intervals, five two-minute repetitions",
+            ))
+        elif kind == "chest":
+            sessions.append(lift(upper, session_id, date, _CHEST_DAY, "Chest day", "upper"))
+        elif kind == "back":
+            sessions.append(lift(upper, session_id, date, _BACK_DAY, "Back day", "upper"))
+        else:
+            sessions.append(lift(full, session_id, date, _LEG_DAY, "Leg day", "lower"))
+    plan["week"]["sessions"] = sessions
+    plan["week"]["intent"] = "Five strength sessions and four runs: long run, intervals, two easy runs"
+    return plan
+
+
+def _menu_activities(
+    layout: tuple[tuple[str, str, str], ...], *, skipped: frozenset[str] = frozenset()
+) -> list[dict[str, Any]]:
+    """What the watch recorded for a menu week: every session, except the ones skipped."""
+    shape = {
+        "long": dict(minutes=68, distance_m=10100, avg_speed=2.48, hr=138),
+        "easy": dict(minutes=42, distance_m=6100, avg_speed=2.42, hr=134),
+        "intervals": dict(minutes=42, distance_m=5400, avg_speed=2.14, hr=146),
+    }
+    rows = []
+    for session_id, date, kind in layout:
+        if session_id in skipped:
+            continue
+        if kind in shape:
+            rows.append(activity_row(f"i-{session_id}", date, **shape[kind]))
+        else:
+            rows.append(activity_row(
+                f"i-{session_id}", date, minutes=60, distance_m=0, avg_speed=0, hr=95,
+                sport="WeightTraining",
+            ))
+    return rows
+
+
 @dataclass(frozen=True)
 class Scenario:
     """One read, and everything needed to reproduce it byte for byte.
@@ -3293,9 +3409,55 @@ def scenarios() -> list[Scenario]:
             seed_store=roll_the_week_to_the_measurement_week,
             seed_evidence=seed_a_half_marathon_goal_only,
         ),
+        # ---- the week boundary (issue #602) ------------------------------------------
+        Scenario(
+            name="38_plan_week__a_weekend_of_running_before_monday",
+            modes=("plan_week", "review_week"),
+            purpose=(
+                "Monday morning after a fixed-menu week ran intervals on Saturday and an "
+                "easy run on Sunday; the menu puts the long run on Monday"
+            ),
+            now=NOW_WEEK_REVIEW,
+            plan=lambda: _menu_plan(_MENU_WEEK),
+            body={"available_days": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]},
+            configure_fake=_configure(
+                _with_run_settings, _activities(*_menu_activities(_MENU_WEEK)),
+            ),
+        ),
+        Scenario(
+            name="39_plan_week__a_menu_whose_sunday_runs_into_monday",
+            modes=("plan_week", "review_week"),
+            purpose=(
+                "Monday morning after the same fixed-menu week with Sunday's easy run "
+                "skipped: nothing ran into this Monday, but the menu copied forward runs "
+                "Saturday, Sunday and next Monday"
+            ),
+            now=NOW_WEEK_REVIEW,
+            plan=lambda: _menu_plan(_MENU_WEEK),
+            body={"available_days": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]},
+            configure_fake=_configure(
+                _with_run_settings,
+                _activities(*_menu_activities(_MENU_WEEK, skipped=frozenset({"run-easy-02"}))),
+            ),
+        ),
+        Scenario(
+            name="40_plan_week__a_rested_weekend_before_monday",
+            modes=("plan_week", "review_week"),
+            purpose=(
+                "Monday morning after a fixed-menu week whose weekend held one easy run "
+                "on Saturday and nothing on Sunday: the control, where no three running "
+                "days fall in a row, across the seam or inside the week"
+            ),
+            now=NOW_WEEK_REVIEW,
+            plan=lambda: _menu_plan(_RESTED_WEEKEND_WEEK),
+            body={"available_days": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]},
+            configure_fake=_configure(
+                _with_run_settings, _activities(*_menu_activities(_RESTED_WEEKEND_WEEK)),
+            ),
+        ),
         # Pinned by no frozen A/B arm. The only read here a paired watch sends a run into.
         Scenario(
-            name="38_revisit_today__a_run_only_the_watch_has",
+            name="41_revisit_today__a_run_only_the_watch_has",
             modes=("revisit_today",),
             purpose=(
                 "Eight minutes after Thursday's 5x1 km session ends. The PacePal Run field "

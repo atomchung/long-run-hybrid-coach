@@ -494,6 +494,62 @@
         "training_history: no long-range athlete-reported training history recorded; a multi-month or year-over-year trend is not observable -- do not infer one from the last six weeks alone",
         "segment_execution: no per-segment execution available; recent quality sessions readable only as whole-session averages"
       ],
+      "week_edges": {
+        "after": [
+          {
+            "date": "2026-08-17",
+            "latest_same_weekday": {
+              "date": "2026-08-10",
+              "prescribed": [
+                {
+                  "body_stress": "full",
+                  "cost": "moderate",
+                  "session_id": "strength-full-01",
+                  "sport": "strength"
+                }
+              ]
+            },
+            "prescribed": null,
+            "weekday": "mon"
+          },
+          {
+            "date": "2026-08-18",
+            "latest_same_weekday": {
+              "date": "2026-08-11",
+              "prescribed": [
+                {
+                  "body_stress": "lower",
+                  "cost": "easy",
+                  "session_id": "run-easy-01",
+                  "sport": "running"
+                }
+              ]
+            },
+            "prescribed": null,
+            "weekday": "tue"
+          }
+        ],
+        "before": [
+          {
+            "date": "2026-08-07",
+            "prescribed": null,
+            "recorded": [],
+            "weekday": "fri"
+          },
+          {
+            "date": "2026-08-08",
+            "prescribed": null,
+            "recorded": [],
+            "weekday": "sat"
+          },
+          {
+            "date": "2026-08-09",
+            "prescribed": null,
+            "recorded": [],
+            "weekday": "sun"
+          }
+        ]
+      },
       "weekly_training": {
         "provider_weeks_from": "2026-07-06",
         "row_fields": [

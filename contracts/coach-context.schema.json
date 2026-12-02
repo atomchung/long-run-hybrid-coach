@@ -273,6 +273,231 @@
         }
       }
     },
+    "week_edges": {
+      "description": "The three days before review_frame.week_start and the two after review_frame.week_end, each beside what it held, so a week planned or reviewed Monday to Sunday is read with the days its Monday follows and its Sunday leads into. The same sessions and activities appear in cycle_sessions and recent_actuals at their own grain; this places them against the week's edges. Optional so a context built before the field existed still validates.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "before",
+        "after"
+      ],
+      "properties": {
+        "before": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "date",
+              "weekday",
+              "prescribed",
+              "recorded"
+            ],
+            "properties": {
+              "date": {
+                "type": "string",
+                "format": "date"
+              },
+              "weekday": {
+                "enum": [
+                  "mon",
+                  "tue",
+                  "wed",
+                  "thu",
+                  "fri",
+                  "sat",
+                  "sun"
+                ]
+              },
+              "prescribed": {
+                "description": "What this product planned for the day: one entry per session, an empty list for a planned rest day, null where no plan this product holds reaches the day.",
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "session_id",
+                        "sport"
+                      ],
+                      "properties": {
+                        "session_id": {
+                          "type": "string"
+                        },
+                        "sport": {
+                          "type": "string"
+                        },
+                        "cost": {
+                          "$ref": "#/$defs/cost"
+                        },
+                        "body_stress": {
+                          "$ref": "#/$defs/body_stress"
+                        }
+                      }
+                    }
+                  }
+                ]
+              },
+              "recorded": {
+                "description": "What was trained that day: provider activities, then sessions the athlete reported. An empty list is a day the read covers with nothing in it; null is a day the activities read is not fresh for or does not reach, which says nothing about whether the athlete trained.",
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "sport",
+                        "duration_minutes"
+                      ],
+                      "properties": {
+                        "sport": {
+                          "type": "string"
+                        },
+                        "duration_minutes": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "planned_session_id": {
+                          "description": "The planned session this provider activity was matched to.",
+                          "type": "string"
+                        },
+                        "athlete_reported": {
+                          "description": "True on a session the athlete reported and no device recorded.",
+                          "const": true
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "after": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "date",
+              "weekday",
+              "prescribed"
+            ],
+            "properties": {
+              "date": {
+                "type": "string",
+                "format": "date"
+              },
+              "weekday": {
+                "enum": [
+                  "mon",
+                  "tue",
+                  "wed",
+                  "thu",
+                  "fri",
+                  "sat",
+                  "sun"
+                ]
+              },
+              "prescribed": {
+                "description": "What this product planned for the day: one entry per session, an empty list for a planned rest day, null where no plan this product holds reaches the day.",
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "session_id",
+                        "sport"
+                      ],
+                      "properties": {
+                        "session_id": {
+                          "type": "string"
+                        },
+                        "sport": {
+                          "type": "string"
+                        },
+                        "cost": {
+                          "$ref": "#/$defs/cost"
+                        },
+                        "body_stress": {
+                          "$ref": "#/$defs/body_stress"
+                        }
+                      }
+                    }
+                  }
+                ]
+              },
+              "latest_same_weekday": {
+                "description": "Present only when prescribed is null. What the most recent planned day of the same weekday, up to four weeks back, held -- a record of that day, not a plan or a forecast for this one. Null when none of those days is planned.",
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "date",
+                      "prescribed"
+                    ],
+                    "properties": {
+                      "date": {
+                        "type": "string",
+                        "format": "date"
+                      },
+                      "prescribed": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "session_id",
+                            "sport"
+                          ],
+                          "properties": {
+                            "session_id": {
+                              "type": "string"
+                            },
+                            "sport": {
+                              "type": "string"
+                            },
+                            "cost": {
+                              "$ref": "#/$defs/cost"
+                            },
+                            "body_stress": {
+                              "$ref": "#/$defs/body_stress"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
     "constraints": {
       "type": "object",
       "additionalProperties": false,

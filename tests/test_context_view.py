@@ -82,10 +82,16 @@ READ_CEILINGS: dict[tuple[str, ...], int] = {
     # the three habit slots and the notes for a period in place of the preferences
     # (+442). Default read 40,467 -> 42,020; today 25,701 -> 26,156; week 22,152 ->
     # 23,705; cycle 26,545 -> 28,098.
-    DEFAULT_READ: 42_200,
+    #
+    # Raised for issue #602, measured on this fixture: `week` and `cycle` carry
+    # `week_edges` (1,478 -- the three days before the athlete's week and the two after
+    # it, what the week is checked against at its seams). Not in `today` or the core: a
+    # today answer does not lay out a week. Default read 42,020 -> 43,526; week 23,705 ->
+    # 25,211; cycle 28,098 -> 29,604.
+    DEFAULT_READ: 43_700,
     ("today",): 26_400,
-    ("week",): 23_900,
-    ("cycle",): 28_300,
+    ("week",): 25_400,
+    ("cycle",): 29_800,
     ("strength",): 15_000,
     # The same field. Lower than before it: the sessions read by step are no longer
     # repeated in segment_execution beside it (measured 9,994). Raised by the core's

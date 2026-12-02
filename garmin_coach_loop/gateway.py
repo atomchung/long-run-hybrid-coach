@@ -435,14 +435,24 @@ WATCH_STOP = (
     "more is sent. Pairing another watch to this account retires this one. To pair this "
     "watch to a different account, uninstall the field and install it again first."
 )
+# The field's setting that shows a code on the watch, as the Connect IQ app names it in
+# English and in Traditional Chinese. Off by default; the field turns it off once paired.
+WATCH_CODE_SETTING = "Show pairing code on the watch (在錶上顯示配對代碼)"
+WATCH_CODE_SETTING_WHERE = (
+    f"turn on {WATCH_CODE_SETTING} in the field's settings, in the Connect IQ app (the "
+    "watch, PacePal Run, Settings) or on the watch from Run's menu"
+)
 WATCH_PASTE = (
     "Install the PacePal Run field from the Connect IQ app if it is not on the watch yet. "
     "Then, in the Connect IQ app: the watch, PacePal Run, Settings; paste the code into "
-    "Pairing code and save. The watch picks it up by itself without Run open; opening Run "
-    "without starting it makes it look within five minutes. The code works once. Asked "
-    "for again before a watch uses it, it is the same code, still ending 24 hours after it "
-    "was first given. If the field shows \"no\" next to the pasted code, it was not "
-    "accepted: ask here for a new code and paste that one instead."
+    "Pairing code (配對代碼) and save. The watch picks it up by itself without Run open; "
+    "opening Run without starting it makes it look within five minutes. The code works "
+    "once. Asked for again before a watch uses it, it is the same code, still ending 24 "
+    "hours after it was first given. If the field shows \"no\" with the pasted code, it "
+    "was not accepted: ask here for a new code and paste that one instead. The watch shows "
+    "no code of its own unless asked. To say one here instead, they "
+    f"{WATCH_CODE_SETTING_WHERE}, open Run without starting it, and say the code that "
+    "appears where pace, time and distance will be."
 )
 WATCH_CODE_NOT_ACCEPTED = (
     "No pairing waits under this code for this account: mistyped, more than 10 minutes "
@@ -450,7 +460,9 @@ WATCH_CODE_NOT_ACCEPTED = (
     "without starting it and read the code the field shows now in place of pace, time and "
     "distance; if it shows a crossed-out link instead, close Run and open it again. If it "
     "shows an address instead of a code, the watch is already paired: when that address is "
-    "not theirs, they uninstall the field, install it again and pair from here."
+    "not theirs, they uninstall the field, install it again and pair from here. If it shows "
+    f"neither, its code is off: they {WATCH_CODE_SETTING_WHERE}; or call this again with no "
+    "code for one to paste into the field's settings instead."
 )
 
 
@@ -2483,8 +2495,12 @@ def _initialization_claims(*, owner: str, initial_plan: dict[str, Any]) -> dict[
 _EMPTY_ACCOUNT_GUIDANCE = (
     "## New account, no activity evidence yet\n\n"
     "Nothing from Intervals and nothing self-reported: say so as their guide, not "
-    "with more questions. Tell them where to go -- connect the watch or training app "
-    "that already holds their history under Intervals' own device settings -- and "
+    "with more questions. Tell them where to go -- in Intervals.icu, Settings → "
+    "Connections, connect the watch or training app that already holds their history; "
+    "for a Garmin watch, Upload planned workouts on the same page is what carries "
+    "delivered sessions to it. The step-by-step page is "
+    "https://paceandstaystrong.com/#connect-device (Traditional Chinese: "
+    "https://paceandstaystrong.com/zh/#connect-device); give them the link. Then say "
     "what happens next: historical activity backfills into Intervals on its own, and "
     "the next `startCoachSession` reads it as a real baseline instead of nothing. "
     "Mention the alternative once: handing a CSV, Apple Health export, or `.fit` file "
@@ -2519,6 +2535,130 @@ def _no_activity_evidence(observations: dict[str, Any]) -> bool:
     if evidence and (evidence.get("reported_activities") or evidence.get("strength_reports")):
         return False
     return True
+
+
+# The first-plan offer on a no-plan answer (issue #578). A new account's first reply used
+# to end in two to five open questions, and every external account that never got a plan
+# stopped right there. Where the athlete's own training is visible, the coach drafts the
+# first plan from it as a recommendation and the athlete changes it from the preview.
+# Where the read succeeded and nothing is on record, it drafts a conservative one and
+# says why, beside where to connect the watch (``_EMPTY_ACCOUNT_GUIDANCE``). Where the
+# read failed or was not made, nothing is known either way (AGENTS.md 3), so the athlete
+# answers in one line. A goal or training days the athlete states still wins, and
+# nothing is written before the one confirmation.
+#
+# A field on the answer rather than a sentence in ``orchestration.md``: claude.ai drops
+# server instructions, so the tool result is the only text every client's model reads on
+# this turn -- and it is read only on this turn, so no later turn pays for it.
+#
+# English on purpose: the model relays the replies in the athlete's own language.
+# A claude.ai run on 1.4.16 (2026-12-02) drafted a first plan and told the athlete
+# confirming would not send it to the calendar, so the week reached the calendar only after
+# two more messages and four more tool calls. The draft says what confirming does.
+_FIRST_PLAN_CALENDAR = (
+    "Confirming that preview also puts this week's remaining sessions on their calendar: leave "
+    "publish_new_workouts out unless they say not to send."
+)
+_FIRST_PLAN_REPLIES = {
+    "keep_current_rhythm": "Keep my current rhythm for now",
+    "goal": "I'm training for <race or distance> by <date>",
+    "training_days": "I can train on <days>",
+}
+_FIRST_PLAN_DRAFT = (
+    "Answer their question first. Ask for what is missing as replies they can send -- "
+    "their answers are what make the plan theirs -- and in this same reply draft the "
+    "first plan from their recent training, however little there is, as a default they "
+    "can try now: say that it is one and show its preview. " + _FIRST_PLAN_CALENDAR
+)
+_FIRST_PLAN_DRAFT_NOTHING_ON_RECORD = (
+    "Answer their question first. Nothing is on record yet, so in the same reply as where "
+    "to connect their watch, ask for what is missing as replies they can send, and draft "
+    "a conservative first plan as a default they can try now -- say it is conservative "
+    "because nothing is on record -- and show its preview. " + _FIRST_PLAN_CALENDAR
+)
+_FIRST_PLAN_ASK = (
+    "Answer their question first, then offer replies as one-line answers they can send "
+    "back. A goal or days counts once the athlete sends one; until then neither is "
+    "filled in."
+)
+# The status and permission reads make no activity read. A claude.ai run on 1.4.17
+# (2026-12-02) answered 「用 Long Run Hybrid Coach 幫我排訓練課表」 with getCoachState
+# alone and ended in questions. The owner's rule: the best guidance is the athlete giving
+# their own answers, and a default plan beside the questions is what lets them try one
+# now. So these reads send the model to the read that drafts it.
+_FIRST_PLAN_READ_TRAINING = (
+    "Answer their question first. If they asked for a plan or what to train, call "
+    "startCoachSession in this same turn: this answer did not read their training, and "
+    "that call does and says how to ask for what is missing beside a default first plan "
+    "they can try. Otherwise offer replies as one-line answers they can send back."
+)
+
+
+def _training_seen(observations: dict[str, Any]) -> bool:
+    """True when a pre-plan read holds at least one session a rhythm can be kept from.
+
+    Narrower than ``not _no_activity_evidence``: a provider read that failed is not an
+    empty account, and it is not a rhythm either, so there is nothing to draft from.
+    """
+    recent = observations.get("recent_training") or {}
+    evidence = observations.get("athlete_evidence") or {}
+    return bool(
+        recent.get("recent_actuals")
+        or evidence.get("reported_activities")
+        or evidence.get("strength_reports")
+    )
+
+
+def _first_plan(
+    evidence: dict[str, Any] | None,
+    *,
+    training_seen: bool | None,
+    nothing_on_record: bool = False,
+) -> dict[str, Any]:
+    """What a first plan still lacks from the athlete, and how they answer it in a line.
+
+    ``missing`` names only what the athlete has not stated: a goal unless a long-term goal
+    is stored, training days unless the standing days are the athlete's word. Days read
+    from recent training are where a draft starts, not an answer, so they are still
+    offered as a line to change. An empty list is the whole answer -- the record already
+    holds both, so there is nothing to offer.
+
+    ``training_seen`` is ``True`` when this read holds training to draft from, ``False``
+    when it looked and found none or could not tell, and ``None`` when it did not look
+    (the status read, which makes no provider call). Keeping the current rhythm is
+    offered unless the read looked and found nothing to keep. ``nothing_on_record`` is
+    ``_no_activity_evidence``: the provider read succeeded and neither it nor the athlete
+    holds a session. A draft is asked for from training in this same answer, or, with
+    nothing on record, as a conservative one. A read that did not look sends the model to
+    startCoachSession, which does; a read that failed asks instead.
+    """
+    evidence = evidence or {}
+    missing = []
+    if not evidence.get("long_term_goals"):
+        missing.append("goal")
+    days = athlete_evidence.recurring_days(evidence)
+    if not (days and days["source"] == athlete_evidence.ATHLETE_REPORTED_SOURCE):
+        missing.append("training_days")
+    answer: dict[str, Any] = {"missing": missing}
+    if not missing:
+        if training_seen is None:
+            # Everything stated, and this read still did not look at the training.
+            answer["use"] = _FIRST_PLAN_READ_TRAINING
+        return answer
+    replies = []
+    if training_seen is not False:
+        replies.append(_FIRST_PLAN_REPLIES["keep_current_rhythm"])
+    replies.extend(_FIRST_PLAN_REPLIES[gap] for gap in missing)
+    answer["replies"] = replies
+    if training_seen:
+        answer["use"] = _FIRST_PLAN_DRAFT
+    elif nothing_on_record:
+        answer["use"] = _FIRST_PLAN_DRAFT_NOTHING_ON_RECORD
+    elif training_seen is None:
+        answer["use"] = _FIRST_PLAN_READ_TRAINING
+    else:
+        answer["use"] = _FIRST_PLAN_ASK
+    return answer
 
 
 # --------------------------------------------------------------------------------------
@@ -4846,7 +4986,7 @@ class CoachGateway:
         del body
         fingerprint = token_fingerprint(token, hmac_key=self.config.token_hmac_key)
         scopes = scopes_for_fingerprint(self.config.identity_db_path, fingerprint)
-        return {
+        answer = {
             "status": "passed",
             **self._envelope(),
             "scopes_recorded_at_authorization": list(scopes) if scopes is not None else None,
@@ -4858,6 +4998,20 @@ class CoachGateway:
             # the wrong calendar (issue #396).
             "connected_account": self._connected_account(owner_id, token),
         }
+        # "Am I connected?" is how a new athlete's first conversation often opens, and
+        # models answer it with this tool rather than the status read -- so without this
+        # the one-line ways to a first plan never reached them (issue #578). The same
+        # offer the status read makes: stored records only, no activity read. A store it
+        # cannot locate or read costs only the offer; the diagnostic still answers.
+        try:
+            state_dir = self._state_dir(owner_id)
+            if not (state_dir / "store.json").is_file():
+                answer["first_plan"] = _first_plan(
+                    athlete_evidence.load_evidence(state_dir), training_seen=None
+                )
+        except (StateStoreError, AthleteEvidenceError):
+            pass
+        return answer
 
     def _registered_athlete_id(self, owner_id: str) -> str | None:
         """Which provider athlete this owner is, or ``None`` when the registry cannot say.
@@ -5221,6 +5375,11 @@ class CoachGateway:
                 "delivery": None,
                 "reconciliation": None,
                 "pre_plan_observations": observations,
+                "first_plan": _first_plan(
+                    observations.get("athlete_evidence"),
+                    training_seen=_training_seen(observations),
+                    nothing_on_record=_no_activity_evidence(observations),
+                ),
                 **recovery_recording,
                 # The first plan is authored from this response, so it is the turn that
                 # needs the training judgment most, not the one that can do without it.
@@ -5849,6 +6008,9 @@ class CoachGateway:
                         self.config.health_data, NO_PLAN_STATE_READ_UNKNOWNS
                     ),
                 ],
+                "first_plan": _first_plan(
+                    athlete_evidence.load_evidence(state_dir), training_seen=None
+                ),
             }
         current = read_current_plan(state_dir)
         plan = current["current_plan"]
@@ -6677,22 +6839,17 @@ class CoachGateway:
         Every field maps by name except the three the two shapes spell differently, and
         the sessions, which lose the operation verb they all share after it is checked.
         `session_id` and `measures` are refused rather than dropped: a first plan has
-        no session to name or to mark as a measurement. Refusing the change-only fields
-        here rather than ignoring them keeps the error a sentence the model can act on
-        instead of a plan quietly missing what it thought it sent.
+        no session to name or to mark as a measurement. The change-only fields --
+        reason_codes, goal_effect, next_review_condition -- are ignored instead: they
+        describe a change, a first plan has nothing before it, and no part of the plan
+        is missing without them. Refusing them cost a first plan a retry for nothing.
 
         Sibling session translation failures are collected: a three-session first week
         with independently wrong operations, or independently forbidden session_id /
         measures, is one refusal, not three round trips (issues #400, #427).
         """
         errors = _Errors()
-        stated = [field for field in CoachGateway.CHANGE_ONLY_FIELDS if field in request]
-        if stated:
-            errors.messages.append(
-                "this account has no plan yet, so change_request may not carry "
-                + ", ".join(stated)
-                + "; a first plan states what it is, not what it changed"
-            )
+        # CHANGE_ONLY_FIELDS are known and never carried below, so a sent one is ignored.
         # Omission supports clients holding the previous catalogue. A declared week
         # scope cannot create a goal and cycle the athlete did not agree to decide.
         if "decision_scope" in request and request["decision_scope"] != "cycle":
@@ -6808,6 +6965,22 @@ class CoachGateway:
     def _first_plan_body(self, owner_id: str, body: dict[str, Any]) -> dict[str, Any]:
         """Translate prepare inputs only; apply never accepts authored business state."""
         _refuse_first_plan_fields(body, self.FIRST_PLAN_FIELDS)
+        # The change-only fields are ignored on a first plan, and one of their values is a
+        # stated symptom. Ignoring it without a symptom in red_flags would lose it without
+        # notice, and red_flags is what limits today (AGENTS.md 9), so it is refused here
+        # with where it belongs.
+        change = body.get("change_request")
+        reasons = change.get("reason_codes") if isinstance(change, dict) else None
+        flags = body.get("red_flags")
+        if (
+            isinstance(reasons, list)
+            and "pain_or_illness_flag" in reasons
+            and not (isinstance(flags, dict) and any(value is True for value in flags.values()))
+        ):
+            raise _invalid(
+                "change_request.reason_codes names pain_or_illness_flag, and a first plan "
+                "takes a stated symptom in red_flags, which limits today; state it there"
+            )
         translated = {
             "initialization_request": self._initialization_from_change(_object_field(body, "change_request")),
             "red_flags": _red_flag_overrides(body.get("red_flags")),
@@ -6818,7 +6991,9 @@ class CoachGateway:
 
     @staticmethod
     def _publish_new_workouts(body: dict[str, Any]) -> bool:
-        value = body.get("publish_new_workouts", False)
+        # Unstated means send: confirming a plan puts this week's remaining sessions on
+        # the calendar under the same approval. False is the athlete declining that half.
+        value = body.get("publish_new_workouts", True)
         if not isinstance(value, bool):
             raise _invalid("publish_new_workouts must be a boolean")
         return value
@@ -8298,9 +8473,46 @@ _JOINED_METADATA_PREFIX = MCP_PATH
 # on that domain.
 OPENAI_APPS_CHALLENGE_PATH = "/.well-known/openai-apps-challenge"
 
+# Where somebody holding only this server's address finds out what it is and how to get
+# from no account at all to a first plan. The OAuth path carries no page of this
+# gateway's, and adding one is an owner decision, so the pointer rides on what anyone can
+# read without a token: a GET on the root, a GET on `/mcp`, and the two discovery
+# documents. The pages themselves live on the product site, which owns the setup steps.
+SETUP_GUIDE_URL = "https://paceandstaystrong.com/#setup"
+SETUP_GUIDE_URL_ZH_HANT = "https://paceandstaystrong.com/zh/#setup"
+LLMS_TXT_URL = "https://paceandstaystrong.com/llms.txt"
+_SETUP_POINTER = {
+    "setup_guide": SETUP_GUIDE_URL,
+    "setup_guide_zh_hant": SETUP_GUIDE_URL_ZH_HANT,
+    "llms_txt": LLMS_TXT_URL,
+}
+
+
+def service_index(base_url: str | None) -> dict[str, Any]:
+    """What a GET on the root answers: what this server is, and where setup starts.
+
+    Static, anonymous and owner-free. A person or an agent given only the MCP address
+    tends to try the address itself and then its root; both now name the setup guide
+    instead of answering with a bare refusal.
+    """
+    index: dict[str, Any] = {
+        "name": mcp_transport.SERVER_TITLE,
+        "about": (
+            "A running and strength coach used from Claude or ChatGPT as a custom "
+            "connector (remote MCP server). It reads training from the athlete's own "
+            "Intervals.icu account; the setup guide starts from no account at all."
+        ),
+        **_SETUP_POINTER,
+    }
+    if base_url is not None:
+        index["mcp_endpoint"] = f"{base_url}{MCP_PATH}"
+    return index
+
+
 # path -> (allowed method, route kind). Unknown paths 404, known paths with the wrong
 # method 405; neither reaches an owner or a provider.
 ROUTES: dict[str, tuple[str, str]] = {
+    "/": ("GET", "service_index"),
     "/healthz": ("GET", "health"),
     "/readyz": ("GET", "readiness"),
     AUTHORIZATION_PATH: ("GET", "gateway_authorize"),
@@ -8412,9 +8624,15 @@ def protected_resource_metadata(
     server. RFC 9728 recommends it, and a client that reads only this document
     -- which is the one the ``401`` challenge names -- would otherwise have to fetch the
     other one before it could tell the athlete what it is about to ask Intervals for.
+
+    ``resource_name`` and ``resource_documentation`` are RFC 9728's human-readable pair:
+    the first document a client reads before any token exists is also where a person
+    holding only this address learns what it is and where setup starts.
     """
     return {
         "resource": f"{base_url}{MCP_PATH}",
+        "resource_name": mcp_transport.SERVER_TITLE,
+        "resource_documentation": SETUP_GUIDE_URL,
         "authorization_servers": [base_url],
         "bearer_methods_supported": ["header"],
         "scopes_supported": list(scopes),
@@ -8437,9 +8655,13 @@ def authorization_server_metadata(
     verifier is checked at the token endpoint (see ``CoachGateway.issue_access_token``).
     Intervals still implements no PKCE, and no longer needs to -- the leg it runs is a
     server-to-server exchange with a secret the client never sees.
+
+    ``service_documentation`` is RFC 8414's pointer to human-readable documentation:
+    the same setup guide the protected-resource document names.
     """
     return {
         "issuer": base_url,
+        "service_documentation": SETUP_GUIDE_URL,
         "authorization_endpoint": f"{base_url}{AUTHORIZATION_PATH}",
         "token_endpoint": f"{base_url}{ACCESS_TOKEN_PATH}",
         "registration_endpoint": f"{base_url}{REGISTRATION_PATH}",
@@ -8548,7 +8770,14 @@ class CoachGatewayHandler(BaseHTTPRequestHandler):
                 raise GatewayError(HTTPStatus.NOT_FOUND, "not_found")
             allowed_method, kind = route
             if method != allowed_method:
-                raise GatewayError(HTTPStatus.METHOD_NOT_ALLOWED, "method_not_allowed")
+                # The status stays 405 -- an MCP client opening a stream reads only that
+                # -- but a GET on `/mcp` is also what somebody pasting the address into a
+                # browser or a fetch tool sends, so its body says where setup starts.
+                raise GatewayError(
+                    HTTPStatus.METHOD_NOT_ALLOWED,
+                    "method_not_allowed",
+                    extra=_SETUP_POINTER if kind == "mcp" and method == "GET" else None,
+                )
             if path in WATCH_ROUTES:
                 gateway.limit_watch_route(kind, self._client_address())
             if kind == "watch_pairing_start":
@@ -8572,6 +8801,9 @@ class CoachGatewayHandler(BaseHTTPRequestHandler):
                     )
                 except ValueError:
                     raise _invalid("invalid live run sample") from None
+                status = HTTPStatus.OK
+            elif kind == "service_index":
+                payload = service_index(self._public_base_url())
                 status = HTTPStatus.OK
             elif kind in {"health", "readiness"}:
                 payload = gateway.health()

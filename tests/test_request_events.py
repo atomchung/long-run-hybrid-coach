@@ -41,6 +41,24 @@ class RefusedFieldTests(unittest.TestCase):
             ),
         )
 
+    def test_a_collected_refusal_yields_the_path_its_first_problem_names(self):
+        """Both refused first plans in the first claude.ai run on 1.4.16 recorded no field:
+        a refusal that collects several problems opens with their count, not a path."""
+        self.assertEqual(
+            "initialization_request.cycle",
+            refused_field(
+                "invalid_request",
+                "2 problems: (1) initialization_request.cycle is missing outlook | "
+                "(2) initialization_request.week_start must be 2026-12-02 -- a first week "
+                "starts when its cycle does",
+            ),
+        )
+        # The false-positive control: a first problem with no path still yields none, and
+        # a later problem's path is not taken in its place.
+        self.assertIsNone(
+            refused_field("invalid_request", "2 problems: (1) 週二晚上 跟同事跑 | (2) goal.outcome is required")
+        )
+
     def test_free_text_around_a_path_never_comes_through(self):
         # The harmful case: an athlete's words inside a refusal sentence. Only the path,
         # which this product's own validators spell, survives.

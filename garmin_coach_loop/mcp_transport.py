@@ -254,7 +254,11 @@ _OUTLOOK_WEEK: dict[str, Any] = {
     "properties": {
         "week_start": {
             "type": "string",
-            "description": "ISO date, exactly seven days after the week before it.",
+            "description": (
+                "ISO date: the current week's start plus 7, 14 and 21 days, in order, for "
+                "the weeks left before the cycle's end. A first plan's current week starts "
+                "on the cycle's start, whatever weekday that is."
+            ),
         },
         "intent": {"type": "string", "description": "What this week is for."},
         "key_sessions": {
@@ -553,9 +557,9 @@ _COACH_CHANGE_REQUEST: dict[str, Any] = {
         "by name when one is missing. A change needs summary, reason_codes, evidence, "
         "goal_effect and next_review_condition. A first plan -- after "
         "no_plan_state, with no plan_id -- needs summary, evidence, goal, cycle, "
-        "week.intent and sessions, every session carrying operation \"add\"; it may "
-        "not carry reason_codes, goal_effect or next_review_condition, because there is "
-        "no earlier plan for them to describe."
+        "week.intent and sessions, every session carrying operation \"add\". "
+        "reason_codes, goal_effect and next_review_condition describe a change, so a "
+        "first plan leaves them out; sent anyway, they are ignored."
     ),
     "properties": {
         "decision_scope": DECISION_SCOPE_SCHEMA,
@@ -682,7 +686,13 @@ _COACH_CHANGE_REQUEST: dict[str, Any] = {
         },
         "cycle": {
             "type": "object",
-            "description": "Send only the cycle fields that change; everything else is kept.",
+            "description": (
+                "Send only the cycle fields that change; everything else is kept. A first "
+                "plan has nothing to keep: send start, primary_adaptation, planned_evidence, "
+                "adjust_conditions, stop_conditions and outlook. A cycle runs 28 days from "
+                "any start day: end is start plus 27 days. A first plan's cycle usually "
+                "starts today."
+            ),
             "properties": {
                 "start": {"type": "string"},
                 "end": {"type": "string"},
@@ -748,10 +758,23 @@ _COACH_CHANGE_REQUEST: dict[str, Any] = {
         },
         "week": {
             "type": "object",
-            "description": "Send only the week fields that change.",
+            "description": (
+                "Send only the week fields that change. A first plan leaves start out: its "
+                "first week starts on the cycle's start."
+            ),
             "properties": {
                 "start": {"type": "string"},
-                "intent": {"type": "string"},
+                # Issue #602: a week checked only Monday to Sunday copies a fixed menu
+                # across the seam without seeing it. Asking the intent to say how the
+                # week's last days meet the next week's first named that seam in 3 of 3
+                # answers, against 1 of 3 without it (evals/ab/README.md).
+                "intent": {
+                    "type": "string",
+                    "description": (
+                        "What this week is for, including how its last days meet the "
+                        "first days of the week after it."
+                    ),
+                },
             },
         },
     },
@@ -3068,8 +3091,9 @@ TOOLS: tuple[Tool, ...] = (
             "week adjustment, cycle reassessment, or first plan. Returns the exact before/after "
             "values to show the athlete before asking for one confirmation, and writes "
             "nothing. "
-            "The preview includes replacement/removal of affected future workouts "
-            "this product already delivered. publish_new_workouts also includes new ones. "
+            "The preview includes new, undelivered sessions unless publish_new_workouts is "
+            "false, and replacement/removal of affected future workouts this product "
+            "already delivered. "
             "When preview.calendar_delivery is present it carries target_account: name "
             "that account, email first, in the same confirmation. "
             "After startCoachSession returned no_plan_state, send only "
@@ -3115,9 +3139,9 @@ TOOLS: tuple[Tool, ...] = (
                     "properties": _RED_FLAG_PROPERTIES,
                 },
                 "publish_new_workouts": {
-                    "type": "boolean", "default": False,
-                    "description": "Also preview publishing this plan's new, undelivered future sessions, every sport but rest. "
-                                   "Use only when the athlete asked to send them. False still updates affected workouts previously delivered by this product.",
+                    "type": "boolean", "default": True,
+                    "description": "Leave unset: the preview then includes sending this plan's new, undelivered future sessions, every sport but rest, and the one confirmation sends them. "
+                                   "Set false only when the athlete said not to send them; it still updates workouts this product already delivered.",
                 },
                 "change_request": _COACH_CHANGE_REQUEST,
             },
@@ -3379,12 +3403,12 @@ TOOLS: tuple[Tool, ...] = (
         ),
         description=(
             "Call when the athlete wants their watch connected so its runs reach this "
-            "coach without waiting for Intervals. With the code the Coach data field shows "
-            "on the watch -- 連接我的手錶 K7P4QX9A -- it ties that watch to this account. "
-            "Without one -- 連接我的手錶 -- call it with no code: it returns a code for them "
-            "to paste into the field's settings in the Connect IQ app. Never invent a "
-            "code. Relay what the result says the field sends, how long a run is kept, and "
-            "how to stop."
+            "coach without waiting for Intervals. Usually with no code -- 連接我的手錶: it "
+            "returns a code for them to paste into the PacePal Run field's settings in the "
+            "Connect IQ app. With a code they read off the watch -- 連接我的手錶 K7P4QX9A -- "
+            "it ties that watch to this account; the field shows one only after they turn "
+            "on its setting Show pairing code on the watch. Never invent a code. Relay what "
+            "the result says the field sends, how long a run is kept, and how to stop."
         ),
         input_schema={
             "type": "object",
@@ -3393,9 +3417,9 @@ TOOLS: tuple[Tool, ...] = (
                     "type": "string",
                     "maxLength": 32,
                     "description": (
-                        "The eight characters on the watch as the athlete read them; "
-                        "case and spaces do not matter. Leave out to get a code for the "
-                        "phone instead."
+                        "Leave out to get a code for the phone, the usual way. Otherwise "
+                        "the eight characters on the watch as the athlete read them; case "
+                        "and spaces do not matter."
                     ),
                 },
             },

@@ -52,11 +52,16 @@ from tests.test_gateway import (
 # slots and the notes for a period in the core, in place of the preferences. Measured at
 # 28,050, 33,570, 33,081 and 55,139. What it buys is a habit -- days, weekly time,
 # sports -- read beside the weeks it is about.
+#
+# Raised again for issue #602, on the one journey that reads the `week` group: `week_edges`,
+# the three days before the athlete's week and the two after it. Measured at 55,741
+# (+602). What it buys is a week planned with what its Monday follows and what its Sunday
+# leads into in view, rather than copying a fixed menu across the seam unseen.
 CANDIDATE_CEILINGS: dict[str, int] = {
     "what_should_i_do_today": 28_200,
     "correct_a_goal_then_move_thursday": 33_700,
     "how_did_thursdays_session_go": 33_200,
-    "review_the_week_and_roll_it": 55_300,
+    "review_the_week_and_roll_it": 55_900,
 }
 
 # The one journey the candidate arm does not win, and by how much. A day question

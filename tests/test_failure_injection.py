@@ -179,6 +179,9 @@ class RestartBetweenPrepareAndApplyTests(IsolatedHomeMixin, GatewayTestCase):
                 "plan_version": session["plan_state"]["plan_version"],
                 "context": {"context_id": session["context"]["context_id"]},
                 "change_request": WEEKLY_CHANGE,
+                # The subject is the plan's replay. A delivery's journal is re-stamped with the wall
+                # clock on replay, which makes this snapshot differ across a second boundary.
+                "publish_new_workouts": False,
             },
             token=TOKEN_A,
         )
@@ -420,6 +423,7 @@ class ReplayApplyTests(IsolatedHomeMixin, GatewayTestCase):
                 "plan_version": session["plan_state"]["plan_version"],
                 "context": {"context_id": session["context"]["context_id"]},
                 "change_request": WEEKLY_CHANGE,
+                "publish_new_workouts": False,
             },
             token=TOKEN_A,
         )
@@ -579,6 +583,7 @@ class WrongOwnerTests(IsolatedHomeMixin, GatewayTestCase):
                 "plan_version": session["plan_state"]["plan_version"],
                 "context": {"context_id": session["context"]["context_id"]},
                 "change_request": WEEKLY_CHANGE,
+                "publish_new_workouts": False,
             },
             token=TOKEN_A,
         )

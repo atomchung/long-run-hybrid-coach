@@ -53,6 +53,7 @@ from .plan_change import (
     _object,
     _outlook,
     _publish_supported,
+    _serves,
     _text,
     _text_array,
     _utc_iso,
@@ -321,7 +322,7 @@ def _availability(value: Any) -> dict[str, list[str]] | None:
 # --------------------------------------------------------------------------------------
 
 
-def _goal(value: Any, errors: _Errors | None = None) -> dict[str, str]:
+def _goal(value: Any, errors: _Errors | None = None) -> dict[str, Any]:
     own = errors is None
     if errors is None:
         errors = _Errors()
@@ -338,7 +339,11 @@ def _goal(value: Any, errors: _Errors | None = None) -> dict[str, str]:
     # is the one thing every other part of this contract forbids. The measurement is
     # declared at a later decision, when the reference session is on the plan and its id
     # can simply be read off it (issue #13).
-    errors.try_(lambda: _keys(goal, field, ("outcome", "measurement_protocol")))
+    # `serves` is the same act it is on a later change -- which recorded long-term goals
+    # this cycle serves, an empty list for none -- and is checked by the same parser. A
+    # metric no recorded goal names is a warning there, never a refusal, so it is not one
+    # here either (AGENTS.md 5); a malformed list is refused on both.
+    errors.try_(lambda: _keys(goal, field, ("outcome", "measurement_protocol"), ("serves",)))
     # A missing required key is already named by `_keys`. Parsing it as a string
     # would add ".outcome must be a non-empty string" for a field the caller did
     # not send. Present-but-empty still type-checks.
@@ -361,6 +366,10 @@ def _goal(value: Any, errors: _Errors | None = None) -> dict[str, str]:
             )
         ),
     }
+    if goal.get("serves") is not None:
+        serves = errors.try_(lambda: _serves(goal["serves"], f"{field}.serves"))
+        if serves is not None:
+            parsed["serves"] = serves
     if own:
         errors.raise_collected()
     return parsed

@@ -293,6 +293,7 @@ class EveryToolMeetsTheContractTests(OutputContractCase):
             "plan_version": session["plan_state"]["plan_version"],
             "context": {"context_id": session["context"]["context_id"]},
             "change_request": WEEKLY_CHANGE,
+            "publish_new_workouts": False,
         }
         prepared = self.checked("prepareCoachDecision", shared)
         applied = self.checked(

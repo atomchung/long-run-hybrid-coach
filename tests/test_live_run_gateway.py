@@ -613,7 +613,7 @@ class TrainingProductBoundaryTests(unittest.TestCase):
                 served = product_scope.surface(health_data, product="training")
                 self.assertNotIn("connectWatch", served.tools_by_name)
         self.assertEqual(
-            "836e6d1c430eafeec516bc7ccc973bbc61df9977e143f1f0370212654b5a60b6",
+            "d560d536bf9522c51a081e0677765e5723fbfc5c8f806692ada0a85367a3c83d",
             product_scope.surface(False, product="training").tool_catalogue_sha256(),
         )
 
