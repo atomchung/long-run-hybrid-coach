@@ -2565,21 +2565,32 @@ _FIRST_PLAN_REPLIES = {
     "training_days": "I can train on <days>",
 }
 _FIRST_PLAN_DRAFT = (
-    "Answer their question first, then in this same reply draft the first plan from their "
-    "recent training, however little there is, as your recommendation -- say that it is "
-    "one -- and show its preview; offer replies as one-line ways to change it. "
-    + _FIRST_PLAN_CALENDAR
+    "Answer their question first. Ask for what is missing as replies they can send -- "
+    "their answers are what make the plan theirs -- and in this same reply draft the "
+    "first plan from their recent training, however little there is, as a default they "
+    "can try now: say that it is one and show its preview. " + _FIRST_PLAN_CALENDAR
 )
 _FIRST_PLAN_DRAFT_NOTHING_ON_RECORD = (
     "Answer their question first. Nothing is on record yet, so in the same reply as where "
-    "to connect their watch, draft a conservative first plan as your recommendation -- say "
-    "it is conservative because nothing is on record -- and show its preview; offer "
-    "replies as one-line ways to change it. " + _FIRST_PLAN_CALENDAR
+    "to connect their watch, ask for what is missing as replies they can send, and draft "
+    "a conservative first plan as a default they can try now -- say it is conservative "
+    "because nothing is on record -- and show its preview. " + _FIRST_PLAN_CALENDAR
 )
 _FIRST_PLAN_ASK = (
     "Answer their question first, then offer replies as one-line answers they can send "
     "back. A goal or days counts once the athlete sends one; until then neither is "
     "filled in."
+)
+# The status and permission reads make no activity read. A claude.ai run on 1.4.17
+# (2026-12-02) answered 「用 Long Run Hybrid Coach 幫我排訓練課表」 with getCoachState
+# alone and ended in questions. The owner's rule: the best guidance is the athlete giving
+# their own answers, and a default plan beside the questions is what lets them try one
+# now. So these reads send the model to the read that drafts it.
+_FIRST_PLAN_READ_TRAINING = (
+    "Answer their question first. If they asked for a plan or what to train, call "
+    "startCoachSession in this same turn: this answer did not read their training, and "
+    "that call does and says how to ask for what is missing beside a default first plan "
+    "they can try. Otherwise offer replies as one-line answers they can send back."
 )
 
 
@@ -2618,7 +2629,8 @@ def _first_plan(
     offered unless the read looked and found nothing to keep. ``nothing_on_record`` is
     ``_no_activity_evidence``: the provider read succeeded and neither it nor the athlete
     holds a session. A draft is asked for from training in this same answer, or, with
-    nothing on record, as a conservative one; a failed or absent read asks instead.
+    nothing on record, as a conservative one. A read that did not look sends the model to
+    startCoachSession, which does; a read that failed asks instead.
     """
     evidence = evidence or {}
     missing = []
@@ -2629,6 +2641,9 @@ def _first_plan(
         missing.append("training_days")
     answer: dict[str, Any] = {"missing": missing}
     if not missing:
+        if training_seen is None:
+            # Everything stated, and this read still did not look at the training.
+            answer["use"] = _FIRST_PLAN_READ_TRAINING
         return answer
     replies = []
     if training_seen is not False:
@@ -2639,6 +2654,8 @@ def _first_plan(
         answer["use"] = _FIRST_PLAN_DRAFT
     elif nothing_on_record:
         answer["use"] = _FIRST_PLAN_DRAFT_NOTHING_ON_RECORD
+    elif training_seen is None:
+        answer["use"] = _FIRST_PLAN_READ_TRAINING
     else:
         answer["use"] = _FIRST_PLAN_ASK
     return answer
@@ -6803,22 +6820,17 @@ class CoachGateway:
         Every field maps by name except the three the two shapes spell differently, and
         the sessions, which lose the operation verb they all share after it is checked.
         `session_id` and `measures` are refused rather than dropped: a first plan has
-        no session to name or to mark as a measurement. Refusing the change-only fields
-        here rather than ignoring them keeps the error a sentence the model can act on
-        instead of a plan quietly missing what it thought it sent.
+        no session to name or to mark as a measurement. The change-only fields --
+        reason_codes, goal_effect, next_review_condition -- are ignored instead: they
+        describe a change, a first plan has nothing before it, and no part of the plan
+        is missing without them. Refusing them cost a first plan a retry for nothing.
 
         Sibling session translation failures are collected: a three-session first week
         with independently wrong operations, or independently forbidden session_id /
         measures, is one refusal, not three round trips (issues #400, #427).
         """
         errors = _Errors()
-        stated = [field for field in CoachGateway.CHANGE_ONLY_FIELDS if field in request]
-        if stated:
-            errors.messages.append(
-                "this account has no plan yet, so change_request may not carry "
-                + ", ".join(stated)
-                + "; a first plan states what it is, not what it changed"
-            )
+        # CHANGE_ONLY_FIELDS are known and never carried below, so a sent one is ignored.
         # Omission supports clients holding the previous catalogue. A declared week
         # scope cannot create a goal and cycle the athlete did not agree to decide.
         if "decision_scope" in request and request["decision_scope"] != "cycle":
@@ -6934,6 +6946,22 @@ class CoachGateway:
     def _first_plan_body(self, owner_id: str, body: dict[str, Any]) -> dict[str, Any]:
         """Translate prepare inputs only; apply never accepts authored business state."""
         _refuse_first_plan_fields(body, self.FIRST_PLAN_FIELDS)
+        # The change-only fields are ignored on a first plan, and one of their values is a
+        # stated symptom. Ignoring it without a symptom in red_flags would lose it without
+        # notice, and red_flags is what limits today (AGENTS.md 9), so it is refused here
+        # with where it belongs.
+        change = body.get("change_request")
+        reasons = change.get("reason_codes") if isinstance(change, dict) else None
+        flags = body.get("red_flags")
+        if (
+            isinstance(reasons, list)
+            and "pain_or_illness_flag" in reasons
+            and not (isinstance(flags, dict) and any(value is True for value in flags.values()))
+        ):
+            raise _invalid(
+                "change_request.reason_codes names pain_or_illness_flag, and a first plan "
+                "takes a stated symptom in red_flags, which limits today; state it there"
+            )
         translated = {
             "initialization_request": self._initialization_from_change(_object_field(body, "change_request")),
             "red_flags": _red_flag_overrides(body.get("red_flags")),

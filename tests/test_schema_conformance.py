@@ -49,6 +49,10 @@ OPAQUE = "opaque"
 DISPOSITIONS = {ACCEPTED, TRANSLATED, FORBIDDEN, OPAQUE}
 
 _CHANGE_ONLY = "a first plan states what it is, not what it changed"
+_IGNORED_ON_A_FIRST_PLAN = (
+    "ignored: it describes a change, a first plan has nothing before it, and no part of "
+    "the plan is missing without it"
+)
 _NO_PLAN_YET = "this account has no plan yet, so the field names one that does not exist"
 _MEASUREMENT = (
     "reference_session_id has to name a session that exists; on a first plan every "
@@ -124,10 +128,10 @@ FIRST_PLAN_INVENTORY: dict[tuple[Any, ...], dict[str, tuple[str, str]]] = {
         "decision_scope": _d(ACCEPTED, "cycle, or omitted for clients on the previous catalogue"),
         "availability": _d(ACCEPTED, "first-plan only; echoed in the preview"),
         "summary": _d(ACCEPTED, "carried"),
-        "reason_codes": _d(FORBIDDEN, _CHANGE_ONLY),
+        "reason_codes": _d(ACCEPTED, _IGNORED_ON_A_FIRST_PLAN),
         "evidence": _d(ACCEPTED, "carried"),
-        "goal_effect": _d(FORBIDDEN, _CHANGE_ONLY),
-        "next_review_condition": _d(FORBIDDEN, _CHANGE_ONLY),
+        "goal_effect": _d(ACCEPTED, _IGNORED_ON_A_FIRST_PLAN),
+        "next_review_condition": _d(ACCEPTED, _IGNORED_ON_A_FIRST_PLAN),
         "unknowns": _d(ACCEPTED, "carried"),
         "sessions": _d(ACCEPTED, "the first week's sessions, every one an add"),
         "goal": _d(ACCEPTED, "carried"),
@@ -155,8 +159,8 @@ FIRST_PLAN_INVENTORY: dict[tuple[Any, ...], dict[str, tuple[str, str]]] = {
         "compare": _d(FORBIDDEN, _MEASUREMENT),
     },
     ("change_request", "goal_effect"): {
-        "week": _d(FORBIDDEN, _CHANGE_ONLY),
-        "cycle": _d(FORBIDDEN, _CHANGE_ONLY),
+        "week": _d(ACCEPTED, _IGNORED_ON_A_FIRST_PLAN),
+        "cycle": _d(ACCEPTED, _IGNORED_ON_A_FIRST_PLAN),
     },
     ("change_request", "cycle"): {
         "start": _d(ACCEPTED, "the model says when the block starts"),

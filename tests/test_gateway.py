@@ -2803,6 +2803,59 @@ class GatewayInitializationTests(GatewayTestCase):
                 self.assertEqual(400, payload.get("status_code", status), payload)
                 self.assertIn(words, str(payload.get("detail")))
 
+    def test_a_first_plan_ignores_the_fields_that_describe_a_change(self):
+        """Models sent next_review_condition (and its siblings) on a first plan and were
+        refused for it: a retry for nothing, since a first plan has no earlier plan for
+        them to describe. They are ignored now, and the plan is the one without them."""
+        _, plain = self.prepare()
+        request = copy.deepcopy(ONBOARDING)
+        request["reason_codes"] = ["schedule_or_equipment_changed"]
+        request["goal_effect"] = {"week": "first week", "cycle": "first cycle"}
+        request["next_review_condition"] = "after the first week"
+        status, decorated = self.prepare(request)
+
+        self.assertEqual(200, status, decorated)
+        self.assertEqual("passed", decorated["status"])
+        self.assertEqual(plain["preview"], decorated["preview"])
+
+    def test_a_symptom_code_on_a_first_plan_is_sent_to_red_flags(self):
+        """Review finding: with the change-only fields ignored, a symptom the model put in
+        reason_codes alone would vanish. It is refused with where it belongs; stated in
+        red_flags too, the plan goes through to the same boundary as before."""
+        request = copy.deepcopy(ONBOARDING)
+        request["reason_codes"] = ["pain_or_illness_flag"]
+        status, refused = self.prepare(request)
+        self.assertEqual(400, refused.get("status_code", status), refused)
+        self.assertIn("red_flags", str(refused.get("detail")))
+        # The control: any other change-only value is ignored as before.
+        request["reason_codes"] = ["schedule_or_equipment_changed"]
+        status, payload = self.prepare(request)
+        self.assertEqual(200, status, payload)
+
+    def test_a_first_plan_still_refuses_a_context_and_a_session_id(self):
+        """The false-positive control: a context can carry a stated symptom, and a
+        session id names a plan that does not exist, so both are still refused."""
+        status, refused = self.route(
+            "decision_prepare",
+            body={
+                "change_request": as_change_request(ONBOARDING),
+                "context": {"context_id": "made-up"},
+                "publish_new_workouts": False,
+            },
+            token=TOKEN_A,
+        )
+        self.assertEqual(400, refused.get("status_code", status), refused)
+        self.assertIn("no context to pass back", str(refused.get("detail")))
+        request = as_change_request(copy.deepcopy(ONBOARDING))
+        request["sessions"][0]["session_id"] = "running-2026-08-19"
+        status, refused = self.route(
+            "decision_prepare",
+            body={"change_request": request, "publish_new_workouts": False},
+            token=TOKEN_A,
+        )
+        self.assertEqual(400, refused.get("status_code", status), refused)
+        self.assertIn("session_id", str(refused.get("detail")))
+
     def test_a_first_plan_refuses_goal_measurement_rather_than_accepting_it_for_parity(self):
         request = copy.deepcopy(ONBOARDING)
         request["goal"]["measurement"] = {
@@ -3574,7 +3627,9 @@ class GatewayInitializationTests(GatewayTestCase):
                 self.assertEqual(400, status)
                 self.assertIn("operation", payload["detail"])
 
-    def test_a_first_plan_cannot_describe_a_plan_it_is_replacing(self):
+    def test_a_first_plan_ignores_what_would_describe_a_plan_it_is_replacing(self):
+        # Ignored whole, shape included: a first plan has nothing before it to describe,
+        # and refusing the field only cost the model a retry.
         for field, value in (
             ("reason_codes", ["athlete_reported_constraint"]),
             ("goal_effect", {"direction": "unchanged", "note": "n"}),
@@ -3584,8 +3639,7 @@ class GatewayInitializationTests(GatewayTestCase):
                 status, payload = self.prepare_raw(
                     {"change_request": self.change_request(**{field: value})}
                 )
-                self.assertEqual(400, status)
-                self.assertIn(field, payload["detail"])
+                self.assertEqual(200, status, payload)
 
     def test_a_first_plan_cannot_name_a_plan_that_does_not_exist(self):
         for field, value in (("plan_id", "plan-made-up"), ("plan_version", 1)):
@@ -11423,7 +11477,9 @@ class PrePlanObservationTests(GatewayTestCase):
             first_plan["replies"],
         )
         self.assertIn("draft the first plan from their recent training", first_plan["use"])
-        self.assertIn("as your recommendation -- say that it is one", first_plan["use"])
+        # The questions lead; the draft beside them is a default to try now.
+        self.assertIn("Ask for what is missing as replies they can send", first_plan["use"])
+        self.assertIn("as a default they can try now: say that it is one", first_plan["use"])
         # Confirming the drafted preview also sends this week; only a stated no drops it.
         self.assertIn("puts this week's remaining sessions on their calendar", first_plan["use"])
         self.assertIn("leave publish_new_workouts out unless they say not to send", first_plan["use"])
@@ -11530,6 +11586,11 @@ class PrePlanObservationTests(GatewayTestCase):
                 payload["first_plan"]["replies"],
             )
         self.assertEqual({"missing": []}, both["first_plan"])
+        # The status read has nothing to ask either, and still did not read the training:
+        # it sends the model to the read that drafts (review finding on PR #620).
+        _, state = self.route("state", token=TOKEN_A)
+        self.assertEqual([], state["first_plan"]["missing"])
+        self.assertIn("call startCoachSession", state["first_plan"]["use"])
 
     def test_asking_whether_it_is_connected_offers_the_same_answers(self):
         """"Am I connected?" on a new account is answered with the permission check, and
@@ -11547,18 +11608,32 @@ class PrePlanObservationTests(GatewayTestCase):
         )
         self.assertFalse(self.state_dir.exists())
 
-    def test_the_status_read_offers_the_same_answers_without_reading_intervals(self):
-        """A status check on a new account ended in the same open questions. It offers
-        the same lines; the training they keep is read by the session that follows."""
+    def test_the_status_read_sends_the_model_to_the_read_that_drafts(self):
+        """A claude.ai run on 1.4.17 answered a plan request with this status read alone
+        and ended in questions with no plan beside them. The read still makes no provider
+        call and creates no store; its offer now sends the model to startCoachSession,
+        which reads the training and drafts the default plan the questions sit beside."""
         _, payload = self.route("state", token=TOKEN_A)
 
         self.assertEqual("no_plan_state", payload["status"])
         self.assertEqual(["goal", "training_days"], payload["first_plan"]["missing"])
         self.assertIn("Keep my current rhythm for now", payload["first_plan"]["replies"])
-        # This read holds no training, so it cannot ask for a draft from it.
-        self.assertNotIn("draft", payload["first_plan"]["use"])
+        use = payload["first_plan"]["use"]
+        self.assertIn("If they asked for a plan or what to train, call startCoachSession", use)
+        self.assertIn("a default first plan they can try", use)
+        # Asking whether it is connected is not asking for a plan: the replies stay.
+        self.assertIn("Otherwise offer replies as one-line answers", use)
         self.assertEqual([], self.fake.calls)
         self.assertFalse(self.state_dir.exists())
+
+    def test_a_session_whose_read_failed_does_not_send_the_model_round_again(self):
+        """The false-positive control: startCoachSession's own failed read knows nothing
+        either way and must not tell the model to call startCoachSession again."""
+        self.fake.read_status = 500
+        _, payload = self.route("session", body={"read": ["today"]}, token=TOKEN_A)
+
+        self.assertNotIn("startCoachSession", payload["first_plan"]["use"])
+        self.assertIn("until then neither is filled in", payload["first_plan"]["use"])
 
     def test_a_permission_left_unticked_is_reported_on_the_first_conversation_too(self):
         """The first-use half of ``test_revoked_token_fails_explicitly...`` (issue #46).
