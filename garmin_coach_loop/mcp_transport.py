@@ -682,7 +682,11 @@ _COACH_CHANGE_REQUEST: dict[str, Any] = {
         },
         "cycle": {
             "type": "object",
-            "description": "Send only the cycle fields that change; everything else is kept.",
+            "description": (
+                "Send only the cycle fields that change; everything else is kept. A first "
+                "plan has nothing to keep: send start, primary_adaptation, planned_evidence, "
+                "adjust_conditions, stop_conditions and outlook."
+            ),
             "properties": {
                 "start": {"type": "string"},
                 "end": {"type": "string"},
@@ -748,7 +752,10 @@ _COACH_CHANGE_REQUEST: dict[str, Any] = {
         },
         "week": {
             "type": "object",
-            "description": "Send only the week fields that change.",
+            "description": (
+                "Send only the week fields that change. A first plan leaves start out: its "
+                "first week starts on the cycle's start."
+            ),
             "properties": {
                 "start": {"type": "string"},
                 # Issue #602: a week checked only Monday to Sunday copies a fixed menu
@@ -3127,8 +3134,8 @@ TOOLS: tuple[Tool, ...] = (
                 },
                 "publish_new_workouts": {
                     "type": "boolean", "default": True,
-                    "description": "Preview sending this plan's new, undelivered future sessions, every sport but rest, under the same confirmation. "
-                                   "False when the athlete said not to send them yet; it still updates workouts this product already delivered.",
+                    "description": "Leave unset: the preview then includes sending this plan's new, undelivered future sessions, every sport but rest, and the one confirmation sends them. "
+                                   "Set false only when the athlete said not to send them; it still updates workouts this product already delivered.",
                 },
                 "change_request": _COACH_CHANGE_REQUEST,
             },
@@ -3155,7 +3162,9 @@ TOOLS: tuple[Tool, ...] = (
             'Commit the exact plan and calendar effects from prepareCoachDecision using its proposal. '
             'Set confirmed true when its preview requires confirmation. Report new symptoms through '
             'startCoachSession before applying. Retry incomplete committed calendar effects with the '
-            'same proposal without another yes; a missing uncommitted preview requires prepare again.'
+            'same proposal without another yes; a missing uncommitted preview requires prepare again. '
+            'Tell the athlete what was saved and what reached the calendar, never plan_id, '
+            'plan_version or proposal.'
         )
         ),
         input_schema={'type': 'object',
@@ -3278,7 +3287,8 @@ TOOLS: tuple[Tool, ...] = (
             'Publish or withdraw the exact set from prepareWorkoutDelivery using its proposal and '
             'confirmed true. A confirmed settings correction is written and read back before '
             'workouts. Only product-owned events may be removed. Retry partial delivery with the same '
-            'proposal; a missing preview requires prepare again.'
+            'proposal; a missing preview requires prepare again. Tell the athlete what reached the '
+            'calendar, never plan_id, plan_version or proposal.'
         )
         ),
         input_schema={'type': 'object',

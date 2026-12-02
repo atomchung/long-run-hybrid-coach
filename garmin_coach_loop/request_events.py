@@ -81,6 +81,11 @@ _FIELD_PATH = re.compile(
 )
 _MAX_FIELD_CHARACTERS = 160
 
+# The opening a collected refusal puts before its first problem (``plan_change._Errors``):
+# "2 problems: (1) <path> ...". Without stepping over it, a first plan that failed on two
+# fields recorded no field at all -- both refusals in the first claude.ai run on 1.4.16 did.
+_COLLECTED_OPENING = re.compile(r"\A\s*\d+ problems: \(1\) ")
+
 # The only refusals whose text can name a request or plan field: the request did not
 # validate (`invalid_request`) or the plan it described did not (`validation_failed`).
 # Every other code -- `provider_error`, whose detail opens with the provider's hostname,
@@ -119,7 +124,7 @@ def refused_field(code: str, detail: Any, validation_errors: Any = None) -> str 
     if isinstance(validation_errors, list):
         candidates.extend(error for error in validation_errors if isinstance(error, str))
     for text in candidates:
-        match = _FIELD_PATH.match(text)
+        match = _FIELD_PATH.match(_COLLECTED_OPENING.sub("", text, count=1))
         if match:
             return match.group(1)[:_MAX_FIELD_CHARACTERS]
     return None

@@ -2750,6 +2750,29 @@ class GatewayInitializationTests(GatewayTestCase):
         _, session = self.route("session", body={"read": "all"}, token=TOKEN_A)
         self.assertEqual(["半馬"], session["context"]["goal_context"]["serves"])
 
+    def test_the_schema_names_what_a_first_plan_cycle_and_week_must_send(self):
+        """The first claude.ai run on 1.4.16 had its first plan refused twice: the cycle
+        description said "send only the fields that change", which a first plan cannot
+        do, and a first week was given a start that was not the cycle's. The schema now
+        names every cycle field a first plan requires, and that a first week has no start
+        of its own."""
+        from garmin_coach_loop import plan_init
+        from garmin_coach_loop.mcp_transport import _COACH_CHANGE_REQUEST
+
+        cycle = _COACH_CHANGE_REQUEST["properties"]["cycle"]["description"]
+        for field in plan_init._CYCLE_REQUIRED:
+            self.assertIn(field, cycle)
+        self.assertIn("A first plan leaves start out", _COACH_CHANGE_REQUEST["properties"]["week"]["description"])
+
+    def test_the_apply_tools_say_ids_are_not_for_the_athlete(self):
+        """The same run told the athlete "計畫 plan-e85c…，版本 1". Both apply results carry
+        plan_id and plan_version, and both apply tools now say they are not to be shown."""
+        from garmin_coach_loop import product_scope
+
+        tools = product_scope.surface(True, product="hybrid").tools_by_name
+        for name in ("applyCoachDecision", "applyWorkoutDelivery"):
+            self.assertIn("never plan_id, plan_version or proposal", tools[name].description)
+
     def test_a_first_plan_still_refuses_a_malformed_serves(self):
         """The false-positive control: the list is checked as it is on a change."""
         for serves, words in ((["半馬", "半馬"], "must not repeat"), ("半馬", "serves")):
@@ -11379,8 +11402,11 @@ class PrePlanObservationTests(GatewayTestCase):
             ],
             first_plan["replies"],
         )
-        self.assertIn("draft the first plan from their recent training", first_plan["use"])
+        self.assertIn("draft the first plan from their", first_plan["use"])
         self.assertIn("as your recommendation -- say that it is one", first_plan["use"])
+        # Confirming the drafted preview also sends this week; only a stated no drops it.
+        self.assertIn("puts this week's sessions on their calendar", first_plan["use"])
+        self.assertIn("leave publish_new_workouts out unless they say not to send", first_plan["use"])
         # Drafting is still a preview: nothing is written by reading.
         self.assertFalse(self.state_dir.exists())
 
@@ -11413,6 +11439,7 @@ class PrePlanObservationTests(GatewayTestCase):
         # A read that failed knows nothing either way (AGENTS.md 3): "could not read" is
         # not "does not train", so the athlete's own answer is what the plan waits on.
         self.assertNotIn("draft", failed["first_plan"]["use"])
+        self.assertNotIn("calendar", failed["first_plan"]["use"])
         self.assertIn("until then neither is filled in", failed["first_plan"]["use"])
         self.assertNotIn("New account, no activity evidence yet", failed["coaching_guidance"])
         # A refused credential is the same unknown, not an empty account.
@@ -11434,6 +11461,7 @@ class PrePlanObservationTests(GatewayTestCase):
             first_plan["replies"],
         )
         self.assertIn("draft a conservative first plan", first_plan["use"])
+        self.assertIn("puts this week's sessions on their calendar", first_plan["use"])
         self.assertIn("because nothing is on record", first_plan["use"])
         self.assertIn("where to connect their watch", first_plan["use"])
         # The pointer it defers to arrives in this same answer.
