@@ -2404,7 +2404,7 @@ def scenarios() -> list[Scenario]:
             modes=("revisit_today",),
             purpose=(
                 "Today's session is the one the plan prescribes more than one step for, "
-                "with an activity on the day that is not paired to it"
+                "with an activity on the day that the provider paired to another event"
             ),
             now=NOW_TODAY,
             plan=publishable_plan,
@@ -2414,7 +2414,7 @@ def scenarios() -> list[Scenario]:
                 _activities(
                     activity_row(
                         "i-quality-solo", "2026-08-13", minutes=30, distance_m=6000,
-                        avg_speed=3.33, hr=165,
+                        avg_speed=3.33, hr=165, paired_event_id="ev-other-quality-run",
                     )
                 ),
             ),

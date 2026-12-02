@@ -9,9 +9,8 @@ nothing wrote the result back, which is exactly how a plan went two days stale a
 
 This module closes that gap deterministically and narrowly:
 
-- only an attached actual (``match_confidence`` in ``ATTACHED_MATCH_CONFIDENCES`` -- the
-  provider's own pairing, or the product's ownership of an unambiguous day) with
-  ``completion == "completed"`` is written;
+- only a completed actual attached by provider pairing, ownership, or a unique
+  same-day, same-sport match is written;
 - ``probable`` matches and non-completed completions are reported, never guessed;
 - unmatched actionable sessions keep their current status and are listed;
 - every write is one ``planned_actual_reconciled`` DecisionEvent per session, riding the
@@ -46,7 +45,7 @@ from .context_core import MATCH_STATUS_TO_CALENDAR_STATUS
 from .store import StateStoreError, apply_decision, history_store, status_store
 from .validation import (
     ACTIONABLE_MATCH_STATUSES,
-    ATTACHED_MATCH_CONFIDENCES,
+    RECONCILABLE_MATCH_CONFIDENCES,
     activity_match_event_id,
     validate_bundle,
 )
@@ -176,13 +175,13 @@ def propose_reconciliation(
         confidence = actual.get("match_confidence")
         if not isinstance(sid, str) or not sid or sid not in week_session_ids:
             continue
-        if confidence in ATTACHED_MATCH_CONFIDENCES:
+        if confidence in {"probable", "same_day"} and denied_event_ids and activity_match_event_id(
+            plan["plan_id"], sid, actual.get("activity_id"), confirmed=False
+        ) in denied_event_ids:
+            continue
+        if confidence in RECONCILABLE_MATCH_CONFIDENCES:
             by_session.setdefault(sid, []).append(actual)
         elif confidence == "probable" and sid not in settled:
-            if denied_event_ids and activity_match_event_id(
-                plan["plan_id"], sid, actual.get("activity_id"), confirmed=False
-            ) in denied_event_ids:
-                continue
             session = sessions_by_id[sid]
             ambiguous.append(
                 {
@@ -258,11 +257,12 @@ def build_reconcile_bundle(
     activity_id = actual.get("activity_id", "unknown-activity")
     actual_date = actual.get("date", "unknown-date")
     duration = actual.get("duration_minutes")
-    before_status = next(
-        session.get("match_status")
+    before_session = next(
+        session
         for session in plan["week"]["sessions"]
         if session.get("session_id") == session_id
     )
+    before_status = before_session.get("match_status")
 
     after = copy.deepcopy(plan)
     after["version"] = plan["version"] + 1
@@ -277,15 +277,14 @@ def build_reconcile_bundle(
     ]
     provider = provider_sources[0] if provider_sources else "unknown-source"
 
-    duration_text = f"{duration} 分鐘" if duration is not None else "時長未回報"
-    # The event says which evidence backed the write. "Reconciled" alone would read the
-    # same for a provider pairing and for the product's own ownership evidence, and a
-    # later review has to be able to tell those apart.
-    basis_text = (
-        "provider 已配對"
-        if actual.get("match_confidence") == "matched"
-        else "產品交付的課表,當天該類型唯一"
-    )
+    planned_minutes = before_session.get("planned_minutes")
+    planned_text = f"{planned_minutes} 分鐘" if planned_minutes is not None else "時長未指定"
+    actual_text = f"{duration} 分鐘" if duration is not None else "時長未回報"
+    basis_text = {
+        "matched": "provider 已配對",
+        "owned": "產品交付的課表,當天該類型唯一",
+        "same_day": "同日同運動只有一堂計畫課及一筆活動",
+    }[actual["match_confidence"]]
     event = {
         "schema_version": "1.0",
         "event_id": f"evt-{str(actual_date).replace('-', '')}-reconcile-{session_id}",
@@ -304,7 +303,7 @@ def build_reconcile_bundle(
                 "field": f"recent_actuals.{session_id}",
                 "observation": (
                     f"activity {activity_id} matched {session_id}:completed,"
-                    f"{duration_text},日期 {actual_date},依據 {basis_text}"
+                    f"計畫 {planned_text},實際 {actual_text},日期 {actual_date},依據 {basis_text}"
                 ),
             },
             # The activity as a field, the way a probable match's event names it, so a
@@ -324,7 +323,7 @@ def build_reconcile_bundle(
         "change": {
             "before": f"{session_id} match_status = {before_status}",
             "after": f"{session_id} match_status = completed",
-            "summary": f"對帳:{session_id} 已由 matched 活動 {activity_id} 完成,僅記錄事實不改處方",
+            "summary": f"對帳:{session_id} 已由活動 {activity_id} 完成,僅記錄事實不改處方",
         },
         "goal_effect": {
             "week": f"{session_id} 記為已完成;本週處方與結構未變",

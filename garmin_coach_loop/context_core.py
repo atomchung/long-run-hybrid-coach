@@ -21,6 +21,7 @@ from typing import Any, Protocol
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from .validation import (
+    ATTACHED_MATCH_CONFIDENCES,
     COACH_CONTEXT_SCHEMA_VERSION,
     RECONCILIATION_ACTUAL_FIELDS,
     activity_match_event_id,
@@ -646,9 +647,10 @@ def _apply_planned_classification(actual: dict[str, Any], session: dict[str, Any
 def _match_actuals_to_plan(
     recent_actuals: list[dict[str, Any]],
     plan_sessions: list[dict[str, Any]],
+    *,
+    not_trained: dict[str, dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
-    """Link each actual to at most one planned session without turning a calendar
-    coincidence into a completion fact.
+    """Link each actual to at most one planned session and state the evidence.
 
     Rules, all structural or duration-ranked -- never a probability model or a learned
     heuristic:
@@ -661,12 +663,13 @@ def _match_actuals_to_plan(
         nearly all strength work. It requires that the product delivered this session,
         that the provider has not already paired the activity to something else, and
         that the day admits exactly one reading: one activity of that sport, one planned
-        session of that sport, and a duration inside ``owned_duration_within_band``.
-        ``"matched"`` and ``"owned"`` are the two attachments deterministic
-        reconciliation may auto-complete;
-      - otherwise, same-date/same-sport is only ``"probable"``. When several sessions
-        qualify, closest planned-vs-actual duration wins, with ``session_id`` as the
-        deterministic tie-breaker;
+        session of that sport, and a duration inside ``owned_duration_within_band``;
+      - ``"same_day"`` is one unpaired, completed activity and one plan session of
+        the same sport that day. It can reconcile without delivery evidence or a
+        duration comparison. An explicit missed outcome or athlete report still
+        takes precedence over calendar inference;
+      - remaining same-date/same-sport candidates are ``"probable"``. When several
+        sessions qualify, closest duration wins, with ``session_id`` as the tie-breaker;
       - zero candidates stays ``"unmatched"`` with ``planned_session_id=None``;
       - a planned session is claimed by at most one actual. When several actuals could
         claim the same session, the actual whose own best candidate is the closest
@@ -716,26 +719,6 @@ def _match_actuals_to_plan(
         key = (actual.get("date"), actual.get("sport"))
         actuals_per_day_sport[key] = actuals_per_day_sport.get(key, 0) + 1
 
-    def ownership_candidate(actual: dict[str, Any], claimed: set[str]) -> dict[str, Any] | None:
-        paired_event_id = actual.get("paired_event_id")
-        if paired_event_id is not None and str(paired_event_id):
-            # The provider already named an event for this activity. If that event were
-            # ours, identity resolution would have claimed it; that it did not means the
-            # pairing points elsewhere, and contrary evidence never becomes ownership.
-            return None
-        key = (actual.get("date"), actual.get("sport"))
-        if actuals_per_day_sport.get(key) != 1:
-            return None
-        candidates = pool.get(key, [])
-        if len(candidates) != 1:
-            return None
-        session = candidates[0]
-        if session["session_id"] in claimed or not product_delivered(session):
-            return None
-        if not owned_duration_within_band(session.get("planned_minutes"), actual.get("duration_minutes")):
-            return None
-        return session
-
     def unclaimed_candidates(actual: dict[str, Any], claimed: set[str]) -> list[dict[str, Any]]:
         key = (actual.get("date"), actual.get("sport"))
         return [session for session in pool.get(key, []) if session["session_id"] not in claimed]
@@ -778,20 +761,30 @@ def _match_actuals_to_plan(
             _apply_planned_classification(actual, identity_session)
             continue
 
-        owned_session = ownership_candidate(actual, claimed)
-        if owned_session is not None:
-            claimed.add(owned_session["session_id"])
-            actual["planned_session_id"] = owned_session["session_id"]
-            actual["match_confidence"] = "owned"
-            _apply_planned_classification(actual, owned_session)
-            continue
-
         candidates = unclaimed_candidates(actual, claimed)
         if not candidates:
             continue  # no plan session left to claim -- stays "unmatched" as the domain set it
 
+        confidence = "probable"
         if len(candidates) == 1:
             session = candidates[0]
+            key = (actual.get("date"), actual.get("sport"))
+            # Count the original rows, even if an exact pairing has claimed some.
+            if (
+                len(pool[key]) == 1
+                and actuals_per_day_sport[key] == 1
+                and actual.get("paired_event_id") in (None, "")
+            ):
+                if product_delivered(session) and owned_duration_within_band(
+                    session.get("planned_minutes"), actual_minutes
+                ):
+                    confidence = "owned"
+                elif (
+                    actual.get("completion") == "completed"
+                    and session.get("match_status") != "missed"
+                    and (not_trained or {}).get(session["session_id"], {}).get("date") != key[0]
+                ):
+                    confidence = "same_day"
         else:
             session = min(
                 candidates,
@@ -800,7 +793,7 @@ def _match_actuals_to_plan(
 
         claimed.add(session["session_id"])
         actual["planned_session_id"] = session["session_id"]
-        actual["match_confidence"] = "probable"
+        actual["match_confidence"] = confidence
         _apply_planned_classification(actual, session)
 
     return results
@@ -891,16 +884,16 @@ def _apply_activity_match_denials(
     plan_id: str,
     denied_event_ids: set[str],
 ) -> list[dict[str, Any]]:
-    """Apply exact human denials after matching, before deriving any context view.
+    """Remove a calendar-only candidate when the athlete denied the pair.
 
     The matcher preserves input order. Restoring that row from the source removes the
     candidate prescription's classification too: a denied easy run must not keep the
     hard workout's cost. New provider identity is stronger evidence than the earlier
-    probable suggestion, so only a still-probable pair is suppressed.
+    suggestion, so provider and ownership attachments keep their existing precedence.
     """
     return [
         {**source_actuals[index], "planned_session_id": None, "match_confidence": "unmatched"}
-        if actual.get("match_confidence") == "probable"
+        if actual.get("match_confidence") in {"probable", "same_day"}
         and activity_match_event_id(
             plan_id, actual["planned_session_id"], actual["activity_id"], confirmed=False
         ) in denied_event_ids
@@ -1188,12 +1181,12 @@ def strongly_attached_actuals(
     match_pool: list[dict[str, Any]],
     confirmed_pairs: list[dict[str, str]] | None,
 ) -> list[dict[str, Any]]:
-    """Each actual attached to a session by an attachment reconciliation stands behind.
+    """Each actual attached by provider identity, ownership or athlete confirmation.
 
     The same matcher and the same athlete confirmations the assembler applies, so a
     reader that needs "which run was this session" before assembly gets the answer the
-    context will state, not a second guess by date. Denials are not applied: they only
-    ever suppress a ``probable`` pair, which this never returns.
+    context will state. Date-only matches can settle completion, but this reader
+    needs stronger evidence before interpreting an actual against prescribed steps.
     """
     actuals = _match_actuals_to_plan(recent_actuals, match_pool)
     if confirmed_pairs:
@@ -2843,12 +2836,12 @@ def _build_baseline_evidence(
 def _reconciliation_row(actual: dict[str, Any]) -> dict[str, Any]:
     """One recent_actuals row reduced to its reconciliation identity.
 
-    Applied only to a row whose settled (matched or owned) attachment put its whole
+    Applied only to a provider or ownership attachment that put its whole
     reading -- pace, heart rate, distance, elevation, feel, label -- on a
     ``cycle_sessions`` record's ``activity``, so repeating it here bought nothing and
     grew with every session (issue #240 §1). What stays is exactly what the
     deterministic readers consume: ownership re-derivation counts rows by date and
-    sport and checks match_confidence, paired_event_id and the duration band;
+    sport and checks match_confidence, paired_event_id and any ownership evidence;
     reconciliation groups by planned_session_id and reads completion; activity_id is
     how anything names this row. Everything else keeps every field: today's session
     has not rolled into the cycle record, an unmatched second run has no session to
@@ -3335,7 +3328,8 @@ def assemble_context(
         if isinstance(session, dict)
     }
     match_pool = plan_match_pool(plan_sessions, cycle_sessions)
-    recent_actuals = _match_actuals_to_plan(domain.recent_actuals, match_pool)
+    not_trained = session_not_trained or {}
+    recent_actuals = _match_actuals_to_plan(domain.recent_actuals, match_pool, not_trained=not_trained)
     if confirmed_activity_matches:
         recent_actuals = _apply_activity_match_confirmations(
             recent_actuals, domain.recent_actuals, match_pool, confirmed_activity_matches, unknowns
@@ -3383,7 +3377,6 @@ def assemble_context(
     # the record rather than back into it. It is only ever the athlete's own words --
     # nothing in this build derives one from an absence, which is precisely the inference
     # #30 Part B says the product may not make.
-    not_trained = session_not_trained or {}
     cycle_session_records: list[dict[str, Any]] = []
     # The exact recent_actuals row objects whose reading a cycle_sessions record now
     # carries -- collected by object identity, not by activity_id value, so a
@@ -3461,10 +3454,9 @@ def assemble_context(
             if sport == "running" or actual.get("recorded_indoors") is not None:
                 activity["recorded_indoors"] = actual.get("recorded_indoors")
             # The reduced row keeps its reconciliation identity only when the match is
-            # settled. A probable attachment is a same-day candidate a human still
-            # judges -- by reading its pace and heart rate against the prescription --
-            # so its row keeps the full reading it is judged by.
-            if earlier is None and actual.get("match_confidence") in ("matched", "owned"):
+            # backed by provider pairing or ownership. Calendar-only matches keep
+            # the full activity row available for judging what was actually trained.
+            if earlier is None and actual.get("match_confidence") in ATTACHED_MATCH_CONFIDENCES:
                 reduced_row_ids.add(id(actual))
             activity_evidence = "attached"
         else:

@@ -1134,6 +1134,10 @@ class McpToolTests(McpTestCase):
             "id": "probable-run", "type": "Run",
             "start_date_local": "2026-08-13T06:00:00", "moving_time": 2700,
             "distance": 7000, "average_speed": 7000 / 2700,
+        }, {
+            "id": "other-run", "type": "Run",
+            "start_date_local": "2026-08-13T07:00:00", "moving_time": 600,
+            "distance": 1600, "average_speed": 1600 / 600,
         }]
         context = self.tool_payload(self.tool_result("startCoachSession"))
         pair = context["reconciliation"]["ambiguous"][0]

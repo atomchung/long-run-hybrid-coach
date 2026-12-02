@@ -50,7 +50,15 @@ class ActivityMatchGatewayTests(unittest.TestCase):
                 "moving_time": 45 * 60,
                 "distance": 7000,
                 "average_speed": 7000 / (45 * 60),
-            }
+            },
+            {
+                "id": "probable-2",
+                "type": "Run",
+                "start_date_local": "2026-08-13T07:00:00",
+                "moving_time": 600,
+                "distance": 1600,
+                "average_speed": 1600 / 600,
+            },
         ]
         self.owner_id = lookup_or_create_owner(self.identity_db, "intervals", "i1")
         record_token_fingerprint(
@@ -167,6 +175,17 @@ class ActivityMatchGatewayTests(unittest.TestCase):
             if item["session_id"] == "run-quality-01"
         )
         self.assertEqual("planned", session["match_status"])
+
+    def test_a_denied_pair_stays_unmatched_when_it_becomes_the_only_candidate(self):
+        self.resolve(confirmed=False)
+        self.fake.activities = self.fake.activities[:1]
+
+        response = self.session()
+
+        self.assertEqual([], response["reconciliation"]["applied"])
+        self.assertEqual([], response["reconciliation"]["ambiguous"])
+        self.assertEqual("unmatched", response["context"]["recent_actuals"][0]["match_confidence"])
+        self.assertEqual(1, response["plan_state"]["plan_version"])
 
     def late_activity(self):
         return {

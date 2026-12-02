@@ -9,7 +9,7 @@
     "02_review_week__reconcile": "The same week review where Sunday's long run pairs and the plan moves",
     "03_review_cycle__no_reconcile": "Day 26 of the 28-day cycle, reading the whole cycle back with one unmatched provider activity in it",
     "03_review_cycle__reconcile": "The same cycle review where a session inside the cycle pairs and the plan moves",
-    "04_structured_run__no_reconcile": "Today's session is the one the plan prescribes more than one step for, with an activity on the day that is not paired to it",
+    "04_structured_run__no_reconcile": "Today's session is the one the plan prescribes more than one step for, with an activity on the day that the provider paired to another event",
     "04_structured_run__reconcile": "The multi-step session pairs with its own activity, and the per-segment read comes back with three of the five prescribed repetitions run and the session ended early",
     "05_sparse_recovery__values_mostly_absent": "Wellness rows the provider answered for but filled in almost nothing on -- a read with no reading, which is not a bad reading",
     "06_recovery_read_fails": "The wellness endpoint answers 500 on an account that has a plan: the turn still answers, with recovery unread rather than measured",

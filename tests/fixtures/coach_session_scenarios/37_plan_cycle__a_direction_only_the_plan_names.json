@@ -277,7 +277,7 @@
           "date": "2026-09-03",
           "session_id": "run-measure-01",
           "sport": "running",
-          "status": "planned"
+          "status": "completed"
         },
         {
           "cost": "easy",
@@ -530,7 +530,7 @@
             "distance_km": 9.0,
             "duration_minutes": 49,
             "elevation_gain_m": null,
-            "match_confidence": "probable",
+            "match_confidence": "same_day",
             "recorded_indoors": false,
             "subjective_feel": null
           },
@@ -538,7 +538,7 @@
           "cost": "hard",
           "cycle_start": "2026-08-10",
           "date": "2026-09-03",
-          "match_status": "planned",
+          "match_status": "completed",
           "planned_minutes": 60,
           "prescription": "Warm-up 12分\n5趟：Interval 1公里 配速 6:00/km、Jog recovery 2分\nCool-down 8分",
           "session_id": "run-measure-01",
@@ -582,7 +582,7 @@
         "measurement": null,
         "measurement_protocol": "Repeat the same controlled 5K route in comparable conditions at Day 0 and Day 28",
         "plan_id": "fixture-plan-001",
-        "plan_version": 4,
+        "plan_version": 5,
         "primary_goal": "threshold — 朝提高最大攝氧量（VO2max）的方向，讓重複 5 公里的表現進步，同時維持下肢肌力",
         "serves": null
       },
@@ -621,7 +621,7 @@
           "distance_km": 9.0,
           "duration_minutes": 49,
           "elevation_gain_m": null,
-          "match_confidence": "probable",
+          "match_confidence": "same_day",
           "paired_event_id": null,
           "planned_session_id": "run-measure-01",
           "recorded_indoors": false,
@@ -877,7 +877,7 @@
         {
           "delivery_state": "not_published",
           "external_id": null,
-          "match_status": "planned",
+          "match_status": "completed",
           "publish_supported": true,
           "scheduled_date": "2026-09-03",
           "session_id": "run-measure-01",
@@ -948,7 +948,7 @@
         "plan_id": "fixture-plan-001",
         "schema_version": "1.0",
         "status": "active",
-        "version": 4,
+        "version": 5,
         "week": {
           "intent": "Reduce volume and repeat the cycle's measurement",
           "sessions": [
@@ -1066,7 +1066,7 @@
                 "description": "Replace with 30 minutes easy when multi-signal recovery is down"
               },
               "hard": true,
-              "match_status": "planned",
+              "match_status": "completed",
               "plan": {
                 "kind": "time_axis",
                 "name": "5x1000m threshold",
@@ -1184,22 +1184,19 @@
         }
       },
       "plan_id": "fixture-plan-001",
-      "plan_version": 4,
+      "plan_version": 5,
       "present": true
     },
     "reconciliation": {
-      "ambiguous": [
+      "ambiguous": [],
+      "applied": [
         {
-          "activity_id": "intervals:i-cycle-end-01",
-          "actual_minutes": 49,
-          "planned_minutes": 60,
-          "reason": "match_confidence is probable; a human confirms, this tool does not guess",
-          "scheduled_date": "2026-09-03",
+          "event_id": "evt-20260903-reconcile-run-measure-01",
+          "idempotent_replay": false,
           "session_id": "run-measure-01",
-          "sport": "running"
+          "version": 5
         }
       ],
-      "applied": [],
       "dry_run": false,
       "status": "passed",
       "unmatched_planned": [
