@@ -2777,7 +2777,7 @@ class GatewayInitializationTests(GatewayTestCase):
         cycle_text = _COACH_CHANGE_REQUEST["properties"]["cycle"]["description"]
         self.assertIn(f"end is start plus {plan_init.CYCLE_DAYS - 1} days", cycle_text)
         week_start = _OUTLOOK_WEEK["properties"]["week_start"]["description"]
-        self.assertIn("the current week's start plus 7, 14 and 21 days", week_start)
+        self.assertIn("the current week's start plus 7, 14 and 21 days, in order, for the weeks left before the cycle's end", week_start)
         self.assertIn("A first plan's current week starts on the cycle's start", week_start)
 
         def with_outlook(starts):

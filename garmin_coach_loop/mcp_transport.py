@@ -255,9 +255,9 @@ _OUTLOOK_WEEK: dict[str, Any] = {
         "week_start": {
             "type": "string",
             "description": (
-                "ISO date: the current week's start plus 7, 14 and 21 days, in order. A "
-                "first plan's current week starts on the cycle's start, whatever weekday "
-                "that is."
+                "ISO date: the current week's start plus 7, 14 and 21 days, in order, for "
+                "the weeks left before the cycle's end. A first plan's current week starts "
+                "on the cycle's start, whatever weekday that is."
             ),
         },
         "intent": {"type": "string", "description": "What this week is for."},
