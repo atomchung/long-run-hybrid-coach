@@ -664,10 +664,9 @@ def _match_actuals_to_plan(
         that the provider has not already paired the activity to something else, and
         that the day admits exactly one reading: one activity of that sport, one planned
         session of that sport, and a duration inside ``owned_duration_within_band``;
-      - ``"same_day"`` is one unpaired, completed activity and one plan session of
-        the same sport that day. It can reconcile without delivery evidence or a
-        duration comparison. An explicit missed outcome or athlete report still
-        takes precedence over calendar inference;
+      - ``"same_day"`` offers one unpaired activity beside the only plan session of
+        the same sport that day for review. It supplies no outcome and never
+        reconciles. An explicit missed outcome or athlete report takes precedence;
       - remaining same-date/same-sport candidates are ``"probable"``. When several
         sessions qualify, closest duration wins, with ``session_id`` as the tie-breaker;
       - zero candidates stays ``"unmatched"`` with ``planned_session_id=None``;
@@ -780,8 +779,7 @@ def _match_actuals_to_plan(
                 ):
                     confidence = "owned"
                 elif (
-                    actual.get("completion") == "completed"
-                    and session.get("match_status") != "missed"
+                    session.get("match_status") != "missed"
                     and (not_trained or {}).get(session["session_id"], {}).get("date") != key[0]
                 ):
                     confidence = "same_day"
@@ -794,7 +792,8 @@ def _match_actuals_to_plan(
         claimed.add(session["session_id"])
         actual["planned_session_id"] = session["session_id"]
         actual["match_confidence"] = confidence
-        _apply_planned_classification(actual, session)
+        if confidence == "owned":
+            _apply_planned_classification(actual, session)
 
     return results
 
@@ -1185,8 +1184,8 @@ def strongly_attached_actuals(
 
     The same matcher and the same athlete confirmations the assembler applies, so a
     reader that needs "which run was this session" before assembly gets the answer the
-    context will state. Date-only matches can settle completion, but this reader
-    needs stronger evidence before interpreting an actual against prescribed steps.
+    context will state for a known pair. Calendar candidates are evidence for
+    review without assigning them to prescribed steps.
     """
     actuals = _match_actuals_to_plan(recent_actuals, match_pool)
     if confirmed_pairs:

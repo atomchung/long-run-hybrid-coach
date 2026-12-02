@@ -1082,7 +1082,7 @@
           "activity_id": "intervals:i-quality-solo",
           "actual_minutes": 30,
           "planned_minutes": 60,
-          "reason": "match_confidence is probable; a human confirms, this tool does not guess",
+          "reason": "same-day candidate; exact activity linkage is unverified",
           "scheduled_date": "2026-08-13",
           "session_id": "run-quality-01",
           "sport": "running"

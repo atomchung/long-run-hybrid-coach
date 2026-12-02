@@ -98,10 +98,7 @@ class ActivityMatchGatewayTests(unittest.TestCase):
                     "sport": "running",
                     "planned_minutes": 60,
                     "actual_minutes": 45,
-                    "reason": (
-                        "match_confidence is probable; a human confirms, "
-                        "this tool does not guess"
-                    ),
+                    "reason": "same-day candidate; exact activity linkage is unverified",
                 }
             ],
             session["reconciliation"]["ambiguous"],

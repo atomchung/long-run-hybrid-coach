@@ -73,9 +73,9 @@
         {
           "baseline": 150,
           "field": "easy_hr_ceiling",
-          "observations": 4,
+          "observations": 11,
           "observed": {
-            "average_hr_high": 141.0,
+            "average_hr_high": 158.0,
             "average_hr_low": 139.0
           },
           "window_end": "2026-09-04",
@@ -279,7 +279,7 @@
           "date": "2026-09-01",
           "session_id": "run-easy-04",
           "sport": "running",
-          "status": "completed"
+          "status": "planned"
         },
         {
           "cost": "moderate",
@@ -293,7 +293,7 @@
           "date": "2026-09-03",
           "session_id": "run-measure-01",
           "sport": "running",
-          "status": "completed"
+          "status": "planned"
         },
         {
           "cost": "easy",
@@ -612,7 +612,7 @@
           "cost": "easy",
           "cycle_start": "2026-08-10",
           "date": "2026-09-01",
-          "match_status": "completed",
+          "match_status": "planned",
           "planned_minutes": 42,
           "prescription": "Easy run 6公里 配速 6:30-7:00/km",
           "session_id": "run-easy-04",
@@ -648,7 +648,7 @@
           "cost": "hard",
           "cycle_start": "2026-08-10",
           "date": "2026-09-03",
-          "match_status": "completed",
+          "match_status": "planned",
           "planned_minutes": 60,
           "prescription": "Warm-up 12分\n5趟：Interval 1公里 配速 6:00/km、Jog recovery 2分\nCool-down 8分",
           "session_id": "run-measure-01",
@@ -679,7 +679,7 @@
         "measurement": null,
         "measurement_protocol": "Repeat the same controlled 5K route in comparable conditions at Day 0 and Day 28",
         "plan_id": "fixture-plan-001",
-        "plan_version": 6,
+        "plan_version": 4,
         "primary_goal": "threshold — improve repeatable 5K performance while maintaining lower-body strength",
         "serves": null
       },
@@ -716,12 +716,12 @@
         },
         {
           "activity_id": "intervals:i-quality-01",
-          "adaptation": "threshold",
+          "adaptation": "aerobic_base",
           "average_hr": 156.0,
           "average_pace_sec_per_km": 425,
           "body_stress": "lower",
           "completion": "completed",
-          "cost": "hard",
+          "cost": "easy",
           "date": "2026-08-13",
           "distance_km": 8.5,
           "duration_minutes": 60,
@@ -740,7 +740,7 @@
           "average_pace_sec_per_km": 440,
           "body_stress": "lower",
           "completion": "completed",
-          "cost": "moderate",
+          "cost": "easy",
           "date": "2026-08-16",
           "distance_km": 11.0,
           "duration_minutes": 81,
@@ -773,12 +773,12 @@
         },
         {
           "activity_id": "intervals:i-quality-02",
-          "adaptation": "threshold",
+          "adaptation": "aerobic_base",
           "average_hr": 157.0,
           "average_pace_sec_per_km": 424,
           "body_stress": "lower",
           "completion": "completed",
-          "cost": "hard",
+          "cost": "easy",
           "date": "2026-08-20",
           "distance_km": 8.6,
           "duration_minutes": 61,
@@ -797,7 +797,7 @@
           "average_pace_sec_per_km": 441,
           "body_stress": "lower",
           "completion": "completed",
-          "cost": "moderate",
+          "cost": "easy",
           "date": "2026-08-23",
           "distance_km": 12.0,
           "duration_minutes": 88,
@@ -830,12 +830,12 @@
         },
         {
           "activity_id": "intervals:i-quality-03",
-          "adaptation": "threshold",
+          "adaptation": "aerobic_base",
           "average_hr": 158.0,
           "average_pace_sec_per_km": 422,
           "body_stress": "lower",
           "completion": "completed",
-          "cost": "hard",
+          "cost": "easy",
           "date": "2026-08-27",
           "distance_km": 8.7,
           "duration_minutes": 61,
@@ -854,7 +854,7 @@
           "average_pace_sec_per_km": 442,
           "body_stress": "lower",
           "completion": "completed",
-          "cost": "moderate",
+          "cost": "easy",
           "date": "2026-08-30",
           "distance_km": 13.0,
           "duration_minutes": 96,
@@ -887,12 +887,12 @@
         },
         {
           "activity_id": "intervals:i-quality-04",
-          "adaptation": "threshold",
+          "adaptation": "aerobic_base",
           "average_hr": 157.0,
           "average_pace_sec_per_km": 424,
           "body_stress": "lower",
           "completion": "completed",
-          "cost": "hard",
+          "cost": "easy",
           "date": "2026-09-03",
           "distance_km": 8.6,
           "duration_minutes": 61,
@@ -1168,7 +1168,7 @@
         {
           "delivery_state": "not_published",
           "external_id": null,
-          "match_status": "completed",
+          "match_status": "planned",
           "publish_supported": true,
           "scheduled_date": "2026-09-01",
           "session_id": "run-easy-04",
@@ -1188,7 +1188,7 @@
         {
           "delivery_state": "not_published",
           "external_id": null,
-          "match_status": "completed",
+          "match_status": "planned",
           "publish_supported": true,
           "scheduled_date": "2026-09-03",
           "session_id": "run-measure-01",
@@ -1259,7 +1259,7 @@
         "plan_id": "fixture-plan-001",
         "schema_version": "1.0",
         "status": "active",
-        "version": 6,
+        "version": 4,
         "week": {
           "intent": "Reduce volume and repeat the cycle's measurement",
           "sessions": [
@@ -1277,7 +1277,7 @@
                 "description": "Shorten while retaining easy effort"
               },
               "hard": false,
-              "match_status": "completed",
+              "match_status": "planned",
               "plan": {
                 "kind": "time_axis",
                 "name": "6km easy run",
@@ -1377,7 +1377,7 @@
                 "description": "Replace with 30 minutes easy when multi-signal recovery is down"
               },
               "hard": true,
-              "match_status": "completed",
+              "match_status": "planned",
               "plan": {
                 "kind": "time_axis",
                 "name": "5x1000m threshold",
@@ -1495,25 +1495,12 @@
         }
       },
       "plan_id": "fixture-plan-001",
-      "plan_version": 6,
+      "plan_version": 4,
       "present": true
     },
     "reconciliation": {
       "ambiguous": [],
-      "applied": [
-        {
-          "event_id": "evt-20260901-reconcile-run-easy-04",
-          "idempotent_replay": false,
-          "session_id": "run-easy-04",
-          "version": 5
-        },
-        {
-          "event_id": "evt-20260903-reconcile-run-measure-01",
-          "idempotent_replay": false,
-          "session_id": "run-measure-01",
-          "version": 6
-        }
-      ],
+      "applied": [],
       "dry_run": false,
       "status": "passed",
       "unmatched_planned": [

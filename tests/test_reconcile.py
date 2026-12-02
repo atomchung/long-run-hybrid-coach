@@ -533,23 +533,6 @@ class ReconcileBundleValidationTests(unittest.TestCase):
         self.assertEqual([], report["errors"])
         self.assertEqual("passed", report["status"])
 
-    def test_same_day_label_cannot_complete_a_session_with_two_actuals(self):
-        actual = self.context["recent_actuals"][-1]
-        actual.update(match_confidence="same_day", paired_event_id=None)
-        proposal = propose_reconciliation(self.plan, self.context)["proposals"][0]
-        after, event = build_reconcile_bundle(
-            self.plan, proposal, self.context, created_at="2026-08-13T21:00:00+00:00"
-        )
-        self.assertEqual("passed", validate_bundle(self.context, self.plan, after, event)["status"])
-
-        second = {**actual, "activity_id": "another-run", "match_confidence": "unmatched",
-                  "planned_session_id": None}
-        self.context["recent_actuals"].append(second)
-        report = validate_bundle(self.context, self.plan, after, event)
-
-        self.assertEqual("blocked", report["status"])
-        self.assertTrue(any("only unpaired same-sport match" in error for error in report["errors"]))
-
     def test_generated_bundle_completes_moved_or_replaced_actionable_session(self):
         for status in ("moved", "replaced"):
             with self.subTest(status=status):

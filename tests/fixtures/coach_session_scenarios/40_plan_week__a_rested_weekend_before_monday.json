@@ -73,10 +73,10 @@
         {
           "baseline": 150,
           "field": "easy_hr_ceiling",
-          "observations": 3,
+          "observations": 1,
           "observed": {
-            "average_hr_high": 138.0,
-            "average_hr_low": 134.0
+            "average_hr_high": 146.0,
+            "average_hr_low": 146.0
           },
           "window_end": "2026-08-17",
           "window_start": "2026-07-07"
@@ -287,63 +287,63 @@
           "date": "2026-08-10",
           "session_id": "run-long-01",
           "sport": "running",
-          "status": "completed"
+          "status": "planned"
         },
         {
           "cost": "moderate",
           "date": "2026-08-10",
           "session_id": "strength-chest-01",
           "sport": "strength",
-          "status": "completed"
+          "status": "planned"
         },
         {
           "cost": "easy",
           "date": "2026-08-11",
           "session_id": "run-easy-01",
           "sport": "running",
-          "status": "completed"
+          "status": "planned"
         },
         {
           "cost": "moderate",
           "date": "2026-08-11",
           "session_id": "strength-back-01",
           "sport": "strength",
-          "status": "completed"
+          "status": "planned"
         },
         {
           "cost": "moderate",
           "date": "2026-08-12",
           "session_id": "strength-legs-01",
           "sport": "strength",
-          "status": "completed"
+          "status": "planned"
         },
         {
           "cost": "moderate",
           "date": "2026-08-13",
           "session_id": "strength-chest-02",
           "sport": "strength",
-          "status": "completed"
+          "status": "planned"
         },
         {
           "cost": "hard",
           "date": "2026-08-13",
           "session_id": "run-quality-01",
           "sport": "running",
-          "status": "completed"
+          "status": "planned"
         },
         {
           "cost": "moderate",
           "date": "2026-08-15",
           "session_id": "strength-back-02",
           "sport": "strength",
-          "status": "completed"
+          "status": "planned"
         },
         {
           "cost": "easy",
           "date": "2026-08-15",
           "session_id": "run-easy-02",
           "sport": "running",
-          "status": "completed"
+          "status": "planned"
         }
       ],
       "cycle_sessions": [
@@ -363,7 +363,7 @@
           "cost": "easy",
           "cycle_start": "2026-08-10",
           "date": "2026-08-10",
-          "match_status": "completed",
+          "match_status": "planned",
           "planned_minutes": 70,
           "prescription": "Easy run 10公里 配速 6:30-7:00/km",
           "session_id": "run-long-01",
@@ -384,7 +384,7 @@
           "cost": "moderate",
           "cycle_start": "2026-08-10",
           "date": "2026-08-10",
-          "match_status": "completed",
+          "match_status": "planned",
           "planned_minutes": 60,
           "prescription": "臥推 5x8 50公斤\n啞鈴飛鳥 3x12 10公斤",
           "session_id": "strength-chest-01",
@@ -407,7 +407,7 @@
           "cost": "easy",
           "cycle_start": "2026-08-10",
           "date": "2026-08-11",
-          "match_status": "completed",
+          "match_status": "planned",
           "planned_minutes": 42,
           "prescription": "Easy run 6公里 配速 6:30-7:00/km",
           "session_id": "run-easy-01",
@@ -428,7 +428,7 @@
           "cost": "moderate",
           "cycle_start": "2026-08-10",
           "date": "2026-08-11",
-          "match_status": "completed",
+          "match_status": "planned",
           "planned_minutes": 60,
           "prescription": "反向划船 4x10 0公斤\n高腳杯深蹲 3x10 16公斤",
           "session_id": "strength-back-01",
@@ -449,7 +449,7 @@
           "cost": "moderate",
           "cycle_start": "2026-08-10",
           "date": "2026-08-12",
-          "match_status": "completed",
+          "match_status": "planned",
           "planned_minutes": 60,
           "prescription": "深蹲 3x6 60公斤\n羅馬尼亞硬舉 3x8 50公斤",
           "session_id": "strength-legs-01",
@@ -472,7 +472,7 @@
           "cost": "hard",
           "cycle_start": "2026-08-10",
           "date": "2026-08-13",
-          "match_status": "completed",
+          "match_status": "planned",
           "planned_minutes": 40,
           "prescription": "Warm-up 12分\n5趟：Interval 2分 配速 5:30/km、Jog recovery 2分\nCool-down 8分",
           "session_id": "run-quality-01",
@@ -493,7 +493,7 @@
           "cost": "moderate",
           "cycle_start": "2026-08-10",
           "date": "2026-08-13",
-          "match_status": "completed",
+          "match_status": "planned",
           "planned_minutes": 60,
           "prescription": "臥推 5x8 50公斤\n啞鈴飛鳥 3x12 10公斤",
           "session_id": "strength-chest-02",
@@ -516,7 +516,7 @@
           "cost": "easy",
           "cycle_start": "2026-08-10",
           "date": "2026-08-15",
-          "match_status": "completed",
+          "match_status": "planned",
           "planned_minutes": 42,
           "prescription": "Easy run 6公里 配速 6:30-7:00/km",
           "session_id": "run-easy-02",
@@ -537,7 +537,7 @@
           "cost": "moderate",
           "cycle_start": "2026-08-10",
           "date": "2026-08-15",
-          "match_status": "completed",
+          "match_status": "planned",
           "planned_minutes": 60,
           "prescription": "反向划船 4x10 0公斤\n高腳杯深蹲 3x10 16公斤",
           "session_id": "strength-back-02",
@@ -568,7 +568,7 @@
         "measurement": null,
         "measurement_protocol": "Repeat the same controlled 5K route in comparable conditions at Day 0 and Day 28",
         "plan_id": "fixture-plan-001",
-        "plan_version": 10,
+        "plan_version": 1,
         "primary_goal": "threshold — improve repeatable 5K performance while maintaining lower-body strength",
         "serves": null
       },
@@ -591,7 +591,7 @@
           "average_pace_sec_per_km": 403,
           "body_stress": "lower",
           "completion": "completed",
-          "cost": "easy",
+          "cost": "moderate",
           "date": "2026-08-10",
           "distance_km": 10.1,
           "duration_minutes": 68,
@@ -607,9 +607,9 @@
           "activity_id": "intervals:i-strength-chest-01",
           "adaptation": "strength",
           "average_hr": 95.0,
-          "body_stress": "upper",
+          "body_stress": null,
           "completion": "completed",
-          "cost": "moderate",
+          "cost": null,
           "date": "2026-08-10",
           "distance_km": 0.0,
           "duration_minutes": 60,
@@ -627,7 +627,7 @@
           "average_pace_sec_per_km": 413,
           "body_stress": "lower",
           "completion": "completed",
-          "cost": "easy",
+          "cost": "moderate",
           "date": "2026-08-11",
           "distance_km": 6.1,
           "duration_minutes": 42,
@@ -643,9 +643,9 @@
           "activity_id": "intervals:i-strength-back-01",
           "adaptation": "strength",
           "average_hr": 95.0,
-          "body_stress": "upper",
+          "body_stress": null,
           "completion": "completed",
-          "cost": "moderate",
+          "cost": null,
           "date": "2026-08-11",
           "distance_km": 0.0,
           "duration_minutes": 60,
@@ -660,9 +660,9 @@
           "activity_id": "intervals:i-strength-legs-01",
           "adaptation": "strength",
           "average_hr": 95.0,
-          "body_stress": "lower",
+          "body_stress": null,
           "completion": "completed",
-          "cost": "moderate",
+          "cost": null,
           "date": "2026-08-12",
           "distance_km": 0.0,
           "duration_minutes": 60,
@@ -675,12 +675,12 @@
         },
         {
           "activity_id": "intervals:i-run-quality-01",
-          "adaptation": "threshold",
+          "adaptation": "aerobic_base",
           "average_hr": 146.0,
           "average_pace_sec_per_km": 467,
           "body_stress": "lower",
           "completion": "completed",
-          "cost": "hard",
+          "cost": "easy",
           "date": "2026-08-13",
           "distance_km": 5.4,
           "duration_minutes": 42,
@@ -696,9 +696,9 @@
           "activity_id": "intervals:i-strength-chest-02",
           "adaptation": "strength",
           "average_hr": 95.0,
-          "body_stress": "upper",
+          "body_stress": null,
           "completion": "completed",
-          "cost": "moderate",
+          "cost": null,
           "date": "2026-08-13",
           "distance_km": 0.0,
           "duration_minutes": 60,
@@ -716,7 +716,7 @@
           "average_pace_sec_per_km": 413,
           "body_stress": "lower",
           "completion": "completed",
-          "cost": "easy",
+          "cost": "moderate",
           "date": "2026-08-15",
           "distance_km": 6.1,
           "duration_minutes": 42,
@@ -732,9 +732,9 @@
           "activity_id": "intervals:i-strength-back-02",
           "adaptation": "strength",
           "average_hr": 95.0,
-          "body_stress": "upper",
+          "body_stress": null,
           "completion": "completed",
-          "cost": "moderate",
+          "cost": null,
           "date": "2026-08-15",
           "distance_km": 0.0,
           "duration_minutes": 60,
@@ -967,7 +967,7 @@
         {
           "delivery_state": "not_published",
           "external_id": null,
-          "match_status": "completed",
+          "match_status": "planned",
           "publish_supported": true,
           "scheduled_date": "2026-08-10",
           "session_id": "run-long-01",
@@ -977,7 +977,7 @@
         {
           "delivery_state": "not_published",
           "external_id": null,
-          "match_status": "completed",
+          "match_status": "planned",
           "publish_supported": true,
           "scheduled_date": "2026-08-10",
           "session_id": "strength-chest-01",
@@ -987,7 +987,7 @@
         {
           "delivery_state": "not_published",
           "external_id": null,
-          "match_status": "completed",
+          "match_status": "planned",
           "publish_supported": true,
           "scheduled_date": "2026-08-11",
           "session_id": "run-easy-01",
@@ -997,7 +997,7 @@
         {
           "delivery_state": "not_published",
           "external_id": null,
-          "match_status": "completed",
+          "match_status": "planned",
           "publish_supported": true,
           "scheduled_date": "2026-08-11",
           "session_id": "strength-back-01",
@@ -1007,7 +1007,7 @@
         {
           "delivery_state": "not_published",
           "external_id": null,
-          "match_status": "completed",
+          "match_status": "planned",
           "publish_supported": true,
           "scheduled_date": "2026-08-12",
           "session_id": "strength-legs-01",
@@ -1017,7 +1017,7 @@
         {
           "delivery_state": "not_published",
           "external_id": null,
-          "match_status": "completed",
+          "match_status": "planned",
           "publish_supported": true,
           "scheduled_date": "2026-08-13",
           "session_id": "strength-chest-02",
@@ -1027,7 +1027,7 @@
         {
           "delivery_state": "not_published",
           "external_id": null,
-          "match_status": "completed",
+          "match_status": "planned",
           "publish_supported": true,
           "scheduled_date": "2026-08-13",
           "session_id": "run-quality-01",
@@ -1037,7 +1037,7 @@
         {
           "delivery_state": "not_published",
           "external_id": null,
-          "match_status": "completed",
+          "match_status": "planned",
           "publish_supported": true,
           "scheduled_date": "2026-08-15",
           "session_id": "strength-back-02",
@@ -1047,7 +1047,7 @@
         {
           "delivery_state": "not_published",
           "external_id": null,
-          "match_status": "completed",
+          "match_status": "planned",
           "publish_supported": true,
           "scheduled_date": "2026-08-15",
           "session_id": "run-easy-02",
@@ -1139,7 +1139,7 @@
         "plan_id": "fixture-plan-001",
         "schema_version": "1.0",
         "status": "active",
-        "version": 10,
+        "version": 1,
         "week": {
           "intent": "Five strength sessions and four runs: long run, intervals, two easy runs",
           "sessions": [
@@ -1157,7 +1157,7 @@
                 "description": "Shorten while retaining easy effort"
               },
               "hard": false,
-              "match_status": "completed",
+              "match_status": "planned",
               "plan": {
                 "kind": "time_axis",
                 "name": "10km easy run",
@@ -1201,7 +1201,7 @@
                 "description": "Remove lower-body accessory work"
               },
               "hard": false,
-              "match_status": "completed",
+              "match_status": "planned",
               "plan": {
                 "kind": "movement_list",
                 "movements": [
@@ -1248,7 +1248,7 @@
                 "description": "Shorten while retaining easy effort"
               },
               "hard": false,
-              "match_status": "completed",
+              "match_status": "planned",
               "plan": {
                 "kind": "time_axis",
                 "name": "6km easy run",
@@ -1292,7 +1292,7 @@
                 "description": "Remove lower-body accessory work"
               },
               "hard": false,
-              "match_status": "completed",
+              "match_status": "planned",
               "plan": {
                 "kind": "movement_list",
                 "movements": [
@@ -1339,7 +1339,7 @@
                 "description": "Reduce lower-body accessory volume"
               },
               "hard": false,
-              "match_status": "completed",
+              "match_status": "planned",
               "plan": {
                 "kind": "movement_list",
                 "movements": [
@@ -1386,7 +1386,7 @@
                 "description": "Remove lower-body accessory work"
               },
               "hard": false,
-              "match_status": "completed",
+              "match_status": "planned",
               "plan": {
                 "kind": "movement_list",
                 "movements": [
@@ -1433,7 +1433,7 @@
                 "description": "Replace with 30 minutes easy when multi-signal recovery is down"
               },
               "hard": true,
-              "match_status": "completed",
+              "match_status": "planned",
               "plan": {
                 "kind": "time_axis",
                 "name": "5x2min intervals",
@@ -1516,7 +1516,7 @@
                 "description": "Remove lower-body accessory work"
               },
               "hard": false,
-              "match_status": "completed",
+              "match_status": "planned",
               "plan": {
                 "kind": "movement_list",
                 "movements": [
@@ -1563,7 +1563,7 @@
                 "description": "Shorten while retaining easy effort"
               },
               "hard": false,
-              "match_status": "completed",
+              "match_status": "planned",
               "plan": {
                 "kind": "time_axis",
                 "name": "6km easy run",
@@ -1598,67 +1598,12 @@
         }
       },
       "plan_id": "fixture-plan-001",
-      "plan_version": 10,
+      "plan_version": 1,
       "present": true
     },
     "reconciliation": {
       "ambiguous": [],
-      "applied": [
-        {
-          "event_id": "evt-20260810-reconcile-run-long-01",
-          "idempotent_replay": false,
-          "session_id": "run-long-01",
-          "version": 2
-        },
-        {
-          "event_id": "evt-20260810-reconcile-strength-chest-01",
-          "idempotent_replay": false,
-          "session_id": "strength-chest-01",
-          "version": 3
-        },
-        {
-          "event_id": "evt-20260811-reconcile-run-easy-01",
-          "idempotent_replay": false,
-          "session_id": "run-easy-01",
-          "version": 4
-        },
-        {
-          "event_id": "evt-20260811-reconcile-strength-back-01",
-          "idempotent_replay": false,
-          "session_id": "strength-back-01",
-          "version": 5
-        },
-        {
-          "event_id": "evt-20260812-reconcile-strength-legs-01",
-          "idempotent_replay": false,
-          "session_id": "strength-legs-01",
-          "version": 6
-        },
-        {
-          "event_id": "evt-20260813-reconcile-strength-chest-02",
-          "idempotent_replay": false,
-          "session_id": "strength-chest-02",
-          "version": 7
-        },
-        {
-          "event_id": "evt-20260813-reconcile-run-quality-01",
-          "idempotent_replay": false,
-          "session_id": "run-quality-01",
-          "version": 8
-        },
-        {
-          "event_id": "evt-20260815-reconcile-strength-back-02",
-          "idempotent_replay": false,
-          "session_id": "strength-back-02",
-          "version": 9
-        },
-        {
-          "event_id": "evt-20260815-reconcile-run-easy-02",
-          "idempotent_replay": false,
-          "session_id": "run-easy-02",
-          "version": 10
-        }
-      ],
+      "applied": [],
       "dry_run": false,
       "status": "passed",
       "unmatched_planned": []

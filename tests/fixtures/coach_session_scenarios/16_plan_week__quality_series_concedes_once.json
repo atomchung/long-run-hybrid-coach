@@ -288,7 +288,7 @@
           "date": "2026-09-03",
           "session_id": "run-quality-04",
           "sport": "running",
-          "status": "completed"
+          "status": "planned"
         },
         {
           "cost": "moderate",
@@ -584,7 +584,7 @@
           "cost": "hard",
           "cycle_start": "2026-08-10",
           "date": "2026-09-03",
-          "match_status": "completed",
+          "match_status": "planned",
           "planned_minutes": 76,
           "prescription": "Warm-up 12分\n7趟：Interval 1公里 配速 5:55/km、Jog recovery 2分\nCool-down 8分",
           "session_id": "run-quality-04",
@@ -615,7 +615,7 @@
         "measurement": null,
         "measurement_protocol": "Repeat the same controlled 5K route in comparable conditions at Day 0 and Day 28",
         "plan_id": "fixture-plan-001",
-        "plan_version": 5,
+        "plan_version": 4,
         "primary_goal": "threshold — improve repeatable 5K performance while maintaining lower-body strength",
         "serves": null
       },
@@ -991,7 +991,7 @@
         {
           "delivery_state": "not_published",
           "external_id": null,
-          "match_status": "completed",
+          "match_status": "planned",
           "publish_supported": true,
           "scheduled_date": "2026-09-03",
           "session_id": "run-quality-04",
@@ -1072,7 +1072,7 @@
         "plan_id": "fixture-plan-001",
         "schema_version": "1.0",
         "status": "active",
-        "version": 5,
+        "version": 4,
         "week": {
           "intent": "Extend the threshold anchor by one more repetition",
           "sessions": [
@@ -1190,7 +1190,7 @@
                 "description": "Replace with 30 minutes easy when multi-signal recovery is down"
               },
               "hard": true,
-              "match_status": "completed",
+              "match_status": "planned",
               "plan": {
                 "kind": "time_axis",
                 "name": "7x1000m threshold",
@@ -1355,19 +1355,12 @@
         }
       },
       "plan_id": "fixture-plan-001",
-      "plan_version": 5,
+      "plan_version": 4,
       "present": true
     },
     "reconciliation": {
       "ambiguous": [],
-      "applied": [
-        {
-          "event_id": "evt-20260903-reconcile-run-quality-04",
-          "idempotent_replay": false,
-          "session_id": "run-quality-04",
-          "version": 5
-        }
-      ],
+      "applied": [],
       "dry_run": false,
       "status": "passed",
       "unmatched_planned": [

@@ -277,7 +277,7 @@
           "date": "2026-09-03",
           "session_id": "run-measure-01",
           "sport": "running",
-          "status": "completed"
+          "status": "planned"
         },
         {
           "cost": "easy",
@@ -538,7 +538,7 @@
           "cost": "hard",
           "cycle_start": "2026-08-10",
           "date": "2026-09-03",
-          "match_status": "completed",
+          "match_status": "planned",
           "planned_minutes": 60,
           "prescription": "Warm-up 12分\n5趟：Interval 1公里 配速 6:00/km、Jog recovery 2分\nCool-down 8分",
           "session_id": "run-measure-01",
@@ -582,7 +582,7 @@
         "measurement": null,
         "measurement_protocol": "Repeat the same controlled 5K route in comparable conditions at Day 0 and Day 28",
         "plan_id": "fixture-plan-001",
-        "plan_version": 5,
+        "plan_version": 4,
         "primary_goal": "threshold — 朝提高最大攝氧量（VO2max）的方向，讓重複 5 公里的表現進步，同時維持下肢肌力",
         "serves": null
       },
@@ -877,7 +877,7 @@
         {
           "delivery_state": "not_published",
           "external_id": null,
-          "match_status": "completed",
+          "match_status": "planned",
           "publish_supported": true,
           "scheduled_date": "2026-09-03",
           "session_id": "run-measure-01",
@@ -948,7 +948,7 @@
         "plan_id": "fixture-plan-001",
         "schema_version": "1.0",
         "status": "active",
-        "version": 5,
+        "version": 4,
         "week": {
           "intent": "Reduce volume and repeat the cycle's measurement",
           "sessions": [
@@ -1066,7 +1066,7 @@
                 "description": "Replace with 30 minutes easy when multi-signal recovery is down"
               },
               "hard": true,
-              "match_status": "completed",
+              "match_status": "planned",
               "plan": {
                 "kind": "time_axis",
                 "name": "5x1000m threshold",
@@ -1184,19 +1184,12 @@
         }
       },
       "plan_id": "fixture-plan-001",
-      "plan_version": 5,
+      "plan_version": 4,
       "present": true
     },
     "reconciliation": {
       "ambiguous": [],
-      "applied": [
-        {
-          "event_id": "evt-20260903-reconcile-run-measure-01",
-          "idempotent_replay": false,
-          "session_id": "run-measure-01",
-          "version": 5
-        }
-      ],
+      "applied": [],
       "dry_run": false,
       "status": "passed",
       "unmatched_planned": [

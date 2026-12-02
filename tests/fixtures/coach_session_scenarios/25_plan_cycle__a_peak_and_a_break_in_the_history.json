@@ -70,8 +70,8 @@
           "field": "easy_hr_ceiling",
           "observations": 1,
           "observed": {
-            "average_hr_high": 142.0,
-            "average_hr_low": 142.0
+            "average_hr_high": 146.0,
+            "average_hr_low": 146.0
           },
           "window_end": "2026-08-17",
           "window_start": "2026-07-07"
@@ -345,7 +345,7 @@
           "date": "2026-08-16",
           "session_id": "run-long-01",
           "sport": "running",
-          "status": "completed"
+          "status": "planned"
         }
       ],
       "cycle_sessions": [
@@ -440,7 +440,7 @@
           "cost": "moderate",
           "cycle_start": "2026-08-10",
           "date": "2026-08-16",
-          "match_status": "completed",
+          "match_status": "planned",
           "planned_minutes": 86,
           "prescription": "Easy run 12公里 配速 6:40-7:10/km",
           "session_id": "run-long-01",
@@ -471,7 +471,7 @@
         "measurement": null,
         "measurement_protocol": "Repeat the same controlled 5K route in comparable conditions at Day 0 and Day 28",
         "plan_id": "fixture-plan-001",
-        "plan_version": 2,
+        "plan_version": 1,
         "primary_goal": "threshold — improve repeatable 5K performance while maintaining lower-body strength",
         "serves": null
       },
@@ -494,7 +494,7 @@
           "average_pace_sec_per_km": 397,
           "body_stress": "lower",
           "completion": "completed",
-          "cost": "easy",
+          "cost": "moderate",
           "date": "2026-08-11",
           "distance_km": 8.0,
           "duration_minutes": 53,
@@ -513,7 +513,7 @@
           "average_pace_sec_per_km": 420,
           "body_stress": "lower",
           "completion": "completed",
-          "cost": "moderate",
+          "cost": "easy",
           "date": "2026-08-16",
           "distance_km": 12.0,
           "duration_minutes": 84,
@@ -1035,7 +1035,7 @@
         {
           "delivery_state": "not_published",
           "external_id": null,
-          "match_status": "completed",
+          "match_status": "planned",
           "publish_supported": true,
           "scheduled_date": "2026-08-16",
           "session_id": "run-long-01",
@@ -1127,7 +1127,7 @@
         "plan_id": "fixture-plan-001",
         "schema_version": "1.0",
         "status": "active",
-        "version": 2,
+        "version": 1,
         "week": {
           "intent": "Protect Thursday quality while maintaining two strength exposures",
           "sessions": [
@@ -1429,7 +1429,7 @@
                 "description": "Shorten to 40 minutes at easy effort"
               },
               "hard": false,
-              "match_status": "completed",
+              "match_status": "planned",
               "plan": {
                 "kind": "time_axis",
                 "name": "12km easy run",
@@ -1464,19 +1464,12 @@
         }
       },
       "plan_id": "fixture-plan-001",
-      "plan_version": 2,
+      "plan_version": 1,
       "present": true
     },
     "reconciliation": {
       "ambiguous": [],
-      "applied": [
-        {
-          "event_id": "evt-20260816-reconcile-run-long-01",
-          "idempotent_replay": false,
-          "session_id": "run-long-01",
-          "version": 2
-        }
-      ],
+      "applied": [],
       "dry_run": false,
       "status": "passed",
       "unmatched_planned": [

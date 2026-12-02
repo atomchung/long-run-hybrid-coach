@@ -87,12 +87,18 @@ INITIATIVES = {"proactive", "reactive"}
 # values stay so doctor-store can revalidate stored events.
 DAILY_ACTIONS = {"keep", "reduce", "move", "replace", "rest", "human_review"}
 ACTIONABLE_MATCH_STATUSES = {"planned", "moved", "replaced"}
-# Provider pairing and product ownership also carry evidence for calendar delivery.
+# The two ways an activity may be attached to a planned session firmly enough to
+# reconcile it. "matched" is the provider's own pairing; "owned" is the product's
+# evidence that it delivered the session and that the day admits one reading. Both are
+# defined by ``context_core._match_actuals_to_plan``; the rules the "owned" tier rests on
+# live here so the matcher and the reconcile gate cannot drift apart.
 ATTACHED_MATCH_CONFIDENCES = {"matched", "owned"}
-RECONCILABLE_MATCH_CONFIDENCES = ATTACHED_MATCH_CONFIDENCES | {"same_day"}
-# The duration band qualifies the stronger ownership evidence used by calendar
-# delivery and per-step analysis. A unique same-day match can record completion
-# independently of that band.
+REVIEW_MATCH_CONFIDENCES = ATTACHED_MATCH_CONFIDENCES | {"athlete_confirmed", "probable", "same_day"}
+# The duration band an ownership-backed attachment must fall inside. Wide on the upper
+# side on purpose -- training past the prescription is still that session, and how far
+# past is the coach's judgment, not this rule's. The lower bound is the one doing real
+# work: a 15-minute shakeout is not the 55-minute quality session it shares a date with,
+# and calling it one would report a session as trained that was not.
 OWNED_DURATION_MIN_RATIO = 0.5
 OWNED_DURATION_MAX_RATIO = 2.0
 REASON_CODES = {
@@ -548,7 +554,8 @@ def _finite_number(value: Any) -> float | None:
 def owned_duration_within_band(planned_minutes: Any, actual_minutes: Any) -> bool:
     """Whether an actual's duration keeps it inside the ownership-backed band.
 
-    Unknown duration on either side supplies no evidence for the stronger ownership tier.
+    Unknown duration on either side is not a pass: an attachment that auto-writes a
+    completion must rest on observed numbers, never on a missing one read as agreement.
     """
     planned = _finite_number(planned_minutes)
     actual = _finite_number(actual_minutes)
@@ -2421,7 +2428,7 @@ def validate_coach_context(context: dict[str, Any]) -> dict[str, Any]:
         # which is what keeps a duplicate-id row (whose reading is nowhere else)
         # free to stay whole beside the reduced one.
         reducible = (
-            actual.get("match_confidence") in ATTACHED_MATCH_CONFIDENCES
+            actual.get("match_confidence") in ("matched", "owned")
             and actual.get("planned_session_id") in reducible_session_ids
         )
         if reducible:
@@ -2448,7 +2455,7 @@ def validate_coach_context(context: dict[str, Any]) -> dict[str, Any]:
             _nonempty(actual.get("planned_session_id"), f"{field}.planned_session_id", errors)
         _enum(
             actual.get("match_confidence"), f"{field}.match_confidence",
-            RECONCILABLE_MATCH_CONFIDENCES | {"athlete_confirmed", "probable", "unmatched", "unknown"}, errors,
+            REVIEW_MATCH_CONFIDENCES | {"unmatched", "unknown"}, errors,
         )
         # Null is a real value for these three on an actual, not a missing field: the
         # builders classify running by the athlete's own threshold and strength by what
@@ -2650,7 +2657,7 @@ def validate_coach_context(context: dict[str, Any]) -> dict[str, Any]:
         _enum(
             activity.get("match_confidence"),
             f"{field}.activity.match_confidence",
-            RECONCILABLE_MATCH_CONFIDENCES | {"athlete_confirmed", "probable"},
+            REVIEW_MATCH_CONFIDENCES,
             errors,
         )
         _integer_or_null(
@@ -4400,27 +4407,37 @@ def _check_change_is_material(
     )
 
 
-def _unpaired_attachment_backed(
+def _ownership_backed(
     context: dict[str, Any],
     plan: dict[str, Any],
     session: dict[str, Any],
     actual: dict[str, Any],
 ) -> bool:
-    """Verify a unique same-sport pair on the day and any claimed ownership."""
-    confidence = actual.get("match_confidence")
-    if confidence not in {"owned", "same_day"}:
+    """Re-derive the "owned" attachment from the context, rather than trusting its label.
+
+    The matcher writes ``match_confidence`` and this gate must be able to refuse a
+    hand-built event that simply claims it. So every condition is recomputed here from
+    the same two artifacts the matcher had: the day must hold exactly one activity of
+    that sport and exactly one planned session of that sport, the product must have
+    delivered that session, the provider must not have paired the activity to some other
+    event, and the duration must sit inside the stated band.
+
+    What this does not claim: that the athlete executed the prescription as written.
+    Ownership plus an unambiguous day says the session was trained; how well is the
+    coach's judgment, read from the actual's own numbers.
+    """
+    if actual.get("match_confidence") != "owned":
         return False
     paired_event_id = actual.get("paired_event_id")
     if paired_event_id is not None and str(paired_event_id):
+        return False
+    if not product_delivered(session):
         return False
     date = session.get("scheduled_date")
     sport = session.get("sport")
     if actual.get("date") != date or actual.get("sport") != sport:
         return False
-    if confidence == "owned" and not (
-        product_delivered(session)
-        and owned_duration_within_band(session.get("planned_minutes"), actual.get("duration_minutes"))
-    ):
+    if not owned_duration_within_band(session.get("planned_minutes"), actual.get("duration_minutes")):
         return False
 
     actuals = context.get("recent_actuals")
@@ -4726,7 +4743,7 @@ def _check_reconcile_semantics(
     up as a reconciliation and pass. So the reason code buys deterministic limits: one
     bound session, only its match_status may move, only actionable -> completed, and the
     context must actually contain the attached completed actual being recorded --
-    attached by provider identity, product ownership, or a unique same-day match. Anything
+    attached by provider identity, or by product ownership re-derived here. Anything
     more is a coaching decision and must say so with a coaching reason code.
 
     Scope, stated plainly: these fences bind events that carry this reason code -- which
@@ -4798,8 +4815,10 @@ def _check_reconcile_semantics(
             "coaching decisions"
         )
 
-    # An unpaired attachment has to satisfy the same-day evidence again at write time.
-    # Date is not an identity field for the provider path: Intervals may
+    # The backing actual must not just name the session -- it must carry either the
+    # provider identity of the product-owned event, or the product's own ownership
+    # evidence re-derived here from the context rather than trusted from the label the
+    # matcher wrote. Date is not an identity field for the provider path: Intervals may
     # pair a workout completed after it was moved. The matcher is one-to-one, so two
     # attached actuals claiming one session is conflicting data; the proposer refuses to
     # write it, and this gate must refuse a hand-built event in the same situation rather
@@ -4812,7 +4831,7 @@ def _check_reconcile_semantics(
         for actual in (actuals if isinstance(actuals, list) else [])
         if isinstance(actual, dict)
         and actual.get("planned_session_id") == session_id
-        and actual.get("match_confidence") in RECONCILABLE_MATCH_CONFIDENCES
+        and actual.get("match_confidence") in ATTACHED_MATCH_CONFIDENCES
     ]
     backing = [
         actual
@@ -4821,7 +4840,7 @@ def _check_reconcile_semantics(
         and actual.get("sport") == session.get("sport")
         and (
             (external_id is not None and str(actual.get("paired_event_id")) == str(external_id))
-            or _unpaired_attachment_backed(context, after, session, actual)
+            or _ownership_backed(context, after, session, actual)
         )
     ]
     if len(claiming) > 1:
@@ -4833,8 +4852,7 @@ def _check_reconcile_semantics(
         errors.append(
             f"no completed actual in context.recent_actuals backs reconciling session "
             f"{session_id}: it must share the session's sport and carry either the paired "
-            f"provider event or product ownership of an unambiguous day or be the "
-            f"only unpaired same-sport match that day"
+            f"provider event or product ownership of an unambiguous day"
     )
 
 

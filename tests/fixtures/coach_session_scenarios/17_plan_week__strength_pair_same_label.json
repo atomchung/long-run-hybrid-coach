@@ -71,11 +71,8 @@
         {
           "baseline": 150,
           "field": "easy_hr_ceiling",
-          "observations": 1,
-          "observed": {
-            "average_hr_high": 140.0,
-            "average_hr_low": 140.0
-          },
+          "observations": 0,
+          "observed": null,
           "window_end": "2026-08-31",
           "window_start": "2026-07-21"
         },
@@ -347,21 +344,21 @@
           "date": "2026-08-25",
           "session_id": "run-easy-03",
           "sport": "running",
-          "status": "completed"
+          "status": "planned"
         },
         {
           "cost": "hard",
           "date": "2026-08-27",
           "session_id": "run-quality-03",
           "sport": "running",
-          "status": "completed"
+          "status": "planned"
         },
         {
           "cost": "moderate",
           "date": "2026-08-30",
           "session_id": "run-long-03",
           "sport": "running",
-          "status": "completed"
+          "status": "planned"
         }
       ],
       "cycle_sessions": [
@@ -524,7 +521,7 @@
           "cost": "easy",
           "cycle_start": "2026-08-10",
           "date": "2026-08-25",
-          "match_status": "completed",
+          "match_status": "planned",
           "planned_minutes": 56,
           "prescription": "Easy run 8公里 配速 6:30-7:00/km",
           "session_id": "run-easy-03",
@@ -547,7 +544,7 @@
           "cost": "hard",
           "cycle_start": "2026-08-10",
           "date": "2026-08-27",
-          "match_status": "completed",
+          "match_status": "planned",
           "planned_minutes": 60,
           "prescription": "Warm-up 12分\n5趟：Interval 1公里 配速 6:00/km、Jog recovery 2分\nCool-down 8分",
           "session_id": "run-quality-03",
@@ -570,7 +567,7 @@
           "cost": "moderate",
           "cycle_start": "2026-08-10",
           "date": "2026-08-30",
-          "match_status": "completed",
+          "match_status": "planned",
           "planned_minutes": 86,
           "prescription": "Easy run 12公里 配速 6:40-7:10/km",
           "session_id": "run-long-03",
@@ -609,7 +606,7 @@
         "measurement": null,
         "measurement_protocol": "Repeat the same controlled 5K route in comparable conditions at Day 0 and Day 28",
         "plan_id": "fixture-plan-001",
-        "plan_version": 6,
+        "plan_version": 3,
         "primary_goal": "threshold — improve repeatable 5K performance while maintaining lower-body strength",
         "serves": null
       },
@@ -766,7 +763,7 @@
           "average_pace_sec_per_km": 405,
           "body_stress": "lower",
           "completion": "completed",
-          "cost": "easy",
+          "cost": "moderate",
           "date": "2026-08-25",
           "distance_km": 8.0,
           "duration_minutes": 54,
@@ -1303,7 +1300,7 @@
         {
           "delivery_state": "not_published",
           "external_id": null,
-          "match_status": "completed",
+          "match_status": "planned",
           "publish_supported": true,
           "scheduled_date": "2026-08-25",
           "session_id": "run-easy-03",
@@ -1313,7 +1310,7 @@
         {
           "delivery_state": "not_published",
           "external_id": null,
-          "match_status": "completed",
+          "match_status": "planned",
           "publish_supported": true,
           "scheduled_date": "2026-08-27",
           "session_id": "run-quality-03",
@@ -1323,7 +1320,7 @@
         {
           "delivery_state": "not_published",
           "external_id": null,
-          "match_status": "completed",
+          "match_status": "planned",
           "publish_supported": true,
           "scheduled_date": "2026-08-30",
           "session_id": "run-long-03",
@@ -1395,7 +1392,7 @@
         "plan_id": "fixture-plan-001",
         "schema_version": "1.0",
         "status": "active",
-        "version": 6,
+        "version": 3,
         "week": {
           "intent": "Hold the running rhythm; strength continues on the athlete's own schedule",
           "sessions": [
@@ -1413,7 +1410,7 @@
                 "description": "Shorten while retaining easy effort"
               },
               "hard": false,
-              "match_status": "completed",
+              "match_status": "planned",
               "plan": {
                 "kind": "time_axis",
                 "name": "8km easy run",
@@ -1457,7 +1454,7 @@
                 "description": "Replace with 30 minutes easy when multi-signal recovery is down"
               },
               "hard": true,
-              "match_status": "completed",
+              "match_status": "planned",
               "plan": {
                 "kind": "time_axis",
                 "name": "5x1000m threshold",
@@ -1540,7 +1537,7 @@
                 "description": "Shorten to 40 minutes at easy effort"
               },
               "hard": false,
-              "match_status": "completed",
+              "match_status": "planned",
               "plan": {
                 "kind": "time_axis",
                 "name": "12km easy run",
@@ -1575,31 +1572,12 @@
         }
       },
       "plan_id": "fixture-plan-001",
-      "plan_version": 6,
+      "plan_version": 3,
       "present": true
     },
     "reconciliation": {
       "ambiguous": [],
-      "applied": [
-        {
-          "event_id": "evt-20260825-reconcile-run-easy-03",
-          "idempotent_replay": false,
-          "session_id": "run-easy-03",
-          "version": 4
-        },
-        {
-          "event_id": "evt-20260827-reconcile-run-quality-03",
-          "idempotent_replay": false,
-          "session_id": "run-quality-03",
-          "version": 5
-        },
-        {
-          "event_id": "evt-20260830-reconcile-run-long-03",
-          "idempotent_replay": false,
-          "session_id": "run-long-03",
-          "version": 6
-        }
-      ],
+      "applied": [],
       "dry_run": false,
       "status": "passed",
       "unmatched_planned": []

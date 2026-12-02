@@ -1150,7 +1150,7 @@ class GatewaySessionTests(GatewayTestCase):
         self.assertEqual({"not_published"}, states)
         self.assertNotIn("garmin", json.dumps(payload["delivery"]).lower())
 
-    def test_a_unique_same_day_run_and_lift_complete_with_both_durations(self):
+    def test_unique_same_day_candidates_are_available_for_review_without_a_write_or_question(self):
         plan = publishable_plan()
         run = next(row for row in plan["week"]["sessions"] if row["session_id"] == "run-easy-01")
         run.update(match_status="planned", planned_minutes=40)
@@ -1158,7 +1158,7 @@ class GatewaySessionTests(GatewayTestCase):
         run["prescription"] = "Easy run 6公里 配速 6:30-7:00/km"
         lift = next(row for row in plan["week"]["sessions"] if row["session_id"] == "strength-upper-01")
         lift["planned_minutes"] = 45
-        owner_id = self.seed_owner(TOKEN_B, athlete_id="i2", plan=plan)
+        self.seed_owner(TOKEN_B, athlete_id="i2", plan=plan)
         self.now = NOW + dt.timedelta(days=2)
         self.fake.activities = [
             {
@@ -1175,21 +1175,44 @@ class GatewaySessionTests(GatewayTestCase):
 
         self.assertEqual(200, status, payload)
         self.assertEqual([], payload["reconciliation"]["ambiguous"])
-        self.assertEqual(
-            ["run-easy-01", "strength-upper-01"],
-            [entry["session_id"] for entry in payload["reconciliation"]["applied"]],
-        )
+        self.assertEqual([], payload["reconciliation"]["applied"])
+        self.assertEqual(1, payload["plan_state"]["plan_version"])
         rows = {row["session_id"]: row for row in payload["context"]["cycle_sessions"]}
-        stored = read_current_plan(self.owner_dir(owner_id))["current_plan"]
-        sessions = {session["session_id"]: session for session in stored["week"]["sessions"]}
+        unmatched = {row["session_id"] for row in payload["reconciliation"]["unmatched_planned"]}
         for sid, planned, actual in (("run-easy-01", 40, 37), ("strength-upper-01", 45, 62)):
             with self.subTest(session_id=sid):
-                self.assertEqual("completed", sessions[sid]["match_status"])
+                self.assertNotIn(sid, unmatched)
+                self.assertEqual("planned", rows[sid]["match_status"])
                 self.assertEqual(planned, rows[sid]["planned_minutes"])
                 self.assertEqual(actual, rows[sid]["activity"]["duration_minutes"])
                 self.assertEqual("same_day", rows[sid]["activity"]["match_confidence"])
-        _, refreshed = self.route("session", body={"read": "all"}, token=TOKEN_B)
-        self.assertEqual([], refreshed["reconciliation"]["applied"])
+
+    def test_one_short_run_and_three_same_day_runs_remain_actual_training(self):
+        plan = publishable_plan()
+        run = next(row for row in plan["week"]["sessions"] if row["session_id"] == "run-easy-01")
+        run.update(match_status="planned", planned_minutes=55)
+        self.seed_owner(TOKEN_B, athlete_id="i2", plan=plan)
+        activities = [
+            {
+                "id": f"i618-segment-{hour}", "type": "Run", "start_date_local": f"2026-08-11T{hour:02}:00:00",
+                "moving_time": 15 * 60, "distance": 2050, "average_speed": 2050 / (15 * 60),
+            }
+            for hour in (5, 6, 7)
+        ]
+        for count, expected_candidates in ((1, 0), (3, 1)):
+            with self.subTest(activity_count=count):
+                self.fake.activities = activities[:count]
+                status, payload = self.route("session", body={"read": "all"}, token=TOKEN_B)
+
+                self.assertEqual(200, status, payload)
+                self.assertEqual([], payload["reconciliation"]["applied"])
+                self.assertEqual(expected_candidates, len(payload["reconciliation"]["ambiguous"]))
+                self.assertEqual(1, payload["plan_state"]["plan_version"])
+                actuals = payload["context"]["recent_actuals"]
+                self.assertEqual([15] * count, [row["duration_minutes"] for row in actuals])
+                session = next(row for row in payload["context"]["cycle_sessions"] if row["session_id"] == "run-easy-01")
+                self.assertEqual("planned", session["match_status"])
+                self.assertEqual(55, session["planned_minutes"])
 
     def test_revoked_token_fails_explicitly_and_leaves_plan_state_untouched(self):
         before = self.snapshot(self.state_dir)

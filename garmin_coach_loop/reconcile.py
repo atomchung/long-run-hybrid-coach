@@ -9,9 +9,11 @@ nothing wrote the result back, which is exactly how a plan went two days stale a
 
 This module closes that gap deterministically and narrowly:
 
-- only a completed actual attached by provider pairing, ownership, or a unique
-  same-day, same-sport match is written;
-- ``probable`` matches and non-completed completions are reported, never guessed;
+- only an attached actual (``match_confidence`` in ``ATTACHED_MATCH_CONFIDENCES`` -- the
+  provider's own pairing, or the product's ownership of an unambiguous day) with
+  ``completion == "completed"`` is written;
+- ``same_day`` is evidence for the coach's review. It neither updates the plan
+  nor creates a confirmation item. ``probable`` pairs can be resolved explicitly;
 - unmatched actionable sessions keep their current status and are listed;
 - every write is one ``planned_actual_reconciled`` DecisionEvent per session, riding the
   same review_week/adjust shape a human reconciliation already used (store commit 7),
@@ -45,7 +47,7 @@ from .context_core import MATCH_STATUS_TO_CALENDAR_STATUS
 from .store import StateStoreError, apply_decision, history_store, status_store
 from .validation import (
     ACTIONABLE_MATCH_STATUSES,
-    RECONCILABLE_MATCH_CONFIDENCES,
+    ATTACHED_MATCH_CONFIDENCES,
     activity_match_event_id,
     validate_bundle,
 )
@@ -138,11 +140,9 @@ def propose_reconciliation(
 
     Returns ``{"proposals": [...], "ambiguous": [...], "unmatched_planned": [...]}``.
     A proposal pairs one actionable session with the single attached completed actual
-    that backs it. Ambiguous entries (probable matches, or attached-but-not-completed
-    completions such as partial) carry a reason and are never written. A probable match
-    also carries the session's own date, sport and planned minutes beside the actual's
-    duration (issue #30) -- enough for a one-sentence question without a second lookup
-    by id; the write it would take stays exactly as gated as before.
+    that backs it. Ambiguous entries carry facts for review or an optional explicit
+    resolution. A unique same-day candidate stays beside the prescription in context
+    without creating a reconciliation item.
     """
     sessions = (plan.get("week") or {}).get("sessions") or []
     actuals = context.get("recent_actuals") or []
@@ -167,6 +167,7 @@ def propose_reconciliation(
     }
     week_session_ids = set(sessions_by_id)
     by_session: dict[str, list[dict[str, Any]]] = {}
+    review_candidates: set[str] = set()
     ambiguous: list[dict[str, Any]] = []
     for actual in actuals:
         if not isinstance(actual, dict):
@@ -179,19 +180,17 @@ def propose_reconciliation(
             plan["plan_id"], sid, actual.get("activity_id"), confirmed=False
         ) in denied_event_ids:
             continue
-        if confidence in RECONCILABLE_MATCH_CONFIDENCES:
+        if confidence in ATTACHED_MATCH_CONFIDENCES:
             by_session.setdefault(sid, []).append(actual)
+        elif confidence == "same_day":
+            review_candidates.add(sid)
         elif confidence == "probable" and sid not in settled:
             session = sessions_by_id[sid]
             ambiguous.append(
                 {
                     "session_id": sid,
                     "activity_id": actual.get("activity_id"),
-                    "reason": "match_confidence is probable; a human confirms, this tool does not guess",
-                    # What a one-sentence question needs and nothing more -- "Tuesday's
-                    # 45-minute easy run, is this the 40-minute run that came back?" --
-                    # without asking the reader to cross-reference session_id/activity_id
-                    # against the rest of the context first.
+                    "reason": "same-day candidate; exact activity linkage is unverified",
                     "scheduled_date": session.get("scheduled_date"),
                     "sport": session.get("sport"),
                     "planned_minutes": session.get("planned_minutes"),
@@ -234,9 +233,8 @@ def propose_reconciliation(
                     "reason": "attached actual exists but its completion is not completed",
                 }
             )
-        elif any(entry.get("session_id") == sid for entry in ambiguous):
-            # A probable match already put this session in ambiguous -- listing it as
-            # "unmatched" too would claim two contradictory things about one session.
+        elif sid in review_candidates or any(entry.get("session_id") == sid for entry in ambiguous):
+            # Review candidates are already visible beside the prescription.
             continue
         else:
             unmatched_planned.append({"session_id": sid, "scheduled_date": session.get("scheduled_date")})
@@ -257,12 +255,11 @@ def build_reconcile_bundle(
     activity_id = actual.get("activity_id", "unknown-activity")
     actual_date = actual.get("date", "unknown-date")
     duration = actual.get("duration_minutes")
-    before_session = next(
-        session
+    before_status = next(
+        session.get("match_status")
         for session in plan["week"]["sessions"]
         if session.get("session_id") == session_id
     )
-    before_status = before_session.get("match_status")
 
     after = copy.deepcopy(plan)
     after["version"] = plan["version"] + 1
@@ -277,14 +274,15 @@ def build_reconcile_bundle(
     ]
     provider = provider_sources[0] if provider_sources else "unknown-source"
 
-    planned_minutes = before_session.get("planned_minutes")
-    planned_text = f"{planned_minutes} 分鐘" if planned_minutes is not None else "時長未指定"
-    actual_text = f"{duration} 分鐘" if duration is not None else "時長未回報"
-    basis_text = {
-        "matched": "provider 已配對",
-        "owned": "產品交付的課表,當天該類型唯一",
-        "same_day": "同日同運動只有一堂計畫課及一筆活動",
-    }[actual["match_confidence"]]
+    duration_text = f"{duration} 分鐘" if duration is not None else "時長未回報"
+    # The event says which evidence backed the write. "Reconciled" alone would read the
+    # same for a provider pairing and for the product's own ownership evidence, and a
+    # later review has to be able to tell those apart.
+    basis_text = (
+        "provider 已配對"
+        if actual.get("match_confidence") == "matched"
+        else "產品交付的課表,當天該類型唯一"
+    )
     event = {
         "schema_version": "1.0",
         "event_id": f"evt-{str(actual_date).replace('-', '')}-reconcile-{session_id}",
@@ -303,7 +301,7 @@ def build_reconcile_bundle(
                 "field": f"recent_actuals.{session_id}",
                 "observation": (
                     f"activity {activity_id} matched {session_id}:completed,"
-                    f"計畫 {planned_text},實際 {actual_text},日期 {actual_date},依據 {basis_text}"
+                    f"{duration_text},日期 {actual_date},依據 {basis_text}"
                 ),
             },
             # The activity as a field, the way a probable match's event names it, so a
@@ -323,7 +321,7 @@ def build_reconcile_bundle(
         "change": {
             "before": f"{session_id} match_status = {before_status}",
             "after": f"{session_id} match_status = completed",
-            "summary": f"對帳:{session_id} 已由活動 {activity_id} 完成,僅記錄事實不改處方",
+            "summary": f"對帳:{session_id} 已由 matched 活動 {activity_id} 完成,僅記錄事實不改處方",
         },
         "goal_effect": {
             "week": f"{session_id} 記為已完成;本週處方與結構未變",

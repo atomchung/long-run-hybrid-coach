@@ -2451,8 +2451,8 @@ class PlannedActualMatchingTests(unittest.TestCase):
         matched = result[0]
         self.assertEqual("run-test-01", matched["planned_session_id"])
         self.assertEqual("same_day", matched["match_confidence"])
-        self.assertEqual("threshold", matched["adaptation"])
-        self.assertEqual("hard", matched["cost"])
+        self.assertEqual("aerobic_base", matched["adaptation"])
+        self.assertEqual("easy", matched["cost"])
         self.assertEqual("lower", matched["body_stress"])
         # The input list itself must never be mutated in place.
         self.assertEqual("unmatched", actuals[0]["match_confidence"])
@@ -2541,8 +2541,8 @@ class PlannedActualMatchingTests(unittest.TestCase):
         matched = result[0]
         self.assertEqual("run-b", matched["planned_session_id"])
         self.assertEqual("probable", matched["match_confidence"])
-        self.assertEqual("threshold", matched["adaptation"])
-        self.assertEqual("hard", matched["cost"])
+        self.assertEqual("aerobic_base", matched["adaptation"])
+        self.assertEqual("easy", matched["cost"])
 
     def test_no_candidate_stays_unmatched_and_keeps_derived_classification(self):
         # Only a strength session exists that day -- the running actual has zero
@@ -2584,7 +2584,7 @@ class PlannedActualMatchingTests(unittest.TestCase):
 
         self.assertEqual("run-only", by_id["act-close"]["planned_session_id"])
         self.assertEqual("probable", by_id["act-close"]["match_confidence"])
-        self.assertEqual("threshold", by_id["act-close"]["adaptation"])
+        self.assertEqual("aerobic_base", by_id["act-close"]["adaptation"])
 
         self.assertIsNone(by_id["act-far"]["planned_session_id"])
         self.assertEqual("unmatched", by_id["act-far"]["match_confidence"])
@@ -2609,7 +2609,7 @@ class PlannedActualMatchingTests(unittest.TestCase):
         self.assertEqual("run-test-01", attached["planned_session_id"])
         self.assertEqual("same_day", attached["match_confidence"])
         self.assertIsNone(attached["paired_event_id"])
-        self.assertEqual("threshold", attached["adaptation"])
+        self.assertEqual("aerobic_base", attached["adaptation"])
 
     def test_large_duration_gap_among_many_still_only_selects_a_probable_candidate(self):
         plan_sessions = [

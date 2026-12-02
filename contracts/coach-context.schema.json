@@ -1246,7 +1246,7 @@
           ]
         },
         "match_confidence": {
-          "description": "'same_day' attaches the only completed activity and the only planned session of that sport on the same day. It does not establish provider pairing or how closely the activity followed the prescription.",
+          "description": "'same_day' offers the only activity beside the only planned session of that sport on that day for review. Use the measured activity and the athlete's account to judge execution. This candidate leaves PlanState untouched and creates no confirmation item.",
           "enum": [
             "matched",
             "owned",
@@ -1434,7 +1434,7 @@
       }
     },
     "cycle_session": {
-      "description": "One session this cycle prescribed whose day has passed, rebuilt from the commit chain, with whatever came back for it beside the prescription. Rest days are not in it. A record for the coach to read: no completion percentage, and no status derived from a ratio. 'Planned but not done' is this record read for an absent activity; 'started but unfinished' is the same row read against the prescription. Per-set strength truth is not copied here — it stays in strength_execution, joined by date. A row from before the previous week may omit the attached activity's id; session_id still names the session, and every row carries what it prescribed.",
+      "description": "One prescribed session whose day has passed, rebuilt from the commit chain, with the activity evidence available beside the prescription. Rest days are excluded. Assess execution against the training goal using the activity and the athlete's account. An absent activity leaves execution unknown. Per-set strength evidence is in strength_execution, joined by date. A row from before the previous week may omit the activity_id. Every row still names the session and its prescription.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -1515,7 +1515,7 @@
           ]
         },
         "activity_evidence": {
-          "description": "Why the activity is what it is. Only 'none_found' -- this build read that day and nothing of that sport attached -- is evidence about the athlete. 'other_activity_same_day' means that sport was trained that day but attached to another session or to none, a matching question and not a missed session. 'athlete_reported' means no device recorded it and the athlete says they trained it, which is training: the watch being off or failing to sync is the ordinary reason a session is missing. It does not say the prescription was completed. 'athlete_confirmed_not_trained' means the athlete answered for this session by name and said it did not happen; it is their statement and never an inference from an absence, nothing in the product asks them for it, and match_status reads 'missed' on the strength of it. 'outside_evidence_window' means the day is older than anything this build read. recorded_not_read is an earlier cycle's session whose recorded activity is not in this read: it was settled, and its run is not here now.",
+          "description": "'attached' places an activity beside the prescription; match_confidence gives the basis. 'none_found' means the provider read found no matching activity and the outcome is unknown. 'other_activity_same_day' means the sport was trained and this session's execution is still uncertain. 'athlete_reported' is training the athlete stated without a device record. 'athlete_confirmed_not_trained' is an explicit statement that this session did not happen; match_status reads 'missed' on that basis. 'outside_evidence_window' means the date was outside this read. 'recorded_not_read' means an earlier cycle's linked activity is absent from this read.",
           "enum": [
             "attached",
             "athlete_confirmed_not_trained",
@@ -1544,7 +1544,7 @@
       }
     },
     "cycle_session_activity": {
-      "description": "The activity attached to this session -- its whole reading, not a pointer: for a provider or ownership attachment the matching recent_actuals row is reduced to its reconciliation identity, so a measurement absent here is absent from the context. distance_km, average_pace_sec_per_km, elevation_gain_m and session_label appear by applicability -- distance, pace and elevation are not things a strength session has, and a session label is the provider's name for a strength or mobility session -- unless a value was measured anyway. activity_id appears on current- and previous-week rows only. match_confidence carries the basis for the attachment; 'same_day' is the only activity and only planned session of that sport on the date, 'probable' is a candidate that needs confirmation, and 'athlete_confirmed' is an explicit athlete pairing.",
+      "description": "The activity read beside this session. For a provider or ownership attachment the matching recent_actuals row is reduced to its reconciliation identity. Distance, pace, elevation and session_label appear by applicability or when measured. activity_id appears on current- and previous-week rows only. match_confidence states the basis: 'same_day' is a unique date-and-sport candidate for review, 'probable' is a candidate with uncertain linkage, and 'athlete_confirmed' is an explicit athlete pairing.",
       "type": "object",
       "additionalProperties": false,
       "required": [
