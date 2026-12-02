@@ -254,7 +254,10 @@ _OUTLOOK_WEEK: dict[str, Any] = {
     "properties": {
         "week_start": {
             "type": "string",
-            "description": "ISO date, exactly seven days after the week before it.",
+            "description": (
+                "ISO date: the cycle's start plus 7, 14 and 21 days, in order. Weeks count "
+                "from the day the cycle starts, whatever weekday that is."
+            ),
         },
         "intent": {"type": "string", "description": "What this week is for."},
         "key_sessions": {
@@ -685,7 +688,8 @@ _COACH_CHANGE_REQUEST: dict[str, Any] = {
             "description": (
                 "Send only the cycle fields that change; everything else is kept. A first "
                 "plan has nothing to keep: send start, primary_adaptation, planned_evidence, "
-                "adjust_conditions, stop_conditions and outlook."
+                "adjust_conditions, stop_conditions and outlook. A cycle may start on any "
+                "day, usually today, and runs 28 days: end is start plus 27 days."
             ),
             "properties": {
                 "start": {"type": "string"},

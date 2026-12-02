@@ -2764,6 +2764,30 @@ class GatewayInitializationTests(GatewayTestCase):
             self.assertIn(field, cycle)
         self.assertIn("A first plan leaves start out", _COACH_CHANGE_REQUEST["properties"]["week"]["description"])
 
+    def test_a_cycle_starts_on_any_day_and_its_weeks_count_from_that_day(self):
+        """The rule the schema states, held against the validator: a cycle that starts on a
+        Sunday has outlook weeks on the following Sundays, and Monday weeks -- the habit
+        that cost a refused first plan -- are refused with the dates it wanted."""
+        from garmin_coach_loop import plan_init
+        from garmin_coach_loop.mcp_transport import _COACH_CHANGE_REQUEST, _OUTLOOK_WEEK
+
+        cycle_text = _COACH_CHANGE_REQUEST["properties"]["cycle"]["description"]
+        self.assertIn(f"end is start plus {plan_init.CYCLE_DAYS - 1} days", cycle_text)
+        self.assertIn("plus 7, 14 and 21 days", _OUTLOOK_WEEK["properties"]["week_start"]["description"])
+
+        def with_outlook(starts):
+            request = copy.deepcopy(ONBOARDING)
+            request["cycle"]["start"] = "2026-08-16"  # a Sunday
+            for week, start in zip(request["cycle"]["outlook"], starts):
+                week["week_start"] = start
+            return request
+
+        status, payload = self.prepare(with_outlook(["2026-08-23", "2026-08-30", "2026-09-06"]))
+        self.assertEqual(200, status, payload)
+        status, payload = self.prepare(with_outlook(["2026-08-24", "2026-08-31", "2026-09-07"]))
+        self.assertEqual(400, payload.get("status_code", status), payload)
+        self.assertIn("2026-08-23, 2026-08-30, 2026-09-06", str(payload.get("detail")))
+
     def test_a_first_plan_still_refuses_a_malformed_serves(self):
         """The false-positive control: the list is checked as it is on a change."""
         for serves, words in ((["半馬", "半馬"], "must not repeat"), ("半馬", "serves")):
