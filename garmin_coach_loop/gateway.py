@@ -2587,9 +2587,10 @@ _FIRST_PLAN_ASK = (
 # their own answers, and a default plan beside the questions is what lets them try one
 # now. So these reads send the model to the read that drafts it.
 _FIRST_PLAN_READ_TRAINING = (
-    "Answer their question first, then call startCoachSession in this same turn: this "
-    "answer did not read their training, and that call does and says how to ask for what "
-    "is missing beside a default first plan they can try."
+    "Answer their question first. If they asked for a plan or what to train, call "
+    "startCoachSession in this same turn: this answer did not read their training, and "
+    "that call does and says how to ask for what is missing beside a default first plan "
+    "they can try. Otherwise offer replies as one-line answers they can send back."
 )
 
 
@@ -6816,22 +6817,17 @@ class CoachGateway:
         Every field maps by name except the three the two shapes spell differently, and
         the sessions, which lose the operation verb they all share after it is checked.
         `session_id` and `measures` are refused rather than dropped: a first plan has
-        no session to name or to mark as a measurement. Refusing the change-only fields
-        here rather than ignoring them keeps the error a sentence the model can act on
-        instead of a plan quietly missing what it thought it sent.
+        no session to name or to mark as a measurement. The change-only fields --
+        reason_codes, goal_effect, next_review_condition -- are ignored instead: they
+        describe a change, a first plan has nothing before it, and no part of the plan
+        is missing without them. Refusing them cost a first plan a retry for nothing.
 
         Sibling session translation failures are collected: a three-session first week
         with independently wrong operations, or independently forbidden session_id /
         measures, is one refusal, not three round trips (issues #400, #427).
         """
         errors = _Errors()
-        stated = [field for field in CoachGateway.CHANGE_ONLY_FIELDS if field in request]
-        if stated:
-            errors.messages.append(
-                "this account has no plan yet, so change_request may not carry "
-                + ", ".join(stated)
-                + "; a first plan states what it is, not what it changed"
-            )
+        # CHANGE_ONLY_FIELDS are known and never carried below, so a sent one is ignored.
         # Omission supports clients holding the previous catalogue. A declared week
         # scope cannot create a goal and cycle the athlete did not agree to decide.
         if "decision_scope" in request and request["decision_scope"] != "cycle":

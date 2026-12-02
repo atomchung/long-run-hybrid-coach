@@ -2803,6 +2803,45 @@ class GatewayInitializationTests(GatewayTestCase):
                 self.assertEqual(400, payload.get("status_code", status), payload)
                 self.assertIn(words, str(payload.get("detail")))
 
+    def test_a_first_plan_ignores_the_fields_that_describe_a_change(self):
+        """Models sent next_review_condition (and its siblings) on a first plan and were
+        refused for it: a retry for nothing, since a first plan has no earlier plan for
+        them to describe. They are ignored now, and the plan is the one without them."""
+        _, plain = self.prepare()
+        request = copy.deepcopy(ONBOARDING)
+        request["reason_codes"] = ["schedule_or_equipment_changed"]
+        request["goal_effect"] = {"week": "first week", "cycle": "first cycle"}
+        request["next_review_condition"] = "after the first week"
+        status, decorated = self.prepare(request)
+
+        self.assertEqual(200, status, decorated)
+        self.assertEqual("passed", decorated["status"])
+        self.assertEqual(plain["preview"], decorated["preview"])
+
+    def test_a_first_plan_still_refuses_a_context_and_a_session_id(self):
+        """The false-positive control: a context can carry a stated symptom, and a
+        session id names a plan that does not exist, so both are still refused."""
+        status, refused = self.route(
+            "decision_prepare",
+            body={
+                "change_request": as_change_request(ONBOARDING),
+                "context": {"context_id": "made-up"},
+                "publish_new_workouts": False,
+            },
+            token=TOKEN_A,
+        )
+        self.assertEqual(400, refused.get("status_code", status), refused)
+        self.assertIn("no context to pass back", str(refused.get("detail")))
+        request = as_change_request(copy.deepcopy(ONBOARDING))
+        request["sessions"][0]["session_id"] = "running-2026-08-19"
+        status, refused = self.route(
+            "decision_prepare",
+            body={"change_request": request, "publish_new_workouts": False},
+            token=TOKEN_A,
+        )
+        self.assertEqual(400, refused.get("status_code", status), refused)
+        self.assertIn("session_id", str(refused.get("detail")))
+
     def test_a_first_plan_refuses_goal_measurement_rather_than_accepting_it_for_parity(self):
         request = copy.deepcopy(ONBOARDING)
         request["goal"]["measurement"] = {
@@ -3574,7 +3613,9 @@ class GatewayInitializationTests(GatewayTestCase):
                 self.assertEqual(400, status)
                 self.assertIn("operation", payload["detail"])
 
-    def test_a_first_plan_cannot_describe_a_plan_it_is_replacing(self):
+    def test_a_first_plan_ignores_what_would_describe_a_plan_it_is_replacing(self):
+        # Ignored whole, shape included: a first plan has nothing before it to describe,
+        # and refusing the field only cost the model a retry.
         for field, value in (
             ("reason_codes", ["athlete_reported_constraint"]),
             ("goal_effect", {"direction": "unchanged", "note": "n"}),
@@ -3584,8 +3625,7 @@ class GatewayInitializationTests(GatewayTestCase):
                 status, payload = self.prepare_raw(
                     {"change_request": self.change_request(**{field: value})}
                 )
-                self.assertEqual(400, status)
-                self.assertIn(field, payload["detail"])
+                self.assertEqual(200, status, payload)
 
     def test_a_first_plan_cannot_name_a_plan_that_does_not_exist(self):
         for field, value in (("plan_id", "plan-made-up"), ("plan_version", 1)):
@@ -11560,8 +11600,10 @@ class PrePlanObservationTests(GatewayTestCase):
         self.assertEqual(["goal", "training_days"], payload["first_plan"]["missing"])
         self.assertIn("Keep my current rhythm for now", payload["first_plan"]["replies"])
         use = payload["first_plan"]["use"]
-        self.assertIn("call startCoachSession in this same turn", use)
+        self.assertIn("If they asked for a plan or what to train, call startCoachSession", use)
         self.assertIn("a default first plan they can try", use)
+        # Asking whether it is connected is not asking for a plan: the replies stay.
+        self.assertIn("Otherwise offer replies as one-line answers", use)
         self.assertEqual([], self.fake.calls)
         self.assertFalse(self.state_dir.exists())
 

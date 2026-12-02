@@ -557,9 +557,9 @@ _COACH_CHANGE_REQUEST: dict[str, Any] = {
         "by name when one is missing. A change needs summary, reason_codes, evidence, "
         "goal_effect and next_review_condition. A first plan -- after "
         "no_plan_state, with no plan_id -- needs summary, evidence, goal, cycle, "
-        "week.intent and sessions, every session carrying operation \"add\"; it may "
-        "not carry reason_codes, goal_effect or next_review_condition, because there is "
-        "no earlier plan for them to describe."
+        "week.intent and sessions, every session carrying operation \"add\". "
+        "reason_codes, goal_effect and next_review_condition describe a change, so a "
+        "first plan leaves them out; sent anyway, they are ignored."
     ),
     "properties": {
         "decision_scope": DECISION_SCOPE_SCHEMA,
