@@ -22,7 +22,7 @@
         "I'm training for <race or distance> by <date>",
         "I can train on <days>"
       ],
-      "use": "Answer their question first, then in this same reply draft the first plan from their recent training, however little there is, as your recommendation -- say that it is one -- and show its preview; offer replies as one-line ways to change it. Confirming that preview also puts this week's sessions on their calendar: leave publish_new_workouts out unless they say not to send."
+      "use": "Answer their question first, then in this same reply draft the first plan from their recent training, however little there is, as your recommendation -- say that it is one -- and show its preview; offer replies as one-line ways to change it. Confirming that preview also puts this week's remaining sessions on their calendar: leave publish_new_workouts out unless they say not to send."
     },
     "generated_at": "2026-08-13T00:00:00Z",
     "plan_state": {

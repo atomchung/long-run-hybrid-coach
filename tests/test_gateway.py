@@ -2760,20 +2760,25 @@ class GatewayInitializationTests(GatewayTestCase):
         from garmin_coach_loop.mcp_transport import _COACH_CHANGE_REQUEST
 
         cycle = _COACH_CHANGE_REQUEST["properties"]["cycle"]["description"]
-        for field in plan_init._CYCLE_REQUIRED:
-            self.assertIn(field, cycle)
+        required = plan_init._CYCLE_REQUIRED
+        self.assertIn("send " + ", ".join(required[:-1]) + " and " + required[-1], cycle)
         self.assertIn("A first plan leaves start out", _COACH_CHANGE_REQUEST["properties"]["week"]["description"])
 
     def test_a_cycle_starts_on_any_day_and_its_weeks_count_from_that_day(self):
-        """The rule the schema states, held against the validator: a cycle that starts on a
-        Sunday has outlook weeks on the following Sundays, and Monday weeks -- the habit
-        that cost a refused first plan -- are refused with the dates it wanted."""
+        """The rule the schema states, held against the first-plan validator: a cycle that
+        starts on a Sunday has outlook weeks on the following Sundays, and Monday weeks --
+        the habit that cost a refused first plan -- are refused with the dates it wanted.
+        The same sentence counts from the current week's start, which is what a later
+        change is checked against (`test_a_roll_is_a_week_decision_and_takes_the_outlook_
+        with_it` in test_plan_change.py)."""
         from garmin_coach_loop import plan_init
         from garmin_coach_loop.mcp_transport import _COACH_CHANGE_REQUEST, _OUTLOOK_WEEK
 
         cycle_text = _COACH_CHANGE_REQUEST["properties"]["cycle"]["description"]
         self.assertIn(f"end is start plus {plan_init.CYCLE_DAYS - 1} days", cycle_text)
-        self.assertIn("plus 7, 14 and 21 days", _OUTLOOK_WEEK["properties"]["week_start"]["description"])
+        week_start = _OUTLOOK_WEEK["properties"]["week_start"]["description"]
+        self.assertIn("the current week's start plus 7, 14 and 21 days", week_start)
+        self.assertIn("A first plan's current week starts on the cycle's start", week_start)
 
         def with_outlook(starts):
             request = copy.deepcopy(ONBOARDING)
@@ -11417,10 +11422,10 @@ class PrePlanObservationTests(GatewayTestCase):
             ],
             first_plan["replies"],
         )
-        self.assertIn("draft the first plan from their", first_plan["use"])
+        self.assertIn("draft the first plan from their recent training", first_plan["use"])
         self.assertIn("as your recommendation -- say that it is one", first_plan["use"])
         # Confirming the drafted preview also sends this week; only a stated no drops it.
-        self.assertIn("puts this week's sessions on their calendar", first_plan["use"])
+        self.assertIn("puts this week's remaining sessions on their calendar", first_plan["use"])
         self.assertIn("leave publish_new_workouts out unless they say not to send", first_plan["use"])
         # Drafting is still a preview: nothing is written by reading.
         self.assertFalse(self.state_dir.exists())
@@ -11476,7 +11481,7 @@ class PrePlanObservationTests(GatewayTestCase):
             first_plan["replies"],
         )
         self.assertIn("draft a conservative first plan", first_plan["use"])
-        self.assertIn("puts this week's sessions on their calendar", first_plan["use"])
+        self.assertIn("puts this week's remaining sessions on their calendar", first_plan["use"])
         self.assertIn("because nothing is on record", first_plan["use"])
         self.assertIn("where to connect their watch", first_plan["use"])
         # The pointer it defers to arrives in this same answer.

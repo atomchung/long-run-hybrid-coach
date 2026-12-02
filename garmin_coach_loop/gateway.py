@@ -2556,7 +2556,7 @@ def _no_activity_evidence(observations: dict[str, Any]) -> bool:
 # confirming would not send it to the calendar, so the week reached the calendar only after
 # two more messages and four more tool calls. The draft says what confirming does.
 _FIRST_PLAN_CALENDAR = (
-    "Confirming that preview also puts this week's sessions on their calendar: leave "
+    "Confirming that preview also puts this week's remaining sessions on their calendar: leave "
     "publish_new_workouts out unless they say not to send."
 )
 _FIRST_PLAN_REPLIES = {
