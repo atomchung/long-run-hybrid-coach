@@ -464,6 +464,47 @@ class McpAuthenticationTests(McpTestCase):
         self.assertEqual(405, status)
         self.assertEqual("method_not_allowed", payload["error"])
 
+    def test_a_get_without_a_token_names_the_setup_guide(self):
+        """The address pasted into a browser or a fetch tool says where setup starts.
+
+        Still a 405 -- an MCP client opening a stream reads only the status -- and still
+        no challenge, since nothing here asked to be authenticated.
+        """
+        request = urllib.request.Request(self.base_url + "/mcp", method="GET")
+        with self.assertRaises(urllib.error.HTTPError) as caught:
+            urllib.request.urlopen(request, timeout=10)
+        with caught.exception as exc:
+            self.assertEqual(405, exc.code)
+            self.assertNotIn("WWW-Authenticate", dict(exc.headers))
+            payload = json.loads(exc.read())
+        self.assertEqual("method_not_allowed", payload["error"])
+        self.assertEqual("https://paceandstaystrong.com/#setup", payload["setup_guide"])
+        self.assertEqual("https://paceandstaystrong.com/llms.txt", payload["llms_txt"])
+
+    def test_another_wrong_method_carries_no_setup_pointer(self):
+        request = urllib.request.Request(self.base_url + "/healthz", data=b"{}", method="POST")
+        request.add_header("Content-Type", "application/json")
+        with self.assertRaises(urllib.error.HTTPError) as caught:
+            urllib.request.urlopen(request, timeout=10)
+        with caught.exception as exc:
+            self.assertEqual(405, exc.code)
+            payload = json.loads(exc.read())
+        self.assertEqual({"status": "blocked", "error": "method_not_allowed"}, payload)
+
+    def test_the_root_says_what_this_is_and_where_setup_starts(self):
+        """A GET on the root is anonymous, owner-free and reaches no provider."""
+        with urllib.request.urlopen(self.base_url + "/", timeout=10) as response:
+            self.assertEqual(200, response.status)
+            payload = json.loads(response.read())
+        self.assertEqual("Long Run Hybrid Coach", payload["name"])
+        self.assertEqual(f"{self.base_url}/mcp", payload["mcp_endpoint"])
+        self.assertEqual("https://paceandstaystrong.com/#setup", payload["setup_guide"])
+        self.assertEqual(
+            "https://paceandstaystrong.com/zh/#setup", payload["setup_guide_zh_hant"]
+        )
+        self.assertIn("Intervals.icu", payload["about"])
+        self.assertFalse((self.state_root / "owners").exists())
+
 
 # --------------------------------------------------------------------------------------
 # Protocol
@@ -2087,6 +2128,9 @@ class McpDiscoveryTests(McpTestCase):
         self.assertEqual(
             {
                 "resource": f"{self.base_url}/mcp",
+                # RFC 9728's human-readable pair: what this is, and where setup starts.
+                "resource_name": "Long Run Hybrid Coach",
+                "resource_documentation": "https://paceandstaystrong.com/#setup",
                 "authorization_servers": [self.base_url],
                 "bearer_methods_supported": ["header"],
                 # The same four names the authorization server advertises, so a client
@@ -2123,6 +2167,7 @@ class McpDiscoveryTests(McpTestCase):
         self.assertEqual(
             {
                 "issuer": self.base_url,
+                "service_documentation": "https://paceandstaystrong.com/#setup",
                 "authorization_endpoint": f"{self.base_url}/oauth/authorize",
                 "token_endpoint": f"{self.base_url}/oauth/token",
                 "registration_endpoint": f"{self.base_url}/oauth/register",
@@ -2496,6 +2541,24 @@ class McpRegistrationAdmissionTests(McpTestCase):
                 )
                 self.assertEqual(400, status)
                 self.assertEqual({"error": "unauthorized_client"}, json.loads(body))
+        self.assertEqual([], self.fake.calls)
+
+    def test_a_client_metadata_document_url_is_not_a_registration(self):
+        """What the README and the setup guide tell Claude users not to pick.
+
+        Claude's "Use Claude's published identity" presents a URL as the client id
+        instead of registering. This gateway seals its registrations into the id, so a URL
+        opens as nothing -- the reason "Register automatically" is the option that works.
+        """
+        status, _, body = self.request(
+            "GET",
+            self.authorize_url(
+                "https://claude.ai/oauth/mcp-oauth-client-metadata",
+                "https://claude.ai/api/mcp/auth_callback",
+            ),
+        )
+        self.assertEqual(400, status)
+        self.assertEqual({"error": "unauthorized_client"}, json.loads(body))
         self.assertEqual([], self.fake.calls)
 
 
@@ -5398,6 +5461,7 @@ class McpJourneyTests(McpTestCase):
             "plan_id": current["plan_state"]["plan_id"],
             "plan_version": current["plan_state"]["plan_version"],
             "context": {"context_id": current["context"]["context_id"]},
+            "publish_new_workouts": False,
             "change_request": {
                 "summary": "改成完全休息",
                 "reason_codes": ["multi_signal_recovery_down"],

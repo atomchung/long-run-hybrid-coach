@@ -12,6 +12,18 @@
     "context": null,
     "context_id": null,
     "delivery": null,
+    "first_plan": {
+      "missing": [
+        "goal",
+        "training_days"
+      ],
+      "replies": [
+        "Keep my current rhythm for now",
+        "I'm training for <race or distance> by <date>",
+        "I can train on <days>"
+      ],
+      "use": "Answer their question first, then draft the first plan from their recent training as your recommendation -- say that it is one -- and show its preview; offer replies as one-line ways to change it."
+    },
     "generated_at": "2026-08-13T00:00:00Z",
     "plan_state": {
       "current_plan": null,

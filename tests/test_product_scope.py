@@ -332,8 +332,10 @@ class TrainingGatewayTests(unittest.TestCase):
 
     def _with_first_plan(self, product: str) -> CoachGateway:
         gateway, owner = self.gateways[product], self.owners[product]
+        # The boundary under test is health data; a declined send keeps the calendar out.
         prepared = gateway.prepare_initialization(
-            owner, TOKEN_A, {"initialization_request": initialization_request()}
+            owner, TOKEN_A,
+            {"initialization_request": initialization_request(), "publish_new_workouts": False},
         )
         gateway.route("decision_apply", owner, TOKEN_A, {"proposal": prepared["proposal"], "confirmed": True})
         return gateway

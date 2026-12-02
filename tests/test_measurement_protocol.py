@@ -330,7 +330,8 @@ class DeclaringItAfterTheFirstPlanTests(GatewayTestCase):
         self.owner_id = self.seed_owner(TOKEN_A)
 
     def author_the_first_plan(self) -> dict[str, Any]:
-        body = {"change_request": as_change_request(ONBOARDING)}
+        # The route under test is the plan's; a declined send keeps the calendar out of it.
+        body = {"change_request": as_change_request(ONBOARDING), "publish_new_workouts": False}
         status, prepared = self.route("decision_prepare", body=body, token=TOKEN_A)
         self.assertEqual(200, status, prepared)
         status, applied = self.route(

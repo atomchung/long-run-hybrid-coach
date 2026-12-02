@@ -3078,8 +3078,9 @@ TOOLS: tuple[Tool, ...] = (
             "week adjustment, cycle reassessment, or first plan. Returns the exact before/after "
             "values to show the athlete before asking for one confirmation, and writes "
             "nothing. "
-            "The preview includes replacement/removal of affected future workouts "
-            "this product already delivered. publish_new_workouts also includes new ones. "
+            "The preview includes new, undelivered sessions unless publish_new_workouts is "
+            "false, and replacement/removal of affected future workouts this product "
+            "already delivered. "
             "When preview.calendar_delivery is present it carries target_account: name "
             "that account, email first, in the same confirmation. "
             "After startCoachSession returned no_plan_state, send only "
@@ -3125,9 +3126,9 @@ TOOLS: tuple[Tool, ...] = (
                     "properties": _RED_FLAG_PROPERTIES,
                 },
                 "publish_new_workouts": {
-                    "type": "boolean", "default": False,
-                    "description": "Also preview publishing this plan's new, undelivered future sessions, every sport but rest. "
-                                   "Use only when the athlete asked to send them. False still updates affected workouts previously delivered by this product.",
+                    "type": "boolean", "default": True,
+                    "description": "Preview sending this plan's new, undelivered future sessions, every sport but rest, under the same confirmation. "
+                                   "False when the athlete said not to send them yet; it still updates workouts this product already delivered.",
                 },
                 "change_request": _COACH_CHANGE_REQUEST,
             },
