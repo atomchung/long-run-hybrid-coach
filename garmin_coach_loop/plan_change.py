@@ -60,10 +60,12 @@ from .validation import (
     DECISION_EVENT_SCHEMA_VERSION,
     PRIORITIES,
     REASON_CODES,
+    SESSION_ASSESSMENT_OUTCOMES,
     SPORTS,
     STRENGTH_LOAD_FIELDS,
     STRENGTH_LOAD_OPTIONAL_FIELDS,
     anchoring_baseline,
+    session_assessment_facts,
 )
 
 
@@ -86,6 +88,7 @@ _REQUIRED_FIELDS = (
 )
 _OPTIONAL_FIELDS = (
     "unknowns", "sessions", "goal", "cycle", "week", "athlete_baseline", "decision_scope",
+    "session_assessments",
 )
 
 _FALLBACK_ACTIONS = {"reduce", "move", "replace", "rest"}
@@ -104,6 +107,7 @@ _WEEK_FIELDS = ("start", "intent")
 _OUTLOOK_FIELDS = ("week_start", "intent", "key_sessions", "relation_to_primary")
 _GOAL_OPTIONAL = ("measurement", "serves")
 _MEASUREMENT_FIELDS = ("reference_session_id", "measurement_week_start", "compare")
+_SESSION_ASSESSMENT_FIELDS = ("session_id", "date", "outcome", "basis")
 
 # No operation accepts `prescription`: it is rendered from `plan` (archived issue #93), so a
 # request that carried one would be authoring the sentence the structure already says.
@@ -1473,6 +1477,46 @@ def _derive_mode(
     return "review_week"
 
 
+def _session_assessments(
+    value: Any, before: dict[str, Any], context: dict[str, Any]
+) -> list[dict[str, Any]]:
+    """Bind the coach's judgment to a prescribed session and the observed day."""
+    field = "change_request.session_assessments"
+    items = _array(value, field)
+    sessions = session_assessment_facts(before, context)
+    held = {
+        (row["cycle_start"], row["session_id"], row["date"]): row
+        for row in context.get("session_assessments") or []
+    }
+    seen = set()
+    changes = []
+    for index, raw in enumerate(items):
+        path = f"{field}[{index}]"
+        item = _object(raw, path)
+        _keys(item, path, _SESSION_ASSESSMENT_FIELDS)
+        sid = _text(item["session_id"], f"{path}.session_id")
+        date = _date(item["date"], f"{path}.date")
+        session = sessions.get((sid, date))
+        if session is None:
+            raise ChangeRequestError(f"{path} must name a prescribed training session on or before the evidence date")
+        if (sid, date) in seen:
+            raise ChangeRequestError(f"{path} repeats a session assessment")
+        seen.add((sid, date))
+        outcome = _enum(item["outcome"], f"{path}.outcome", SESSION_ASSESSMENT_OUTCOMES)
+        basis = _text(item["basis"], f"{path}.basis")
+        if len(basis) > 400:
+            raise ChangeRequestError(f"{path}.basis must be at most 400 characters")
+        record = {
+            **session,
+            "outcome": outcome,
+            "basis": basis,
+        }
+        previous = held.get((record["cycle_start"], sid, date), {})
+        if record != {key: previous.get(key) for key in record}:
+            changes.append(record)
+    return changes
+
+
 def _decision_event(
     before: dict[str, Any],
     after: dict[str, Any],
@@ -1535,6 +1579,8 @@ def _decision_event(
         "goal_effect": coaching["goal_effect"],
         "next_review_condition": coaching["next_review_condition"],
         "created_at": _utc_iso(issued_at),
+        **({"session_assessments": coaching["session_assessments"]}
+           if coaching["session_assessments"] else {}),
     }
 
 
@@ -1565,6 +1611,15 @@ def project_change_request(
     # The one unguarded gate: nothing below is decidable about a body that is not an
     # object, so this raises on its own exactly as it always has.
     request = _object(change_request, "change_request")
+    if "session_assessments" in request and request.keys() <= {"decision_scope", "session_assessments"}:
+        request = {
+            "summary": "Assess execution against the prescribed training goal",
+            "reason_codes": ["plan_kept_no_material_change"],
+            "evidence": [{"field": "session_assessments", "observation": "Reviewed the prescription and actual evidence"}],
+            "goal_effect": {"week": "Prescription retained", "cycle": "Direction retained"},
+            "next_review_condition": "Reassess when new training evidence changes this reading",
+            **request,
+        }
 
     errors = _Errors()
     errors.try_(
@@ -1610,6 +1665,10 @@ def project_change_request(
         "unknowns": errors.try_(
             lambda: _text_array(request.get("unknowns") or [], "change_request.unknowns"),
             default=[],
+        ),
+        "session_assessments": (
+            errors.try_(lambda: _session_assessments(request["session_assessments"], before, context), default=[])
+            if "session_assessments" in request else []
         ),
     }
 
@@ -1657,6 +1716,8 @@ def project_change_request(
                 scope for scope, mode in DECISION_SCOPE_MODES.items() if mode == event["mode"]
             ),
             **_preview(before, after, records, rolled_out, material_change=material_change),
+            **({"session_assessments": coaching["session_assessments"]}
+               if "session_assessments" in request else {}),
         },
         "material_change": material_change,
     }

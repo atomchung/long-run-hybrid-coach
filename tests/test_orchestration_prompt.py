@@ -172,10 +172,10 @@ class OrchestrationPromptTests(unittest.TestCase):
         opening = " ".join(INSTRUCTIONS_PATH.read_text(encoding="utf-8")[:512].split())
         for phrase in (
             "not chat memory",
-            "`startCoachSession`",
-            "only source of truth",
+            "`getCoachState`",
+            "source of truth",
             "ONE confirmation",
-            "nothing is saved or delivered until the apply",
+            "Report a save or delivery after it succeeds",
         ):
             self.assertIn(phrase, opening, phrase)
 

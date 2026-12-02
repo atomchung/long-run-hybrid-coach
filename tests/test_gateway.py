@@ -1214,6 +1214,51 @@ class GatewaySessionTests(GatewayTestCase):
                 self.assertEqual("planned", session["match_status"])
                 self.assertEqual(55, session["planned_minutes"])
 
+    def test_ordinary_coach_read_saves_an_assessment_with_one_write_and_no_change_confirmation(self):
+        plan = publishable_plan()
+        run = next(row for row in plan["week"]["sessions"] if row["session_id"] == "run-easy-01")
+        run.update(match_status="planned", planned_minutes=55)
+        owner = self.seed_owner(TOKEN_B, athlete_id="i2", plan=plan)
+        state_dir = self.owner_dir(owner)
+        self.fake.activities = [{
+            "id": "short-run", "type": "Run", "start_date_local": "2026-08-11T06:00:00",
+            "moving_time": 900, "distance": 2050, "average_speed": 2050 / 900,
+        }]
+        before = read_current_plan(state_dir)
+        status, read = self.route("state", body={"read": ["today", "week"]}, token=TOKEN_B)
+        self.assertEqual(200, status, read)
+        self.assertEqual(before, read_current_plan(state_dir))
+        self.assertEqual([], read["reconciliation"]["applied"])
+
+        request = {
+            "plan_id": read["plan_state"]["plan_id"], "plan_version": 1,
+            "context": {"context_id": read["context_id"]},
+            "change_request": {"decision_scope": "week", "session_assessments": [{
+                "session_id": "run-easy-01", "date": "2026-08-11", "outcome": "partial",
+                "basis": "Observed 15 minutes against the 55-minute duration goal. Reason unknown.",
+            }]},
+        }
+        status, preview = self.route("decision_prepare", body=request, token=TOKEN_B)
+        self.assertEqual(200, status, preview)
+        self.assertFalse(preview["confirmation_required"])
+        self.assertNotIn("calendar_delivery", preview["preview"])
+        self.assertEqual(before, read_current_plan(state_dir))
+        status, saved = self.route("decision_apply", body={"proposal": preview["proposal"]}, token=TOKEN_B)
+        self.assertEqual(200, status, saved)
+        self.assertEqual(1, saved["plan_version"])
+        self.assertEqual(plan, read_current_plan(state_dir)["current_plan"])
+        self.assertEqual(15, saved["session_assessments"][0]["observed_day_sport_minutes"])
+        self.assertEqual([], self.fake.bulk_calls)
+
+        status, again = self.route("state", body={"read": ["today"]}, token=TOKEN_B)
+        self.assertEqual(200, status, again)
+        row = again["context"]["session_assessments"][0]
+        self.assertEqual(("partial", 55, 15), (row["outcome"], row["planned_minutes"], row["observed_day_sport_minutes"]))
+        request["context"]["context_id"] = again["context_id"]
+        status, duplicate = self.route("decision_prepare", body=request, token=TOKEN_B)
+        self.assertEqual(200, status, duplicate)
+        self.assertNotIn("proposal", duplicate)
+
     def test_revoked_token_fails_explicitly_and_leaves_plan_state_untouched(self):
         before = self.snapshot(self.state_dir)
         self.fake.read_status = 401
@@ -5293,6 +5338,26 @@ class GatewayDecisionTests(GatewayTestCase):
             path for path in (self.state_dir / "commits").iterdir() if path.is_dir()
         )
         return json.loads((commits[-1] / "event.json").read_text(encoding="utf-8"))
+
+    def test_assessment_and_future_plan_change_use_one_confirmed_commit(self):
+        request = {
+            **copy.deepcopy(WEEKLY_CHANGE),
+            "session_assessments": [{
+                "session_id": "run-easy-01", "date": "2026-08-11", "outcome": "unknown",
+                "basis": "This read has no actual for the duration goal.",
+            }],
+        }
+        status, preview = self.prepare(
+            request, publish_new_workouts=False, context={"context_id": self.context["context_id"]}
+        )
+        self.assertEqual(200, status, preview)
+        self.assertTrue(preview["confirmation_required"])
+        status, refused = self.apply(preview["proposal"], confirmed=None)
+        self.assertEqual(409, status, refused)
+        status, saved = self.apply(preview["proposal"])
+        self.assertEqual(200, status, saved)
+        self.assertEqual(2, saved["plan_version"])
+        self.assertEqual(saved["session_assessments"], self.head_event()["session_assessments"])
 
     def test_a_cycle_reassessment_and_its_week_are_previewed_and_committed_atomically(self):
         request = {
@@ -11654,7 +11719,7 @@ class PrePlanObservationTests(GatewayTestCase):
         # it sends the model to the read that drafts (review finding on PR #620).
         _, state = self.route("state", token=TOKEN_A)
         self.assertEqual([], state["first_plan"]["missing"])
-        self.assertIn("call startCoachSession", state["first_plan"]["use"])
+        self.assertIn("call getCoachState with read", state["first_plan"]["use"])
 
     def test_asking_whether_it_is_connected_offers_the_same_answers(self):
         """"Am I connected?" on a new account is answered with the permission check, and
@@ -11683,7 +11748,7 @@ class PrePlanObservationTests(GatewayTestCase):
         self.assertEqual(["goal", "training_days"], payload["first_plan"]["missing"])
         self.assertIn("Keep my current rhythm for now", payload["first_plan"]["replies"])
         use = payload["first_plan"]["use"]
-        self.assertIn("If they asked for a plan or what to train, call startCoachSession", use)
+        self.assertIn("If they asked for a plan or what to train, call getCoachState with read", use)
         self.assertIn("a default first plan they can try", use)
         # Asking whether it is connected is not asking for a plan: the replies stay.
         self.assertIn("Otherwise offer replies as one-line answers", use)

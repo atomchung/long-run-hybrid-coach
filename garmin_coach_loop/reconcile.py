@@ -59,9 +59,11 @@ ATHLETE_CONFIRMED_ACTIVITY_MATCH = "athlete_confirmed_activity_match"
 ATHLETE_DENIED_ACTIVITY_MATCH = "athlete_denied_activity_match"
 
 
-def denied_activity_match_event_ids(state_dir: Path | str) -> set[str]:
+def denied_activity_match_event_ids(
+    state_dir: Path | str, *, history: dict[str, Any] | None = None
+) -> set[str]:
     """Return denied pair ids already recorded in the append-only decision history."""
-    history = history_store(state_dir)
+    history = history if history is not None else history_store(state_dir)
     return {
         revision["event_id"]
         for revision in history["revisions"]
@@ -70,13 +72,15 @@ def denied_activity_match_event_ids(state_dir: Path | str) -> set[str]:
     }
 
 
-def confirmed_activity_matches(state_dir: Path | str, plan_id: str) -> list[dict[str, str]]:
+def confirmed_activity_matches(
+    state_dir: Path | str, plan_id: str, *, history: dict[str, Any] | None = None
+) -> list[dict[str, str]]:
     """Recover affirmed identities from the validated append-only decision chain.
 
     The evidence field carries both identities, and the event id binds that exact pair.
     No stored provider measurements are replayed: a context must find the actual again.
     """
-    history = history_store(state_dir)
+    history = history if history is not None else history_store(state_dir)
     pairs: list[dict[str, str]] = []
     for revision in history["revisions"]:
         if revision.get("reason_codes") != [ATHLETE_CONFIRMED_ACTIVITY_MATCH]:

@@ -2976,6 +2976,7 @@ def assemble_context(
     denied_activity_matches: set[str] | None = None,
     confirmed_activity_matches: list[dict[str, str]] | None = None,
     session_not_trained: dict[str, dict[str, Any]] | None = None,
+    session_assessments: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Merge a source-specific ``SourceDomain`` with the request and plan into one
     CoachContext, then self-validate it. Every provider funnels through this exact
@@ -3871,6 +3872,8 @@ def assemble_context(
     # out, because null says the read was made and failed.
     if not domain.best_efforts_read:
         del context["best_efforts"]
+    if session_assessments:
+        context["session_assessments"] = session_assessments
     validation = validate_coach_context(context)
     if validation["status"] != "passed":
         # Bug guard: the builder above is expected to always produce a valid context, but

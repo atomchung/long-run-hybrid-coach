@@ -189,6 +189,78 @@
         "string",
         "null"
       ]
+    },
+    "session_assessments": {
+      "description": "Coach judgments against the prescribed goal, based on the evidence available at the assessment. Later execution evidence can revise a judgment.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "cycle_start",
+          "session_id",
+          "date",
+          "sport",
+          "planned_minutes",
+          "observed_day_sport_minutes",
+          "outcome",
+          "basis"
+        ],
+        "properties": {
+          "cycle_start": {
+            "type": "string",
+            "format": "date"
+          },
+          "session_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "sport": {
+            "enum": [
+              "running",
+              "strength",
+              "mobility",
+              "recovery",
+              "cycling",
+              "swimming",
+              "hiking",
+              "rowing"
+            ]
+          },
+          "planned_minutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "observed_day_sport_minutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "description": "Recorded minutes for this sport on the date. It can include multiple activities. Null means the total is unknown."
+          },
+          "outcome": {
+            "enum": [
+              "achieved",
+              "partial",
+              "unmet",
+              "unknown"
+            ]
+          },
+          "basis": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 400
+          }
+        }
+      }
     }
   },
   "$defs": {
