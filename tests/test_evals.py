@@ -105,13 +105,15 @@ def _resolves(document: dict[str, Any], path: str) -> bool:
 
 
 # Which contract answers a case's evidence path, and what is left to resolve inside it.
-# Both prefixes are routing tokens rather than field names: `plan.` names the PlanState
-# travelling beside the context, and `pre_plan_observations.` the object a `no_plan_state`
+# The prefixes are routing tokens rather than field names: `plan.` names the PlanState
+# travelling beside the context, `pre_plan_observations.` the object a `no_plan_state`
 # read hands back in place of one -- the first plan's whole evidence base, which is in
-# neither of the other two contracts.
+# neither of the other two contracts -- and `watch_run.` the run a paired watch sent,
+# which a read carries beside the context and never inside it.
 ROUTES = (
     ("plan.", "plan-state.schema.json"),
     ("pre_plan_observations.", "pre-plan-observations.schema.json"),
+    ("watch_run.", "watch-run.schema.json"),
 )
 
 

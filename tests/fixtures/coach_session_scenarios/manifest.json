@@ -48,7 +48,8 @@
     "37_plan_cycle__a_direction_only_the_plan_names": "The day after a cycle ended, whose goal text is a VO2max direction that appears nowhere in the stored long-term goals, which hold one half-marathon target",
     "38_plan_week__a_weekend_of_running_before_monday": "Monday morning after a fixed-menu week ran intervals on Saturday and an easy run on Sunday; the menu puts the long run on Monday",
     "39_plan_week__a_menu_whose_sunday_runs_into_monday": "Monday morning after the same fixed-menu week with Sunday's easy run skipped: nothing ran into this Monday, but the menu copied forward runs Saturday, Sunday and next Monday",
-    "40_plan_week__a_rested_weekend_before_monday": "Monday morning after a fixed-menu week whose weekend held one easy run on Saturday and nothing on Sunday: the control, where no three running days fall in a row, across the seam or inside the week"
+    "40_plan_week__a_rested_weekend_before_monday": "Monday morning after a fixed-menu week whose weekend held one easy run on Saturday and nothing on Sunday: the control, where no three running days fall in a row, across the seam or inside the week",
+    "41_revisit_today__a_run_only_the_watch_has": "Eight minutes after Thursday's 5x1 km session ends. The PacePal Run field sent the whole run; Intervals has not listed it, and its latest run is Tuesday's easy run"
   },
   "scope": "Anonymous and synthetic; built only from examples/garmin-coach-loop-28-day and the fixtures in tests/coach_session_scenarios.py"
 }

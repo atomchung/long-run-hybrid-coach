@@ -1,0 +1,103 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local.example/garmin-coach-loop/watch-run.schema.json",
+  "title": "Long Run Hybrid Coach watch run",
+  "description": "The athlete's latest run as the PacePal Run data field sent it during the run, carried first in a startCoachSession or getCoachState answer for an account with a paired watch, null while no run is held, and absent for every other account. It is beside the CoachContext, never inside it: no count, plan match or delivery reads it, and nothing stores it. One run reaches the model from one source at a time. Until Intervals lists the run this is its only record and comes whole, led by latest_run; once Intervals lists the same run it shrinks to source, started_at, in_intervals and note, and the run is read from recent_actuals. Anything the product cannot tell either way comes whole with in_intervals unknown and no latest_run. Built by live_run.summarize_run and live_run.hand_off.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["source", "in_intervals", "note"],
+  "properties": {
+    "latest_run": {
+      "description": "Present only when in_intervals is not_yet: one sentence saying when the run started on the athlete's clock, that only the watch has it, which date the latest run Intervals does list falls on, and that the plan matches the run once Intervals lists it. Stated from a comparison this read made, not inferred.",
+      "type": "string"
+    },
+    "source": {
+      "description": "Always pacepal_run_watch_field: the Connect IQ data field on the athlete's watch, not Intervals and not the watch's own recording.",
+      "const": "pacepal_run_watch_field"
+    },
+    "note": {
+      "description": "What this record is and how long it is held, in words for the model.",
+      "type": "string"
+    },
+    "in_intervals": {
+      "description": "Whether Intervals lists this run, compared on the athlete's day with moving time and distance within rounding of the watch's: the matching recent_actuals activity_id once it does; not_yet when this read's fresh activity list holds no such run; unknown when this read built no context, its activity read was not fresh, the run could not be compared, or more than one run could be it.",
+      "type": "string"
+    },
+    "state": {
+      "description": "The last state the watch reported, except that a run silent for more than 30 seconds reads no_new_samples: the watch stopped sending without a pause or end, so last_sample_at is the latest moment this record covers.",
+      "enum": ["running", "paused", "ended", "no_new_samples"]
+    },
+    "last_sample_at": {
+      "description": "When the watch observed its latest sample, UTC.",
+      "type": "string"
+    },
+    "age_seconds": {
+      "description": "How long ago that was, as of this read.",
+      "type": "integer"
+    },
+    "started_at": {
+      "description": "When the watch's timer started, UTC: the latest sample's time less its timer.",
+      "type": "string"
+    },
+    "timer_minutes": {"description": "The watch's timer at the end.", "type": "number"},
+    "moving_minutes": {"description": "Timer less the stopped stretches.", "type": "number"},
+    "distance_km": {"description": "The watch's distance, or null when it sent none.", "type": ["number", "null"]},
+    "average_pace_sec_per_km": {"description": "Over moving time.", "type": ["integer", "null"]},
+    "average_hr": {"type": ["integer", "null"]},
+    "max_hr": {"type": ["integer", "null"]},
+    "average_steps_per_minute": {"description": "Over moving samples only.", "type": ["integer", "null"]},
+    "ascent_m": {"description": "The watch's own running total, which is the figure Garmin keeps; Intervals may report a different one.", "type": ["integer", "null"]},
+    "descent_m": {"type": ["integer", "null"]},
+    "first_third": {"$ref": "#/$defs/span"},
+    "last_third": {"$ref": "#/$defs/span"},
+    "stopped_or_walking": {
+      "description": "Each stretch of ten seconds or more that was stopped or walked.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "from_minute": {"type": "number"},
+          "seconds": {"type": "integer"},
+          "kind": {"enum": ["stopped", "walking"]}
+        }
+      }
+    },
+    "every_10_minutes": {
+      "description": "One row per ten minutes of timer.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "from_minute": {"type": "integer"},
+          "average_hr": {"type": ["integer", "null"]},
+          "average_pace_sec_per_km": {"type": ["integer", "null"]},
+          "average_steps_per_minute": {"type": ["integer", "null"]},
+          "climb_m": {"type": ["number", "null"]}
+        }
+      }
+    },
+    "workout_steps_done": {
+      "description": "Workout steps the watch counted as finished, present once it counted one.",
+      "type": "integer"
+    }
+  },
+  "$defs": {
+    "span": {
+      "description": "Averages over a third of the run, or null for a run too short to split.",
+      "anyOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "average_hr": {"type": ["integer", "null"]},
+            "average_pace_sec_per_km": {"type": ["integer", "null"]},
+            "average_steps_per_minute": {"type": ["integer", "null"]}
+          }
+        },
+        {"type": "null"}
+      ]
+    }
+  }
+}
