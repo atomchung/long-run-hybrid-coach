@@ -3162,8 +3162,7 @@ TOOLS: tuple[Tool, ...] = (
             'Commit the exact plan and calendar effects from prepareCoachDecision using its proposal. '
             'Set confirmed true when its preview requires confirmation. Report new symptoms through '
             'startCoachSession before applying. Retry incomplete committed calendar effects with the '
-            'same proposal without another yes; a missing uncommitted preview requires prepare again. '
-            'Tell the athlete what was saved and what reached the calendar.'
+            'same proposal without another yes; a missing uncommitted preview requires prepare again.'
         )
         ),
         input_schema={'type': 'object',
@@ -3286,8 +3285,7 @@ TOOLS: tuple[Tool, ...] = (
             'Publish or withdraw the exact set from prepareWorkoutDelivery using its proposal and '
             'confirmed true. A confirmed settings correction is written and read back before '
             'workouts. Only product-owned events may be removed. Retry partial delivery with the same '
-            'proposal; a missing preview requires prepare again. Tell the athlete what reached the '
-            'calendar.'
+            'proposal; a missing preview requires prepare again.'
         )
         ),
         input_schema={'type': 'object',

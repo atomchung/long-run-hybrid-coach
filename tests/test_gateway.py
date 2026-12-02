@@ -2764,21 +2764,6 @@ class GatewayInitializationTests(GatewayTestCase):
             self.assertIn(field, cycle)
         self.assertIn("A first plan leaves start out", _COACH_CHANGE_REQUEST["properties"]["week"]["description"])
 
-    def test_the_apply_tools_say_what_to_tell_the_athlete(self):
-        """The same run told the athlete "計畫 plan-e85c…，版本 1": both apply results carry
-        plan_id and plan_version. Each apply tool now says what the athlete is told -- the
-        outcome in their terms -- rather than listing what not to say."""
-        from garmin_coach_loop import product_scope
-
-        tools = product_scope.surface(True, product="hybrid").tools_by_name
-        self.assertIn(
-            "Tell the athlete what was saved and what reached the calendar.",
-            tools["applyCoachDecision"].description,
-        )
-        self.assertIn("Tell the athlete what reached the calendar.", tools["applyWorkoutDelivery"].description)
-        for name in ("applyCoachDecision", "applyWorkoutDelivery"):
-            self.assertNotIn("never plan_id", tools[name].description)
-
     def test_a_first_plan_still_refuses_a_malformed_serves(self):
         """The false-positive control: the list is checked as it is on a change."""
         for serves, words in ((["半馬", "半馬"], "must not repeat"), ("半馬", "serves")):
