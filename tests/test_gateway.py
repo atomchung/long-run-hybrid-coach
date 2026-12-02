@@ -2818,6 +2818,20 @@ class GatewayInitializationTests(GatewayTestCase):
         self.assertEqual("passed", decorated["status"])
         self.assertEqual(plain["preview"], decorated["preview"])
 
+    def test_a_symptom_code_on_a_first_plan_is_sent_to_red_flags(self):
+        """Review finding: with the change-only fields ignored, a symptom the model put in
+        reason_codes alone would vanish. It is refused with where it belongs; stated in
+        red_flags too, the plan goes through to the same boundary as before."""
+        request = copy.deepcopy(ONBOARDING)
+        request["reason_codes"] = ["pain_or_illness_flag"]
+        status, refused = self.prepare(request)
+        self.assertEqual(400, refused.get("status_code", status), refused)
+        self.assertIn("red_flags", str(refused.get("detail")))
+        # The control: any other change-only value is ignored as before.
+        request["reason_codes"] = ["schedule_or_equipment_changed"]
+        status, payload = self.prepare(request)
+        self.assertEqual(200, status, payload)
+
     def test_a_first_plan_still_refuses_a_context_and_a_session_id(self):
         """The false-positive control: a context can carry a stated symptom, and a
         session id names a plan that does not exist, so both are still refused."""
@@ -11572,6 +11586,11 @@ class PrePlanObservationTests(GatewayTestCase):
                 payload["first_plan"]["replies"],
             )
         self.assertEqual({"missing": []}, both["first_plan"])
+        # The status read has nothing to ask either, and still did not read the training:
+        # it sends the model to the read that drafts (review finding on PR #620).
+        _, state = self.route("state", token=TOKEN_A)
+        self.assertEqual([], state["first_plan"]["missing"])
+        self.assertIn("call startCoachSession", state["first_plan"]["use"])
 
     def test_asking_whether_it_is_connected_offers_the_same_answers(self):
         """"Am I connected?" on a new account is answered with the permission check, and

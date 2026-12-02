@@ -2641,6 +2641,9 @@ def _first_plan(
         missing.append("training_days")
     answer: dict[str, Any] = {"missing": missing}
     if not missing:
+        if training_seen is None:
+            # Everything stated, and this read still did not look at the training.
+            answer["use"] = _FIRST_PLAN_READ_TRAINING
         return answer
     replies = []
     if training_seen is not False:
@@ -6943,6 +6946,22 @@ class CoachGateway:
     def _first_plan_body(self, owner_id: str, body: dict[str, Any]) -> dict[str, Any]:
         """Translate prepare inputs only; apply never accepts authored business state."""
         _refuse_first_plan_fields(body, self.FIRST_PLAN_FIELDS)
+        # The change-only fields are ignored on a first plan, and one of their values is a
+        # stated symptom. Ignoring it without a symptom in red_flags would lose it without
+        # notice, and red_flags is what limits today (AGENTS.md 9), so it is refused here
+        # with where it belongs.
+        change = body.get("change_request")
+        reasons = change.get("reason_codes") if isinstance(change, dict) else None
+        flags = body.get("red_flags")
+        if (
+            isinstance(reasons, list)
+            and "pain_or_illness_flag" in reasons
+            and not (isinstance(flags, dict) and any(value is True for value in flags.values()))
+        ):
+            raise _invalid(
+                "change_request.reason_codes names pain_or_illness_flag, and a first plan "
+                "takes a stated symptom in red_flags, which limits today; state it there"
+            )
         translated = {
             "initialization_request": self._initialization_from_change(_object_field(body, "change_request")),
             "red_flags": _red_flag_overrides(body.get("red_flags")),

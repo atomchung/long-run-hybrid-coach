@@ -159,8 +159,8 @@ FIRST_PLAN_INVENTORY: dict[tuple[Any, ...], dict[str, tuple[str, str]]] = {
         "compare": _d(FORBIDDEN, _MEASUREMENT),
     },
     ("change_request", "goal_effect"): {
-        "week": _d(FORBIDDEN, _CHANGE_ONLY),
-        "cycle": _d(FORBIDDEN, _CHANGE_ONLY),
+        "week": _d(ACCEPTED, _IGNORED_ON_A_FIRST_PLAN),
+        "cycle": _d(ACCEPTED, _IGNORED_ON_A_FIRST_PLAN),
     },
     ("change_request", "cycle"): {
         "start": _d(ACCEPTED, "the model says when the block starts"),
