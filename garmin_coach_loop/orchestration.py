@@ -56,7 +56,7 @@ PROMPT_NAME = "coach_orchestration"
 PROMPT_TITLE = "Coach orchestration"
 PROMPT_DESCRIPTION = (
     "How to drive the coach operations: which call answers a question, where exactly "
-    "one explicit confirmation stands before a prescription or calendar change, and what a delivery result may "
+    "one explicit confirmation stands before a write, and what a delivery result may "
     "be said to prove. Fetch this before the first coaching turn."
 )
 
