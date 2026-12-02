@@ -11320,6 +11320,10 @@ class PrePlanObservationTests(GatewayTestCase):
         # The upload alternative, named by the tool call it actually reaches.
         self.assertIn("importAthleteHistory", guidance)
         self.assertIn("CSV", guidance)
+        # Where the step-by-step page is, so the model can hand over a link rather than
+        # reconstruct Intervals' screens from memory.
+        self.assertIn("https://paceandstaystrong.com/#connect-device", guidance)
+        self.assertIn("Upload planned workouts", guidance)
 
     def test_self_reported_activity_evidence_also_counts_as_not_empty(self):
         """A session logged by hand is activity evidence too, Intervals empty or not."""
