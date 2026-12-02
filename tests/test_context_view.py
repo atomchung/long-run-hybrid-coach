@@ -138,7 +138,9 @@ class EveryFieldHasAHomeTests(unittest.TestCase):
 
     def test_no_group_names_a_field_the_builder_cannot_emit(self):
         """The other direction: a group promising a field nothing writes indexes a lie."""
-        emitted = set(self.context)
+        # A new account has no saved assessments. The save/reload gateway
+        # regression proves this conditional field is emitted when it has a row.
+        emitted = set(self.context) | {"session_assessments"}
         for group, fields in EVIDENCE_GROUPS.items():
             with self.subTest(group=group):
                 self.assertEqual(set(), set(fields) - emitted, group)

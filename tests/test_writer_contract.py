@@ -56,16 +56,14 @@ class FrozenStoreFixtureTests(unittest.TestCase):
         shutil.copytree(FROZEN / name, destination)
         return destination
 
-    def test_the_current_contract_fixture_opens_and_validates(self):
+    def test_the_contract_before_session_assessments_opens_and_validates(self):
         state_dir = self._copy_fixture("current_contract")
 
         report = doctor_store(state_dir)
 
         self.assertEqual("passed", report["status"], report)
         self.assertEqual([], report["errors"])
-        # The literal, not the constant: a frozen fixture asserting WRITER_CONTRACT_VERSION
-        # would agree with any value and so would check nothing. Moving the contract means
-        # regenerating this store and moving this number with it.
+        # Keep the old fixture frozen so the new writer proves it can read its predecessor.
         self.assertEqual(7, report["writer_contract_version"])
         self.assertEqual(2, report["current_version"])
         self.assertEqual(1, report["event_count"])
@@ -234,13 +232,13 @@ class FrozenStoreFixtureTests(unittest.TestCase):
                     self.assertEqual([], plan["goal"]["serves"])
 
     def test_a_store_one_contract_behind_is_snapshotted_before_the_first_write(self):
-        """A store written at 6 is behind this checkout's 7, which is what the guard is for."""
+        """A prior writer contract is snapshotted before migration to the current one."""
         state_dir = self._copy_fixture("pre_writer_contract_field")
         manifest_path = state_dir / "store.json"
         manifest = json.loads(manifest_path.read_text())
-        manifest["writer_contract_version"] = 6
+        manifest["writer_contract_version"] = 7
         manifest_path.write_text(json.dumps(manifest))
-        self.assertEqual(6, doctor_store(state_dir)["writer_contract_version"])
+        self.assertEqual(7, doctor_store(state_dir)["writer_contract_version"])
 
         result = apply_decision(
             state_dir,
@@ -252,16 +250,19 @@ class FrozenStoreFixtureTests(unittest.TestCase):
         self.assertEqual("passed", result["status"], result)
         self.assertIn("writer_contract_snapshot", result)
         self.assertEqual(
-            6, doctor_store(Path(result["writer_contract_snapshot"]))["writer_contract_version"]
+            7, doctor_store(Path(result["writer_contract_snapshot"]))["writer_contract_version"]
         )
         self.assertEqual(
-            7, json.loads(manifest_path.read_text())["writer_contract_version"]
+            WRITER_CONTRACT_VERSION, json.loads(manifest_path.read_text())["writer_contract_version"]
         )
 
     def test_an_equal_contract_store_takes_an_ordinary_write_with_no_backup(self):
         # The other half, and the common one: writing to a store this checkout itself
         # wrote must cost nothing an operator would notice.
-        state_dir = self._copy_fixture("current_contract")
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        state_dir = Path(tmp.name) / "current"
+        init_store(state_dir, load("plan-state-v1.json"))
         self.assertEqual(
             WRITER_CONTRACT_VERSION, doctor_store(state_dir)["writer_contract_version"]
         )
@@ -278,7 +279,7 @@ class FrozenStoreFixtureTests(unittest.TestCase):
         self.assertNotIn("writer_contract_snapshot", result)
         resolved = state_dir.resolve()
         self.assertFalse((resolved.parent / f"{resolved.name}.snapshots").exists())
-        self.assertEqual(before, doctor_store(state_dir)["current_version"])
+        self.assertEqual(before + 1, doctor_store(state_dir)["current_version"])
 
 
 class SnapshotAndRestoreTests(unittest.TestCase):

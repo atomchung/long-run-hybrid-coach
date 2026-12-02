@@ -3522,7 +3522,7 @@ def oversized_read_refusal(
             f"The snapshot is held; call readCoachEvidence with context_id {context_id} "
         )
     else:
-        where = "Call startCoachSession "
+        where = "Call getCoachState with read "
     detail = (
         f"this read is {characters} characters, over the {MAX_CLIENT_RESULT_CHARACTERS} "
         f"a client can accept in one result. {where}for the group the answer turns on "

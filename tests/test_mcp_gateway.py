@@ -1150,6 +1150,35 @@ class McpToolTests(McpTestCase):
         self.assertEqual(2, payload["plan_version"])
         self.assertEqual("confirmed", payload["resolution"])
 
+    def test_training_read_and_assessment_save_use_one_write_classified_tool(self):
+        self.fake.activities = [{
+            "id": "short-training-run", "type": "Run",
+            "start_date_local": "2026-08-13T06:00:00", "moving_time": 900,
+            "distance": 2000, "average_speed": 2000 / 900,
+        }]
+        self.assertTrue(TOOLS_BY_NAME["getCoachState"].annotations["readOnlyHint"])
+        self.assertTrue(TOOLS_BY_NAME["prepareCoachDecision"].annotations["readOnlyHint"])
+        self.assertFalse(TOOLS_BY_NAME["applyCoachDecision"].annotations["readOnlyHint"])
+
+        read = self.tool_payload(self.tool_result("getCoachState", {"read": ["today"]}))
+        self.assertEqual([], read["reconciliation"]["ambiguous"])
+        preview = self.tool_payload(self.tool_result("prepareCoachDecision", {
+            "plan_id": read["plan_state"]["plan_id"],
+            "plan_version": read["plan_state"]["plan_version"],
+            "context": {"context_id": read["context"]["context_id"]},
+            "change_request": {
+                "decision_scope": "week",
+                "session_assessments": [{
+                    "session_id": "run-quality-01", "date": "2026-08-13", "outcome": "unknown",
+                    "basis": "Recorded 15 minutes; the evidence does not identify which repetitions were done.",
+                }],
+            },
+        }))
+        self.assertFalse(preview["confirmation_required"])
+        saved = self.tool_payload(self.tool_result("applyCoachDecision", {"proposal": preview["proposal"]}))
+        self.assertEqual(read["plan_state"]["plan_version"], saved["plan_version"])
+        self.assertEqual(15, saved["session_assessments"][0]["observed_day_sport_minutes"])
+
     def test_starting_a_session_carries_client_uploaded_recovery_evidence(self):
         result = self.tool_result(
             "startCoachSession", {"recovery_signals": recovery_signals_upload()}

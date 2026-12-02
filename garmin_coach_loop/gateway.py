@@ -345,6 +345,7 @@ HELD_SAFETY_REPORT = "safety_report"
 # it -- and held only so an expansion can tell what the first read already handed
 # back. Without it `readCoachEvidence` either resends the plan every time or never.
 HELD_SESSION_READ = "session_read"
+HELD_CLIENT_DISCLOSURE = "client_disclosure"
 # The keys a ``context`` argument may carry and still be a *reference* to a held
 # CoachContext rather than one resent whole: the identity block a model can read off the
 # top of a response it could not echo (#355, step 3). Any other key present makes it a
@@ -1050,6 +1051,8 @@ def _refuse_oversized_read(kind: str, answer: dict[str, Any]) -> None:
     tool call -- accepted, and the point.
     """
     if kind not in _READ_RESULT_KINDS or answer.get("status") != "passed":
+        return
+    if kind == "state" and "context" not in answer:
         return
     projected = mcp_transport.model_facing_read_payload(kind, answer)
     characters = mcp_transport.client_result_characters(projected)
@@ -3002,12 +3005,23 @@ class CoachGateway:
             answer = product_scope.visible_answer(
                 self.config.health_data, handler(owner_id, token, body)
             )
-            if kind == "session" or (kind == "state" and "read" in body):
-                disclosure = self._client_disclosure(
-                    owner_id, token, client_origin, record=kind == "session"
+            if client_origin and (kind in {"session", "decision_apply"} or (kind == "state" and "read" in body)):
+                notice_sent = client_origin and self._held_payload(
+                    owner_id, HELD_CLIENT_DISCLOSURE, key=client_origin
                 )
-                if disclosure is not None:
-                    answer = {**answer, "client_disclosure": disclosure}
+                if kind == "state" and not notice_sent:
+                    disclosure = self._client_disclosure(owner_id, token, client_origin, record=False)
+                    if disclosure is not None:
+                        answer = {**answer, "client_disclosure": disclosure}
+                        self._hold(
+                            owner_id, HELD_CLIENT_DISCLOSURE, key=client_origin,
+                            digest=canonical_hash(disclosure), payload=disclosure,
+                            until=self._now() + dt.timedelta(seconds=CONTEXT_RETENTION_SECONDS),
+                        )
+                elif kind == "session" or (kind == "decision_apply" and notice_sent):
+                    disclosure = self._client_disclosure(owner_id, token, client_origin)
+                    if disclosure is not None and not notice_sent:
+                        answer = {**answer, "client_disclosure": disclosure}
             if kind in {"session", "state"} and self.config.watch_pairing:
                 # Beside the answer, never inside the context: no count, plan match or
                 # delivery reads it, and nothing writes it to the store. Present for an

@@ -264,8 +264,13 @@ def _session(tool: mcp_transport.Tool) -> mcp_transport.Tool:
     # The full tool is destructive only because a recovery upload overwrites a stated
     # reading; without one, reconciliation is the append-only plan chain it always was.
     annotations = {**tool.annotations, "destructiveHint": False}
+    description = _once(
+        tool.description,
+        "Use for recording supplied recovery evidence or explicit symptoms while refreshing the session. ",
+        "Use to refresh the session and reconcile verified activity links. ",
+    )
     return dataclasses.replace(
-        tool, input_schema=schema, output_schema=output, annotations=annotations
+        tool, input_schema=schema, output_schema=output, annotations=annotations, description=description
     )
 
 
@@ -409,12 +414,18 @@ def instructions_without_health(text: str) -> str:
         "- A session no device recorded goes to `recordActivitySummary`; an uploaded export\n"
         "  -- CSV, Apple Health, `.fit` -- to `importAthleteHistory`.",
     )
+    text = _once(
+        text,
+        " Use `startCoachSession` to\n"
+        "  record explicit symptoms or recovery readings.", "",
+    )
     return _once(
         text,
-        "- How they feel: `recordSubjectiveState`, in their words; symptoms to\n"
-        "  `startCoachSession.red_flags` before apply. Nothing fires on a stored note.",
-        "- How they feel: `recordSubjectiveState`, in their words. Nothing fires on a stored\n"
-        "  note. Sleep, HRV, resting heart rate, body measurements and symptoms are not stored\n"
+        "- Use volunteered execution details in the assessment. `recordSubjectiveState` saves\n"
+        "  a separate note when asked. Symptoms go to `startCoachSession.red_flags` before apply.",
+        "- Use volunteered execution details in the assessment. `recordSubjectiveState` saves\n"
+        "  a separate note when asked.\n"
+        "  Sleep, HRV, resting heart rate, body measurements and symptoms are not stored\n"
         "  here.",
     )
 

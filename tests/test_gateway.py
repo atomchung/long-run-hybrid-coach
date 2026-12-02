@@ -4386,7 +4386,7 @@ class ReadingByPurposeTests(GatewayTestCase):
 
         self.assertEqual(409, status, payload)
         self.assertEqual("context_expired", payload["error"])
-        self.assertIn("startCoachSession", payload["detail"])
+        self.assertIn("getCoachState", payload["detail"])
 
     def test_one_athletes_snapshot_is_not_reachable_from_another_credential(self):
         _, mine = self.read({"all_clear": True, "read": ["today"]})
@@ -7054,7 +7054,7 @@ class ContextReferenceTests(GatewayTestCase):
                 self.assertEqual(400, status, payload)
                 self.assertEqual("invalid_request", payload["error"])
                 self.assertIn('{"context_id": ...}', payload["detail"])
-                self.assertIn("startCoachSession", payload["detail"])
+                self.assertIn("fresh coaching read", payload["detail"])
 
     def test_a_context_id_nobody_was_issued_resolves_nothing(self):
         session = self.session()
@@ -7064,7 +7064,7 @@ class ContextReferenceTests(GatewayTestCase):
 
         self.assertEqual(409, status, payload)
         self.assertEqual("context_expired", payload["error"])
-        self.assertIn("startCoachSession", payload["detail"])
+        self.assertIn("getCoachState", payload["detail"])
         self.assertNotIn("ctx-20200101-000000", json.dumps(payload))
         self.assertEqual(untouched, self.snapshot(self.state_dir))
 

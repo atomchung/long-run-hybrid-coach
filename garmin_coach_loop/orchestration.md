@@ -45,8 +45,8 @@ Any coaching question starts here, not a questionnaire.
 - A stated weight or body fat goes to `recordBodyMeasurement`; a session no device
   recorded to `recordActivitySummary`; an uploaded export -- CSV, Apple Health, `.fit`
   -- to `importAthleteHistory`.
-- How they feel: `recordSubjectiveState`, in their words; symptoms to
-  `startCoachSession.red_flags` before apply. Nothing fires on a stored note.
+- Use volunteered execution details in the assessment. `recordSubjectiveState` saves
+  a separate note when asked. Symptoms go to `startCoachSession.red_flags` before apply.
 - Before saving sensitive records, explain their stored use and link the privacy
   policy. Taking one back is `retractAthleteRecord`.
 - An athlete's answer to a currently ambiguous pair is `confirmActivityMatch`; send
