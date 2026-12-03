@@ -24,6 +24,9 @@ tracks the remaining measurement evidence, not a harness still to be built.
 Nothing identifying an athlete or reproducing their training history is committed, and
 an eval never writes the real PlanState.
 
+For a worked comparison across training-reference revisions, see the
+[goal-linked training baseline](baselines/goal-linked-training.md).
+
 ## A case
 
 One JSON file per case in [`cases/`](cases), named after its `case_id`. The case is
