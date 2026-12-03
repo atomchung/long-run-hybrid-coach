@@ -419,7 +419,7 @@ def session_title(session: Any, language: str = DEFAULT_LANGUAGE) -> str | None:
     word when the session carries none; only running and strength sessions carry a label.
     Then come numbers the plan already holds, one space between each: for
     strength, the first movement and its measured load (``strength_title_suffix``); for
-    every other sport, the first repeat's count and rep duration and the session's
+    every other sport, the first repeated set's bout count and duration and the session's
     ``planned_minutes``. The same kind of session reads the same way every week, and a
     stored ``plan.name`` never reaches the calendar.
 
@@ -479,19 +479,32 @@ def _title_duration_text(duration: Any, words: dict[str, str]) -> str:
 
 
 def _repeat_title_text(plan: Any, words: dict[str, str]) -> str:
-    """``4x2分``: the first top-level repeat's count and its first step's duration."""
+    """Summarize the first repeated set, including a matching bout outside the loop."""
     steps = plan.get("steps") if isinstance(plan, dict) else None
-    for step in steps if isinstance(steps, list) else []:
+    if not isinstance(steps, list):
+        return ""
+    for index, step in enumerate(steps):
         if not isinstance(step, dict) or step.get("kind") != "repeat":
             continue
         children = step.get("steps")
-        first = children[0] if isinstance(children, list) and children else None
+        if not isinstance(children, list) or not children:
+            return ""
+        bout = children[0]
+        count = step.get("repetitions")
+        # Four bouts with three recoveries can be (A B)x3 A or A (B A)x3.
+        # Match the whole step, including its name and target.
+        if len(children) == 2 and children[0] != children[1] and type(count) is int:
+            if index + 1 < len(steps) and steps[index + 1] == bout:
+                count += 1
+            elif index > 0 and steps[index - 1] == children[1]:
+                bout = children[1]
+                count += 1
         duration = _title_duration_text(
-            first.get("duration") if isinstance(first, dict) else None, words
+            bout.get("duration") if isinstance(bout, dict) else None, words
         )
         if not duration:
             return ""
-        return words["title_repeat"].format(count=step.get("repetitions"), duration=duration)
+        return words["title_repeat"].format(count=count, duration=duration)
     return ""
 
 

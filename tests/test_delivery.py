@@ -1580,6 +1580,31 @@ class ComposedSessionTitleTests(unittest.TestCase):
         self.assertEqual("爬坡跑 8x1分 50分", session_title(session, "zh-Hant"))
         self.assertEqual("Hills 8x1min 50 min", session_title(session, "en"))
 
+    def test_four_bouts_with_only_three_recoveries_count_as_four(self):
+        jog = dict(_step(seconds=120), name="Jog")
+        for target in (
+            {"kind": "open"},
+            {"kind": "pace", "unit": "sec_per_km",
+             "low_seconds_per_km": 295, "high_seconds_per_km": 305},
+        ):
+            fast = dict(_step(seconds=180), name="Controlled effort", target=target)
+            for main_set in (
+                [_repeat(3, fast, jog), fast],
+                [fast, _repeat(3, jog, fast)],
+            ):
+                with self.subTest(target=target, main_set=main_set):
+                    session = _run("interval_run", 38, _step(seconds=600),
+                                   *main_set, _step(seconds=600))
+                    self.assertEqual("間歇跑 4x3分 38分", session_title(session, "zh-Hant"))
+                    self.assertEqual("Intervals 4x3min 38 min", session_title(session, "en"))
+
+    def test_an_adjacent_bout_with_another_target_stays_separate(self):
+        fast = _step(seconds=180)
+        jog = _step(seconds=120)
+        other = dict(fast, target={"kind": "hr_ceiling", "ceiling_bpm": 140})
+        session = _run("interval_run", 22, _repeat(3, fast, jog), other)
+        self.assertEqual("Intervals 3x3min 22 min", session_title(session, "en"))
+
     def test_a_run_with_no_repeat_states_only_its_minutes(self):
         session = _run("tempo_run", 30, _step(seconds=600), _step(seconds=1200))
         self.assertEqual("節奏跑 30分", session_title(session, "zh-Hant"))
