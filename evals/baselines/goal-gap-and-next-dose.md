@@ -43,6 +43,8 @@ The [goal questions](../ab/suites/goal-gap-and-next-dose.json) vary baseline cap
 
 ## Execution evidence
 
+The [API acceptance run](goal-gap-api-acceptance.md) compares the two coaching revisions using the Claude Agent SDK. The CLI samples below document exploration and client integration.
+
 The final Opus Agent SDK comparisons used `claude-api-agent-task` with `claude-opus-5-5` at `xhigh`, one turn and zero tools. Nine fresh paired samples cover eight case types. The runner records the requested model, accepted result, ledger run ID and exact prompt. Its result envelope does not expose the service's observed model ID. A separate subscription CLI run did expose `modelUsage` and verified Opus 5.5 at `xhigh`. Five final CLI answers across four cases had matched incoming responses. The CLI reached its five-hour quota during the wider sweep. Only bound responses are evidence.
 
 Astra used fresh tool-free Codex CLI sessions pinned to `gpt-6.2-astra` at `high`. Twenty-five paired samples cover all 23 case types, with three draws on the challenge to the previous recommendation. Its completed output events, packet marker and thread ID were verified. Executor routes are kept separate. The examples in the table were read directly from the saved answers. Repeated synthetic cases characterize decisions under these inputs and do not estimate a population success rate.

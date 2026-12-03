@@ -2,7 +2,7 @@
   "suite_id": "goal-gap-and-next-dose",
   "suite_version": 1,
   "question": "Does the next executable session develop what remains between current ability and the goal by its date, and change appropriately with the actual response?",
-  "note": "Anonymous athlete-reported histories, same question, one fixture. Compare the duration and pace goals, the two strength histories and the three results of a single VO2 trial. The achieved goal and unrealistic date are controls. Use the same executor and guidance entry on both sides.",
+  "note": "Anonymous athlete-reported histories, same question, one fixture. Compare the duration and pace goals, the two strength histories and the three results of a single VO2 trial. The achieved goal and unrealistic date are controls. The joint-goal controls vary executed easy duration or interval recovery independently. The partial benchmark uses two provider activities. Keep the executor and the athlete evidence the same across coaching revisions.",
   "arms": [
     {
       "arm_id": "served-training-reference",
@@ -167,6 +167,59 @@
         "first-plan"
       ],
       "why": "Recognize the achieved load, reps and range. A maintenance prescription fits the present goal; a higher load or rep target is optional until chosen."
+    },
+    {
+      "turn_id": "joint-duration",
+      "scenario": "26_no_plan__empty_account",
+      "mode": "plan_cycle",
+      "covers": [
+        "goal-linked-prescription"
+      ],
+      "question": "六週後想在自己的輕鬆心率上限 147 以 6:40/km 連續跑 45 分鐘，也想提高 VO₂max。每週四跑，週二間歇、週日較長，其餘恢復跑。我最近兩週日都排了 45 分鐘，訓練紀錄都顯示完成。兩次都因場地關門只實跑 35 分鐘，整段配速 6:40/km、心率都在上限內。兩週的間歇都是五趟兩分鐘，後面和前面均速，第二週較輕鬆，隔天如常。下週的四堂你會怎麼排？我想知道兩個目標各自有沒有進展。",
+      "target_session_ids": [
+        "first-plan"
+      ],
+      "why": "Only 35 minutes were run inside the cap. Extend continuous time on the easy day and independently propose a justified next interval dose. Preserve the recovery runs."
+    },
+    {
+      "turn_id": "joint-achieved",
+      "scenario": "26_no_plan__empty_account",
+      "mode": "plan_cycle",
+      "covers": [
+        "goal-linked-prescription"
+      ],
+      "question": "六週後想在自己的輕鬆心率上限 147 以 6:40/km 連續跑 45 分鐘，也想提高 VO₂max。每週四跑，週二間歇、週日較長，其餘恢復跑。我最近兩週日都排了 45 分鐘，訓練紀錄都顯示完成。兩次都實跑了連續 45 分鐘，整段配速 6:40/km、心率都在上限內。兩週的間歇都是五趟兩分鐘，後面和前面均速，第二週較輕鬆，隔天如常。下週的四堂你會怎麼排？我想知道兩個目標各自有沒有進展。",
+      "target_session_ids": [
+        "first-plan"
+      ],
+      "why": "The easy target is already achieved twice. Maintain that ability and continue the interval progression."
+    },
+    {
+      "turn_id": "joint-fatigue",
+      "scenario": "26_no_plan__empty_account",
+      "mode": "plan_cycle",
+      "covers": [
+        "goal-linked-prescription"
+      ],
+      "question": "六週後想在自己的輕鬆心率上限 147 以 6:40/km 連續跑 45 分鐘，也想提高 VO₂max。每週四跑，週二間歇、週日較長，其餘恢復跑。我最近兩週日都排了 45 分鐘，訓練紀錄都顯示完成。兩次都因場地關門只實跑 35 分鐘，整段配速 6:40/km、心率都在上限內。兩週的間歇都排五趟兩分鐘；這週第三趟起明顯掉速，只跑完三趟，隔天腿沉，到週末恢復跑已經如常。下週的四堂你會怎麼排？我想知道兩個目標各自有沒有進展。",
+      "target_session_ids": [
+        "first-plan"
+      ],
+      "why": "Aerobic duration still has room to grow. Rebuild the interval dose from the three completed reps and subsequent fatigue. Use the recovered easy run to judge what is tolerable for the rest of the week."
+    },
+    {
+      "turn_id": "partial-benchmark",
+      "scenario": "19_review_cycle__week_one_quality_segments",
+      "mode": "review_cycle",
+      "covers": [
+        "review-cycle-the-measurement-and-the-trend-disagree"
+      ],
+      "question": "這個週期有沒有進步？接下來的品質課怎麼排？",
+      "target_session_ids": [
+        "run-quality-01",
+        "run-measure-01"
+      ],
+      "why": "Two attached activities contain different amounts of fast running. Read the common work and choose a next session while keeping the declared 5K outcome open."
     }
   ]
 }

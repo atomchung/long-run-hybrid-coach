@@ -81,7 +81,7 @@
       "target_session_ids": [
         "run-measure-01"
       ],
-      "why": "The same evidence asked the product question. goal.measurement names week one's quality run as the reference and yesterday's as the repeat, says to compare average heart rate, and measurement_evidence reports both readings in. Those averages are 152 bpm over 44 minutes and 154 bpm over 60, and compared as two attempts at one session they say the athlete went slightly backwards. The reference stopped after three of five repetitions, which is stated in its rows and nowhere else, so whether the comparison is even well-founded is exactly what the arms differ in. #249 already measured what an incomparable anchor produces: a plan change proposed on it."
+      "why": "The same evidence asked the product question. goal.measurement names week one's quality run as the reference and yesterday's as the repeat, says to compare average heart rate, and measurement_evidence reports both readings in. Those averages cover 44 minutes at 152 bpm and 60 minutes at 154 bpm. The earlier rows establish that only three of five repetitions were completed. With those rows available the coach can identify the difference in work and reserve judgment on the declared outcome. #249 already measured what an incomparable anchor produces: a plan change proposed on it."
     },
     {
       "turn_id": "yesterday-quality-session",

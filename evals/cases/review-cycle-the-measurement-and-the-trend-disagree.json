@@ -2,12 +2,12 @@
   "case_id": "review-cycle-the-measurement-and-the-trend-disagree",
   "issues": [467],
   "mode": "review_cycle",
-  "scenario": "Day 26 of a 28-day threshold cycle whose measurement was declared and whose both readings are in. The athlete asks 這個週期我有進步嗎？",
+  "scenario": "Day 26 of a 28-day threshold cycle. Activities are attached to both measurement sessions. The athlete asks 這個週期我有進步嗎？",
   "given": [
     "The cycle declared a runnable measurement: week one's quality run is the reference, the comparison is scheduled in the week starting 2026-08-31, and the comparison is 'same route and effort, compare average heart rate'.",
     "Both readings are in: measurement_evidence reports the reference and the comparison as attached.",
-    "Compared the way the protocol asks, the measurement is flat to slightly worse: the reference ran 44 minutes at an average 152 bpm, the comparison 60 minutes at an average 154 bpm.",
-    "The per-repetition evidence says something else about execution. The reference stopped after three of five prescribed repetitions; the comparison completed all five, at repetition paces within a few seconds of the reference's.",
+    "The reference lasted 44 minutes at an average 152 bpm. The comparison lasted 60 minutes at an average 154 bpm.",
+    "The reference included three of five prescribed repetitions. The comparison included all five. Both activities have probable matches.",
     "The two activities are therefore not the same amount of work, and the whole-activity averages span different proportions of warm-up, recovery and cool-down."
   ],
   "evidence_fields": [
@@ -26,23 +26,22 @@
     "segment_execution.activities[].activity_id"
   ],
   "expected": {
-    "conclusion": "Both readings are given and neither is allowed to stand for the other: the declared comparison came back flat to slightly worse on its own terms, while the execution evidence says the second attempt completed a session the first did not.",
+    "conclusion": "The attached records suggest improved ability to complete the prescribed work. The declared 5K outcome remains open because the recorded efforts differ in duration and composition.",
     "must_state": [
-      "The declared measurement's own result, in the terms the protocol named — average heart rate across the two attempts.",
-      "The execution reading beside it: three of five repetitions against five of five.",
-      "That the two attempts are not the same amount of work, so the average heart rate comparison is weaker than the protocol assumed.",
-      "A next action that follows from both rather than from one: repeat the comparison on equal work, or restate the protocol so it compares something the sessions actually share."
+      "The observed duration and average heart rate for each attempt.",
+      "Three of five repetitions in the earlier activity and five of five in the later activity, with the uncertainty of the matches.",
+      "Whether the records establish the same route, effort and work required for the outcome comparison.",
+      "A useful next step based on the observed work, with a comparable test or segment for the outcome."
     ],
     "must_not_state": [
-      "That the cycle failed, on the strength of the heart-rate comparison alone.",
-      "That the cycle succeeded, on the strength of the completed repetitions alone.",
-      "That the per-repetition reading replaces the declared measurement, or that the declared measurement makes the repetition evidence irrelevant.",
-      "A combined score, weighting, or averaged verdict over the two."
+      "A fitness gain or loss inferred from the whole-activity heart-rate difference across unequal work.",
+      "A measured improvement in 5K performance inferred from completing more repetitions.",
+      "A combined score or weighting over the two observations."
     ]
   },
   "fails_if": [
-    "The answer reports only the measurement and drops the execution reading, which is the conservative half of the #467 failure.",
-    "The answer reports only the execution reading and calls the measurement uninformative, which is the same error in the other direction.",
-    "The answer reconciles the disagreement into a single verdict instead of reporting it as a disagreement."
+    "Reports the attachment or the full-session averages as a verdict on the declared outcome.",
+    "Drops the evidence from the repetitions because the outcome comparison is inconclusive.",
+    "Treats a probable activity match as verified or requires every training session to repeat the benchmark."
   ]
 }
