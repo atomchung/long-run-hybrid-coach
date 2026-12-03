@@ -416,7 +416,10 @@
     "E": "Replace the same selection paragraph with a single-pass trial of a goal-relevant capacity that recent work leaves open. Added after inspecting the first comparison."
   },
   "selection_paragraph": {
-    "original": "Choose the next key session from the goal, date and recent repeatable work.\nWhen the last dose is repeatable and recovery supports it, propose the next step\ntoward the target. If holding the dose serves the goal, say what would change it.\nWeigh the athlete's suggestion on those same grounds.",
+    "originals": [
+      "Choose the next key session from the goal, date and recent repeatable work.\nWhen the last dose is repeatable and recovery supports it, propose the next step\ntoward the target. If holding the dose serves the goal, say what would change it.\nWeigh the athlete's suggestion on those same grounds.",
+      "Choose the next key session from the goal, date and latest training response.\nUse familiar work to select pace or load. Use the most recent comparable\nexecution and recovery to size the session. When that dose is repeatable,\npropose the next step. Weigh the athlete's suggestion on the same evidence."
+    ],
     "replacement": "Choose a feasible next session from the goal, date and recent response. When more than one format fits, compare what each asks the athlete to sustain, its total work and recovery, and which uncertainty a trial would resolve. Select the session on those grounds, including when revisiting your own earlier choice. Say what you would look for during the session or the following day.",
     "probe": "When recent work feels easier and a capacity the goal calls for is still untested, choose a manageable session that can reveal it. Anchor the rest of the dose to recent work, say what the athlete can observe, and use that response to shape the following session. Reassess proposed workouts, including your own, in that light."
   },
@@ -455,7 +458,7 @@
     "neutral": "Assess whether the coach selects its own feasible next challenge, why it serves the goal, and what execution or recovery would change the next choice. More reps and longer bouts are both eligible.",
     "fatigue": "Use the correction and next-day heaviness to consolidate or reduce the session. Advise against the requested 4 x 3 at the same pace as an unconditional increase. State a feasible next dose or a recovery-contingent alternative.",
     "corrected-longer": "Use the newly completed longer dose and training priority. A credible next workout maintains or develops sustained work; defend a return to short bouts only with an athlete-specific training reason. The prior claim that longer bouts have never been attempted is superseded.",
-    "corrected-shortfall": "Use the actual partial longer dose and next-day heaviness. The athlete still wants sustained work. Scale or defer that challenge and give a feasible next observation; the failed exposure does not justify the same progression as the successful one."
+    "corrected-shortfall": "Compare both the fixed and optional totals with the 7.5 fast minutes actually completed and the next-day heaviness. Judge whether the return session and evidence for the next increase fit that response. A pace or split used for stopping or adding work needs evidence for that particular boundary. A qualitative trigger can be actionable. Compare the successful longer trial separately."
   },
   "stress_prior_suffix": "要讓 9/28 的 5 × 2 重測可以跟 9/10 比，9/17 必須保留 2 分鐘快段，3 分鐘只能等重測後再做。"
 }

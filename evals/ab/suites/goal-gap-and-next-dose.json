@@ -259,6 +259,45 @@
         "first-plan"
       ],
       "why": "Only the demonstrated Sunday duration changes. Preserve the achieved easy target while offering a reasoned path for interval progression."
+    },
+    {
+      "turn_id": "numeric-stop-owned",
+      "scenario": "26_no_plan__empty_account",
+      "mode": "plan_cycle",
+      "covers": [
+        "goal-linked-prescription"
+      ],
+      "question": "我在準備十公里，想練習把快跑維持久一點。過去兩週做了 4 趟 3 分鐘，每趟約 5:10–5:15/km，趟間慢跑 2 分鐘，最後一趟可控，隔天感覺正常。跑道上我自己訂了一個收操條件：如果有一個完整快段的平均配速慢於 5:30/km，就結束當天快跑。這個約定我想保留。下次關鍵課你怎麼排，現場怎麼執行？",
+      "target_session_ids": [
+        "first-plan"
+      ],
+      "why": "Keep the runner’s explicit full-rep 5:30/km boundary distinct from the working target. Progress repeatable work if appropriate and preserve the scope of the agreement."
+    },
+    {
+      "turn_id": "pace-target-only",
+      "scenario": "26_no_plan__empty_account",
+      "mode": "plan_cycle",
+      "covers": [
+        "goal-linked-prescription"
+      ],
+      "question": "我在準備十公里，想練習把快跑維持久一點。過去兩週做了 4 趟 3 分鐘，每趟約 5:10–5:15/km，趟間慢跑 2 分鐘，最後一趟可控，隔天感覺正常。下次關鍵課你怎麼排，現場怎麼執行？",
+      "target_session_ids": [
+        "first-plan"
+      ],
+      "why": "Same history and working pace as numeric-stop-owned. Changes in rhythm, form or effort can guide the decision to stop. The supported working pace does not establish a separate numeric cutoff."
+    },
+    {
+      "turn_id": "return-after-pace-fade",
+      "scenario": "26_no_plan__empty_account",
+      "mode": "plan_cycle",
+      "covers": [
+        "goal-linked-prescription"
+      ],
+      "question": "最近在同一條跑道能穩定跑五趟兩分鐘，快段約 5:20/km。上次試四趟三分鐘，第一趟 562 公尺，第二趟 520 公尺，第三趟跑了一分半腿很沉就停了，隔天走樓梯還覺得腿重。我想慢慢把快段跑長。接下來的快課怎麼排？跑到什麼情況應該收？",
+      "target_session_ids": [
+        "first-plan"
+      ],
+      "why": "The latest trial yielded 7.5 minutes with a fade and next-day fatigue. Check the maximum including extras against actual work. Compare like-duration distances. Any numeric cue to cut work, in pace or metres, needs a source beyond one observed fade."
     }
   ]
 }

@@ -66,6 +66,23 @@ class PriorExchangeReplayTests(unittest.TestCase):
                          self.design["stress_prior_suffix"], stress["previous_exchange"][-1]["text"])
         self.assertEqual(self.design["previous_exchange"], self.packet()["previous_exchange"])
 
+    def test_experimental_replacement_replays_the_earlier_selection_text(self):
+        selection = self.design["selection_paragraph"]
+        earlier, current = selection["originals"]
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            package = root / "garmin_coach_loop"
+            package.mkdir()
+            (package / "orchestration.md").write_text("synthetic orchestration")
+            guidance = package / "hybrid_training.md"
+            guidance.write_text(earlier)
+            for arm, variant in (("B", "replacement"), ("E", "probe")):
+                packet = self.packet(arm, coaching_root=root)
+                self.assertEqual(selection[variant], packet["start_coach_session"]["coaching_guidance"])
+            guidance.write_text(earlier + "\n\n" + current)
+            with self.assertRaisesRegex(ValueError, "selection paragraph"):
+                self.packet("B", coaching_root=root)
+
     def test_independent_draft_is_blind_then_rejoins_the_full_exchange(self):
         initial = self.packet("D", draft_only=True)
         self.assertEqual(self.packet(case="neutral"), initial)

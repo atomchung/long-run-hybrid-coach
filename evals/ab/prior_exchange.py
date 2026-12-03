@@ -35,10 +35,11 @@ def render(args, replay):
     guidance = (package / "hybrid_training.md").read_text().rstrip("\r\n")
     if args.arm in ("B", "E"):
         paragraph = replay["selection_paragraph"]
-        if guidance.count(paragraph["original"]) != 1:
+        matches = [text for text in paragraph["originals"] if text in guidance]
+        if len(matches) != 1 or guidance.count(matches[0]) != 1:
             raise ValueError("The selection paragraph for this experimental arm has changed")
         variant = "probe" if args.arm == "E" else "replacement"
-        guidance = guidance.replace(paragraph["original"], paragraph[variant])
+        guidance = guidance.replace(matches[0], paragraph[variant])
     session.update(coaching_guidance=guidance, guidance_digest=digest(guidance)[:12])
     packet = {
         "orchestration": (package / "orchestration.md").read_text().rstrip("\r\n"),

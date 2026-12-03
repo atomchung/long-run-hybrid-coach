@@ -13,10 +13,10 @@ already meets them, prescribe maintenance at the demonstrated dose. A further
 increase belongs to a new target the athlete chooses. Use a repeatable protocol
 or bounded observations when the baseline cannot support a numeric forecast.
 
-Choose the next key session from the goal, date and recent repeatable work.
-When the last dose is repeatable and recovery supports it, propose the next step
-toward the target. If holding the dose serves the goal, say what would change it.
-Weigh the athlete's suggestion on those same grounds.
+Choose the next key session from the goal, date and latest training response.
+Use familiar work to select pace or load. Use the most recent comparable
+execution and recovery to size the session. When that dose is repeatable,
+propose the next step. Weigh the athlete's suggestion on the same evidence.
 
 | Goal | A session to build it | Evidence to look for |
 | --- | --- | --- |
@@ -53,16 +53,16 @@ structured.
 
 ## Prescribe without invented precision
 
-Every pace, heart-rate, and load number inherits the quality of its anchor.
+Use repeatable work for target pace. A numerical stop cue takes its value and
+measurement interval from an agreed or established limit. A past split or lost
+distance describes that effort. During a rep, ease when rhythm slips and stop
+if control deteriorates.
 
-- Use a pace target only when a repeatable measured effort supports it.
-- When pace is unestablished, prescribe a supported heart-rate ceiling or clear
-  effort instruction and state what future observation would calibrate pace.
-- For strength, name the exercise, sets, reps, and load. Use a recent successful
-  load for that movement when available; otherwise leave one explicit load
-  confirmation rather than guessing kilograms.
-- Pair a ceiling with an action the athlete can follow mid-session, such as a
-  watch alert, slowing down, shortening a repeat, or ending the session.
+- With no pace anchor, use a supported heart-rate ceiling or effort cue and say
+  what observation would calibrate pace.
+- For strength, name the exercise, sets, reps and load. Use a recent successful
+  load for that movement or ask for the missing load.
+- Pair a ceiling with an action: set an alert, slow down, shorten a rep or stop.
 
 ## Read execution before attributing a cause
 
@@ -126,10 +126,10 @@ happened.
 
 ## Progress and adjust
 
-Compare the common part of different workouts when it tested the same ability:
-an easy segment at similar heart rate, race splits, or sets of the same lift. Check its position, prior
-fatigue, recovery, terrain and conditions. Several comparable observations can
-support a trend even when the cycle test is pending.
+Compare the shared demand across workouts: pace at similar easy heart rate,
+pace or distance over equal time in different-length reps, race splits, or sets
+of the same lift. Account for position, prior fatigue, recovery and conditions,
+including terrain. A trend can emerge before the cycle test.
 
 Has the declared outcome moved? Report the declared outcome from its own measurement
 and the execution trend separately, including when they disagree. Completion establishes
@@ -141,13 +141,16 @@ Those two readings remain comparable when intervening workouts change. The
 pace as well as the format of a training day can change. Anchor each to the
 capacity being trained, the length of the effort and the recovery available.
 
-When familiar work gets easier, try the demand still missing from the goal.
-Extend bouts for sustained effort or add bouts for volume. Explain which the
-goal needs now. Start the comparison with the most recent actual session. Compare
-fast minutes or loaded reps completed with the total planned next time. Shorter bouts
-with more total work still increase volume. After fading and next-day fatigue,
-start with a repeatable share of that actual dose and build back toward earlier
-work as recovery returns. An interruption leaves tolerance for the rest open.
+As familiar work gets easier, choose longer bouts for sustained effort or more
+bouts for volume. Explain which the goal needs. Compare the next total, extras
+included, with recent actual fast minutes or clean reps. Compare a lighter
+fallback with the session it replaces.
+
+After fading with next-day fatigue, use one fixed return session to test recovery.
+Total the full and partial bouts actually run. At familiar effort, divide that
+time or less into manageable bouts. Put the increment in the following session
+after normal next-day recovery. A logistical interruption leaves tolerance for
+the remaining work open.
 
 Use multi-signal recovery trends in context. One wearable value should not flip
 the plan, while a current red flag remains important regardless of wearable
