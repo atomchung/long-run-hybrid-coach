@@ -190,3 +190,23 @@ Render with `python3 -m evals.ab.goal_session --case mixed-short-reps`, `even-sh
 A deterministic replay encoded four three-minute bouts with three two-minute jogs, ten minutes of warm-up and ten of cool-down. The leading or trailing bout may sit outside the repeat. At `29f3f2f` the calendar title showed 3 × 3 minutes for a trailing bout and 3 × 2 for a leading bout, although the preview contained 12 fast minutes in both. The revised title counts the matching standalone bout. With either arrangement it reads four three-minute bouts and 38 minutes overall.
 
 The synthetic public prepare operation preserved the effort cue and open targets for the by-feel session, and 4:55–5:05/km for the paced session. Feeding the same planned steps to the FIT reader with synthetic laps yielded 12 fast minutes when all four were completed, 10:15 when the fourth lasted 75 seconds, and 9 minutes when it was skipped. The check used hand-authored structured fields, no model calls, no remote provider writes and no athlete plan changes. Replay evidence is held in `effort-preview-un5ZlAwK` with result SHA-256 `bdf01c6270cd72ac13b13b1596af5d9cb0049029367a5fdf4344e0759866f4c8`. The title cases are covered by `ComposedSessionTitleTests`.
+
+### Can the coach author the preview from its own advice?
+
+The two previous coaching replies in [the replay fixture](interval-pace-followup.json) come from the settled uneven- and even-rep samples above. Each includes the original workout and reasoning through the end of the training advice. The empty-account closing and receipt marker were omitted. The same follow-up in both cases asks to replace the existing quality workout, use ten minutes each for warm-up and cool-down, and omit warm-up strides. The existing structured workout was 5 × 1 km at 6:00/km. Each fresh Opus session supplied the workout fields and athlete message. The harness supplied identity and called the public prepare operation.
+
+| Previous advice | Four model-authored three-minute bouts | Calendar preview |
+| --- | --- | --- |
+| Run by feel | All four targets were open. The coach note asked for even distances at a controlled effort. | Three two-minute recovery jogs, 38 minutes total, no pace alert specified. |
+| Run at 4:55–5:05/km | All four targets were 295–305 seconds/km. | Three two-minute recovery jogs, 38 minutes total, the prescribed pace printed on the work steps. |
+
+The first replay at `c86cf25` showed three bouts in **both titles**. The earlier hand-authored test repeated identical names. The model instead named the extra bout `第4趟快跑（看體感）` or `快跑（第 4 趟）`. With the title fix, both exact authored payloads produce `間歇跑 4x3分 38分`; the steps, target values and delivered descriptions match the earlier previews. The by-feel athlete message opens with wording that implies the workout has already been scheduled, then asks for confirmation. Both prepares actually required confirmation and left the plan and fake provider writes unchanged. This tests field authoring and the preview together, with one draw per prescription. Application tool selection, watch receipt and training outcomes remain separate.
+
+The two paid one-turn Agent SDK calls requested Opus 5.5 at xhigh and settled for $0.219651 in total. External receipt index `author-pace-UElYFDMr` has SHA-256 `42af2a99e55a0dd899f30fc18a8e95af2238c77c2caa855df19934d4186da464`. Render a fresh packet with `python3 -m evals.ab.interval_preview --case by-feel` or `--case steady-pace`. To replay the saved fields locally:
+
+```sh
+case_name=by-feel  # or steady-pace
+answer_file=$(mktemp)
+jq --arg case_name "$case_name" '.authored_fields[$case_name]' evals/baselines/interval-pace-followup.json > "$answer_file"
+python3 -m evals.ab.interval_preview --case "$case_name" --answer "$answer_file"
+```

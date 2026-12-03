@@ -36,6 +36,7 @@ renderings need them and there must be one implementation of "how a pace is spel
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 
@@ -478,6 +479,27 @@ def _title_duration_text(duration: Any, words: dict[str, str]) -> str:
     return words["title_duration_sec"].format(seconds=seconds)
 
 
+def _same_bout(step: Any, bout: Any, ordinal: int) -> bool:
+    """Match the prescribed step, allowing its standalone name to state its position."""
+    if step == bout:
+        return True
+    if not isinstance(step, dict) or not isinstance(bout, dict):
+        return False
+    name, base_name = step.get("name"), bout.get("name")
+    if not isinstance(name, str) or not isinstance(base_name, str) or not base_name:
+        return False
+    if {**step, "name": base_name} != bout:
+        return False
+    if name.startswith(base_name):
+        label = name[len(base_name):]
+    elif name.endswith(base_name):
+        label = name[:-len(base_name)]
+    else:
+        return False
+    label = label.strip(" \t:：-()（）")
+    return re.fullmatch(rf"第\s*{ordinal}\s*趟|rep\s+{ordinal}", label, re.IGNORECASE) is not None
+
+
 def _repeat_title_text(plan: Any, words: dict[str, str]) -> str:
     """Summarize the first repeated set, including a matching bout outside the loop."""
     steps = plan.get("steps") if isinstance(plan, dict) else None
@@ -492,11 +514,10 @@ def _repeat_title_text(plan: Any, words: dict[str, str]) -> str:
         bout = children[0]
         count = step.get("repetitions")
         # Four bouts with three recoveries can be (A B)x3 A or A (B A)x3.
-        # Match the whole step, including its name and target.
         if len(children) == 2 and children[0] != children[1] and type(count) is int:
-            if index + 1 < len(steps) and steps[index + 1] == bout:
+            if index + 1 < len(steps) and _same_bout(steps[index + 1], bout, count + 1):
                 count += 1
-            elif index > 0 and steps[index - 1] == children[1]:
+            elif index > 0 and _same_bout(steps[index - 1], children[1], 1):
                 bout = children[1]
                 count += 1
         duration = _title_duration_text(

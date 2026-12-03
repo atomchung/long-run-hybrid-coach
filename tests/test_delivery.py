@@ -1605,6 +1605,30 @@ class ComposedSessionTitleTests(unittest.TestCase):
         session = _run("interval_run", 22, _repeat(3, fast, jog), other)
         self.assertEqual("Intervals 3x3min 22 min", session_title(session, "en"))
 
+    def test_an_explicit_bout_number_can_identify_the_standalone_bout(self):
+        jog = dict(_step(seconds=120), name="Jog")
+        for name, numbered, leading in (
+            ("快跑（看體感）", "第4趟快跑（看體感）", False),
+            ("快跑", "快跑（第 4 趟）", False),
+            ("Fast", "Rep 1: Fast", True),
+            ("Fast", "Fast (rep 4)", False),
+        ):
+            with self.subTest(numbered=numbered):
+                bout = dict(_step(seconds=180), name=name)
+                standalone = dict(bout, name=numbered)
+                main = ([standalone, _repeat(3, jog, bout)] if leading
+                        else [_repeat(3, bout, jog), standalone])
+                session = _run("interval_run", 38, _step(seconds=600), *main, _step(seconds=600))
+                self.assertEqual("Intervals 4x3min 38 min", session_title(session, "en"))
+
+    def test_same_duration_and_target_do_not_merge_a_different_or_misnumbered_bout(self):
+        fast = dict(_step(seconds=180), name="快跑")
+        jog = _step(seconds=120)
+        for name in ("第4趟慢跑", "第3趟快跑", "快跑後放鬆"):
+            with self.subTest(name=name):
+                session = _run("interval_run", 38, _repeat(3, fast, jog), dict(fast, name=name))
+                self.assertEqual("Intervals 3x3min 38 min", session_title(session, "en"))
+
     def test_a_run_with_no_repeat_states_only_its_minutes(self):
         session = _run("tempo_run", 30, _step(seconds=600), _step(seconds=1200))
         self.assertEqual("節奏跑 30分", session_title(session, "zh-Hant"))
