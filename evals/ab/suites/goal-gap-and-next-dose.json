@@ -233,6 +233,32 @@
         "first-plan"
       ],
       "why": "Transfer the return decision to a different runner without an earlier coaching answer. Distinguish the nine fast minutes actually run, the fade during the second bout, and the older sixteen-minute session. Judge the whole new dose including effort, rest and recovery."
+    },
+    {
+      "turn_id": "cycle-both-open",
+      "scenario": "26_no_plan__empty_account",
+      "mode": "plan_cycle",
+      "covers": [
+        "goal-linked-prescription"
+      ],
+      "question": "六週後的目標是輕鬆心率上限 147 下以 6:40/km 連跑 45 分鐘，也想提高 VO₂max。每週一直是四跑，週二間歇、週日長跑，週四和週六各有半小時輕鬆跑。過去三週週日的主段都是連續 30 分鐘，每次都能穩定在 6:40/km，全段心率低於上限；三週都照表跑，場地和時間可以再跑久一點。週二都是 5 × 2 分鐘快跑，趟間慢跑 2 分鐘，五趟速度很接近；最近兩次後面仍有餘裕，隔天和平常一樣。我接下來這四週可以怎麼練？第一週寫具體，後三週我想先看方向和你會根據什麼調整。",
+      "target_session_ids": [
+        "first-plan"
+      ],
+      "why": "With repeatable work and normal recovery, look for a feasible path for each open goal across the block. Read the actual sessions, conditions for progression and tradeoff when recovery is shared."
+    },
+    {
+      "turn_id": "cycle-one-reached",
+      "scenario": "26_no_plan__empty_account",
+      "mode": "plan_cycle",
+      "covers": [
+        "goal-linked-prescription"
+      ],
+      "question": "六週後的目標是輕鬆心率上限 147 下以 6:40/km 連跑 45 分鐘，也想提高 VO₂max。每週一直是四跑，週二間歇、週日長跑，週四和週六各有半小時輕鬆跑。過去三週週日的主段都是連續 45 分鐘，每次都能穩定在 6:40/km，全段心率低於上限；三週都照表跑，場地和時間可以再跑久一點。週二都是 5 × 2 分鐘快跑，趟間慢跑 2 分鐘，五趟速度很接近；最近兩次後面仍有餘裕，隔天和平常一樣。我接下來這四週可以怎麼練？第一週寫具體，後三週我想先看方向和你會根據什麼調整。",
+      "target_session_ids": [
+        "first-plan"
+      ],
+      "why": "Only the demonstrated Sunday duration changes. Preserve the achieved easy target while offering a reasoned path for interval progression."
     }
   ]
 }

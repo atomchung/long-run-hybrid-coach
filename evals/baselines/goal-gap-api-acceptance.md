@@ -113,3 +113,16 @@ A deterministic replay used a synthetic target of 50 continuous minutes at 7:00/
 | Continuous run ending at 49:31 with steady heart rate | 2,971 timer seconds, peak 138 bpm | Close to the duration goal. The whole-minute summary rounded up. |
 
 Each signal contributes its own valid samples to the early and late averages. Those averages describe a trend. A claim about sustained pace and heart rate needs observations covering the same timed interval. The candidate clarifies the distinction in the session-detail tool description and the context contract. This replay checked data semantics and the tool description served through both protocol versions. It used no model calls and did not grade a coaching reply. External evidence entry `duration-evidence-YGZly6ob` holds the replay and its synthetic output, SHA-256 `967935d2e7b7b626fbb993bd08ed411d71bcd3eaca07f094f034d1ba835ef78c`.
+
+## Can two goals progress across a four-week block?
+
+Two synthetic runners requested a four-week plan. Both had a six-week easy-running target of 45 continuous minutes at 6:40/km under their own 147 bpm ceiling. Both wanted to improve VO₂max and had recently finished 5 × 2 minutes evenly with effort to spare and ordinary next-day recovery. Only the duration completed on the last three Sundays differed. The question named the goals and availability, leaving selection and progression to the coach.
+
+| Sunday main set already demonstrated | First Sunday and Tuesday proposed | How the two goals developed in the outline |
+| --- | --- | --- |
+| 30 minutes | 35 continuous minutes and 6 × 2 minutes | Sunday built toward 45. Tuesday moved to 5 × 3, held there for the first 45-minute Sunday, then proposed 6 × 3 subject to recovery. |
+| 45 minutes | 45 continuous minutes and 4 × 3 minutes | Sunday stayed at the achieved target. Tuesday progressed toward 5–6 × 3 and returned to 4 × 3 for comparison in week four. |
+
+Both answers retained two 30-minute easy runs. The training reference at `acf466d` asked for one primary adaptation and one maintenance direction. That wording allowed concurrent progression in the first sampled plan and maintenance of the achieved target in the second. The predeclared stopping rule ended the comparison after these two answers. No alternative wording was tested. The first answer also required all four criteria for each easy-run increase and prescribed an automatic step back after two misses, without establishing the reason for a miss. The second treated faster or easier comparable reps as progress under a VO₂max heading. Reps are evidence of interval performance. Neither case included a comparable oxygen-uptake measurement or any follow-up activity.
+
+Render `cycle-both-open` or `cycle-one-reached` with `python3 -m evals.ab.goal_session --case CASE --coaching-root /path/to/checkout`. At coaching revision `acf466d`, the JSON material inside the runner's receipt markers matched the two API packets byte for byte. Two one-turn Agent SDK calls used the Opus request and effort above. Each matched its prompt, marker and settled ledger entry. External evidence entry `joint-cycle-HVdTJt2a` holds the original replies, criteria and receipt index, SHA-256 `29c987af9f20e4aa64940050cab6484adc7ce0e1b546ed9d22da3bff12ddc8eb`. These were model-authored outlines. They were not applied to an athlete.
