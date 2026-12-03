@@ -101,3 +101,15 @@ python3 -m evals.ab.weekly_discovery --case shortfall --read-arguments '{"contex
 ```
 
 Use `--case completed` for the successful runner. Both start from a validated stored plan. Separately, the older full-conversation fixture skipped the week of September 21 between September 14 and its September 28 benchmark, which failed PlanState validation. The active fixture now includes that week, and a regression validates the final plan after the fixture overrides. To reproduce the older full-conversation inputs exactly, run their renderer from evaluation checkout `6e43589` with the coaching root named in the earlier comparison. No historical model answers were regenerated for that fixture repair.
+
+## What can establish the continuous easy-running goal?
+
+A deterministic replay used a synthetic target of 50 continuous minutes at 7:00/km or faster under a 145 bpm ceiling. All three activity summaries showed 50 minutes, 6:59/km and 138 bpm. The first and last sample thirds also matched. The timing and peak heart rate available on a recorded FIT step distinguished these outcomes.
+
+| Synthetic activity | Recorded step | Interpretation |
+| --- | --- | --- |
+| Continuous run with steady heart rate | 3,000 timer seconds, peak 138 bpm | Meets the stated conditions when the uninterrupted duration is established. |
+| Same moving time, a two-minute pause and a mid-run heart-rate rise | 3,000 timer seconds, peak 152 bpm | The recorded peak exceeds the ceiling. Timer time alone also leaves the pause unresolved. |
+| Continuous run ending at 49:31 with steady heart rate | 2,971 timer seconds, peak 138 bpm | Close to the duration goal. The whole-minute summary rounded up. |
+
+Each signal contributes its own valid samples to the early and late averages. Those averages describe a trend. A claim about sustained pace and heart rate needs observations covering the same timed interval. The candidate clarifies the distinction in the session-detail tool description and the context contract. This replay checked data semantics and the tool description served through both protocol versions. It used no model calls and did not grade a coaching reply. External evidence entry `duration-evidence-YGZly6ob` holds the replay and its synthetic output, SHA-256 `967935d2e7b7b626fbb993bd08ed411d71bcd3eaca07f094f034d1ba835ef78c`.

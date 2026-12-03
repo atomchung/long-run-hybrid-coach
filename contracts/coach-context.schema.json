@@ -3886,7 +3886,7 @@
     "run_drift_activity": {
       "type": "object",
       "additionalProperties": false,
-      "description": "One run's first third against its last third.",
+      "description": "Early and late averages for one run. Each signal contributes its own first and last third of valid samples. The contributing samples can cover different times.",
       "required": [
         "activity_id",
         "date",
@@ -3913,7 +3913,7 @@
     "run_drift": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Heart rate, pace, step length and ground contact time at each end of the recent runs, so a session that cost more than it produced is visible at all: an average cannot separate a run held steady from one that drifted. Reports the two ends and nothing else -- whether a rise is heat, fatigue, or terrain is the coach's reading. Runs shorter than fifteen minutes are not here, because thirds of them differ by warm-up. At most the six most recent runs in the window are read, and a run left unread is named in unknowns. Null when no source could produce it.",
+      "description": "Early and late sample averages for heart rate, pace, cadence and ground contact time in recent runs. They describe changes in effort and output. Elapsed time spent at a goal pace and heart rate needs timed observations. Intervals checks up to three recent runs in the window and computes averages when at least 900 numeric heart-rate samples are available. unknowns reports runs omitted by the cap. Null when no source could produce this group.",
       "required": [
         "source",
         "window_start",
