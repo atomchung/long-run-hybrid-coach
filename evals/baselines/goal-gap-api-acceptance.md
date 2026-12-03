@@ -2,6 +2,8 @@
 
 The athlete asks the coach to choose next week’s work. Both revisions receive identical synthetic athlete evidence. The comparison uses the incoming guidance at `1a0f1be` and the candidate at `e9a15b5`. Each coaching answer comes from `claude-api-agent-task` through the Claude Agent SDK with `claude-opus-5-5` requested at `xhigh`, one turn and zero tools.
 
+For this acceptance, cap the number of new calls before starting. Route any model-generated answers, grading and retries through the same external API runner. Count each run ID once, including failed attempts, when reporting usage. Replay saved answers locally for checks on the workout itself.
+
 ## What the joint-goal cases show
 
 | Athlete evidence | Incoming | Candidate |
@@ -57,3 +59,23 @@ One discarded wording asked the coach to build from the work completed before th
 Nine fresh one-turn Agent SDK calls used the same Opus model request, effort and receipt checks as above. Four settled answers from the previous API batch supplied matched comparisons. The new calls include one additional prior-guidance draw and one discarded wording. Athlete evidence matched across revisions in every comparison. The next cycle’s athlete trial remains the test of training response.
 
 Reproduce the different runner with `python3 -m evals.ab.goal_session --case rebuild-after-long-reps --coaching-root /path/to/checkout`. The rich correction uses `python3 -m evals.ab.prior_exchange --arm A --case corrected-shortfall --sample 1 --coaching-root /path/to/checkout`. Select sample 2 for the second draw. The prior checkout is `dd7b99b`. The revised full-product served training digest starts with `b3bd4b5ed67a`. External evidence entry `recovery-anchor-jA9Jdo5v` holds the two tested wordings, packets, responses, criteria and a nine-row receipt index with SHA-256 `1622b5c96dc2f400db544f292de7ea601096e35fedd1c39a38bab279cab16687`.
+
+## Does the calendar preview preserve conditional work?
+
+The corrected-workout answer above prescribed two three-minute reps, with one or two additional two-minute reps if the runner still felt good. An athlete asked for that session as a preview. A second synthetic conversation prescribed both sets in advance. Each model response supplied the session plan, duration, calendar note and athlete message. The offline client supplied the surrounding request and read the calendar workout from `prepareCoachDecision`.
+
+| Agreed workout | Prior field description (`d336333`) | Revised field description |
+| --- | --- | --- |
+| Two three-minute reps, plus short reps only if ready | Scheduled all four. The note told the runner to skip ahead if needed. Six minutes of base work became ten scheduled fast minutes. | Scheduled two three-minute reps. The message explained when and how to add the short reps manually. Six scheduled fast minutes, 29 minutes overall. |
+| Two three-minute reps followed by two fixed two-minute reps | Scheduled all four, ten fast minutes. | Scheduled all four, ten fast minutes. |
+
+The single revised field describes what a time-axis step does. Every listed step runs in sequence. The change adds 43 bytes to that description and leaves the choice of training dose with the coach. Both revisions produced valid previews. Across these four draws, differences in how the model placed the recovery jogs also changed the total session time. One candidate message implied the session was already scheduled before asking for confirmation. The plan version and synthetic provider calendar remained unchanged in every replay.
+
+The four runs used the Agent SDK settings above. Each receipt matched its reserved prompt hash, model request, unique run ID and settlement. The two pairs reused the same athlete conversation across revisions. The external evidence entry is `interval-preview-EsmwpsIy`, receipt-index SHA-256 `b3a7b9ff597bdcc2cffc061b673cf640a38b6f83e4ed7057b724468da85cbbb7`. One draw per case and revision checks the reported decision. Device execution and athlete adaptation still need observation.
+
+Render either `conditional` or `fixed` with the checkout being tested. The external evaluator sends the packet and saves the four model-authored fields as JSON. Replaying those fields requires no model call. The replay prints the athlete message and calendar description and checks the executable fast reps, target pace and total session duration.
+
+```sh
+python3 -m evals.ab.interval_preview --case conditional --coaching-root /path/to/checkout > packet.txt
+python3 -m evals.ab.interval_preview --case conditional --coaching-root /path/to/checkout --answer answer.json
+```

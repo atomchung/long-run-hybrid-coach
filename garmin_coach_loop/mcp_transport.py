@@ -348,8 +348,8 @@ _SESSION_PLAN: dict[str, Any] = {
         {
             "type": "object",
             "description": (
-                "What the watch executes for a running session. One target kind per "
-                "session -- never mix pace and heart rate."
+                "The watch runs every listed step. Put the base workout here and describe "
+                "optional extra work alongside the preview. Use pace or heart rate per session."
             ),
             "required": ["kind", "steps"],
             "properties": {
