@@ -91,7 +91,7 @@ _MARKDOWN_LINK = re.compile(r"\]\(([^)]+)\)")
 TRAINING_VOCABULARY = (
     "primary adaptation",
     "maintenance direction",
-    "the hardest bout or set",
+    "fast minutes or loaded reps",
     "easy run",
     "conversational",
     "heart-rate ceiling",
