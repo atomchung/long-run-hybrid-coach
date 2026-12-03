@@ -5,6 +5,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from evals.ab import prior_exchange as replay
+from evals.ab import weekly_discovery
+from garmin_coach_loop.validation import validate_plan_state
 
 
 class PriorExchangeReplayTests(unittest.TestCase):
@@ -22,6 +24,30 @@ class PriorExchangeReplayTests(unittest.TestCase):
         self.assertEqual(opening, closing)
         self.assertEqual(replay.digest(raw)[:16], opening.split("_")[1])
         return json.loads(raw)
+
+    def test_the_plan_after_the_fixture_overrides_passes_product_validation(self):
+        plan = self.packet()["start_coach_session"]["plan_state"]["current_plan"]
+        result = validate_plan_state(plan)
+        self.assertEqual("passed", result["status"], result["errors"])
+
+    def test_next_week_starts_identically_and_the_selected_history_exposes_the_actual_reps(self):
+        starts = []
+        notes = {}
+        arguments = {"context_id": "ctx-20260911-090000", "read": ["history"]}
+        for case in weekly_discovery.CASES:
+            text = weekly_discovery.render(case, [arguments])
+            data = json.loads(text.split("\nBEGIN ", 1)[1].split("\n", 1)[1].rsplit("\nEND ", 1)[0])
+            starts.append(data["startCoachSession"])
+            evidence = data["subsequent_turns"][0]["tool_result"]["evidence"]
+            rows = evidence["reported_activities"]["activities"]
+            last = next(row for row in rows if row["date"] == "2026-09-10")
+            self.assertEqual("athlete_reported", last["source"])
+            self.assertEqual(40, last["duration_minutes"])
+            notes[case] = last["note"]
+        self.assertEqual(starts[0], starts[1])
+        self.assertNotIn("reported_activities", starts[0]["context"])
+        self.assertIn("第三趟一半", notes["shortfall"])
+        self.assertIn("隔天恢復正常", notes["completed"])
 
     def test_matched_cases_only_change_the_assigned_material(self):
         base = self.packet()

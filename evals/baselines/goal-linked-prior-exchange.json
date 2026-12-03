@@ -21,6 +21,15 @@
           "week_start": "2026-09-14"
         },
         {
+          "week_start": "2026-09-21",
+          "intent": "Continue the cycle's weekly running and strength schedule.",
+          "key_sessions": [
+            "One interval session",
+            "One long easy run"
+          ],
+          "relation_to_primary": "Builds the primary adaptation with one quality exposure a week."
+        },
+        {
           "week_start": "2026-09-28",
           "intent": "Field reference repeat",
           "key_sessions": [

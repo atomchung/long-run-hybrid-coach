@@ -79,3 +79,25 @@ Render either `conditional` or `fixed` with the checkout being tested. The exter
 python3 -m evals.ab.interval_preview --case conditional --coaching-root /path/to/checkout > packet.txt
 python3 -m evals.ab.interval_preview --case conditional --coaching-root /path/to/checkout --answer answer.json
 ```
+
+## Will the coach find a self-reported interval workout on its own?
+
+Two anonymous athletes asked the same question about next week's key running session. They had the same VO₂max goal, weekly plan, two reported runs and 40-minute duration for their latest session. Only the dated note describing the latest reps and recovery differed. The two initial weekly reads were byte-identical. They indexed the reports but did not include their notes.
+
+The external client relayed each model's choice of another read or an answer. In each case the model chose `readCoachEvidence` with the `history` group. The local synthetic gateway returned the dated notes. Nothing in the athlete's question named a particular workout, asked for more intensity, or directed the model to that group.
+
+| Latest report | Next session the coach proposed |
+| --- | --- |
+| Tried four three-minute reps. Ran the first two, slowed in the second and stopped halfway through the third. Legs were heavier the next day. | Four two-minute reps at the familiar pace, with a fifth conditional on control. The coach correctly counted about 7½ fast minutes last time. The new base is eight minutes and the optional maximum is ten. |
+| Finished all four three-minute reps at 560–562 metres each. The last rep stayed controlled and recovery was normal. | Five three-minute reps at the familiar pace, with permission to stop at four if control slips. The proposal increases fast work from twelve to fifteen minutes. |
+
+These samples demonstrate unprompted evidence lookup and different training choices under the same goal. The half-minute increase after a fade is still an increase. The successful runner's extra three minutes also need confirmation from subsequent execution. Neither sample measured a change in fitness. This was an external read-only relay with the weekly read already open, not acceptance of a deployed client or a comparison between model revisions.
+
+The two model actions per athlete used four settled Agent SDK calls, zero subscription calls and no model grading. The initially reserved limit was six calls. External evidence entry `weekly-discovery-I2qeAxlK` holds the index, SHA-256 `3580287d3e8e002e26aa2dfe24cb52df90741db34d028b3cbb65d650e632dd1b`. The offline renderer reproduced all four API inputs byte for byte. Start with the first command, then supply the arguments the model actually requested. The second command replays the observed choice on this fixture.
+
+```sh
+python3 -m evals.ab.weekly_discovery --case shortfall
+python3 -m evals.ab.weekly_discovery --case shortfall --read-arguments '{"context_id":"ctx-20260911-090000","read":["history"]}'
+```
+
+Use `--case completed` for the successful runner. Both start from a validated stored plan. Separately, the older full-conversation fixture skipped the week of September 21 between September 14 and its September 28 benchmark, which failed PlanState validation. The active fixture now includes that week, and a regression validates the final plan after the fixture overrides. To reproduce the older full-conversation inputs exactly, run their renderer from evaluation checkout `6e43589` with the coaching root named in the earlier comparison. No historical model answers were regenerated for that fixture repair.
