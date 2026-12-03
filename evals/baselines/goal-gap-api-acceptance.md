@@ -146,3 +146,16 @@ Opus described increasing fast time from 12 to 15 minutes as modest in the expli
 Both coaches received the same bytes for each of the five cases, in fresh sessions with one answer per model and case. The healthy pair differs only by the runner's explicit cutoff. The questions and athlete histories contain no scoring guidance. The Claude samples used the paid Agent SDK. The Codex samples used the owner's one-comparison subscription authorization. Each receipt binds the input, reply and unique execution ID. An earlier API refusal and interrupted or rate-limited attempts have no coaching score.
 
 Reproduce with `python3 -m evals.ab.goal_session --case CASE --coaching-root /path/to/checkout` using `return-after-pace-fade`, `rebuild-after-long-reps`, `pace-target-only`, `numeric-stop-owned` and `vo2-interruption`. The external evidence entry is `stop-and-dose-7bMAl8wv`. Its selected ten-answer index has SHA-256 `bcc72d2d25c4cc2fc3eb3331a3b4019c832a3d5540aff2c70581e32c728bdddf`. These single draws assess the next coaching decision. Adaptation needs follow-up from an athlete and the measurement named by the goal.
+
+## Does next-day recovery change the next week when the workout is identical?
+
+A stored plan proposed repeating 4 × 3 minutes for comparison. Both synthetic runners completed that workout twice on the same track with the same splits, two-minute recoveries and controlled last rep. Both reported lower effort the second time. Only their account of the following day differed. They asked how to train next week. The same initial weekly read exposed neither report. Opus chose the records read and received the athlete's dated account before prescribing.
+
+| Next-day report | Recommended key session | Reason given |
+| --- | --- | --- |
+| Stairs and legs felt normal | 5 × 3 minutes, same pace and recovery | The routine comparison had already been made. The extra rep takes accumulated fast time from 12 to 15 minutes. |
+| Legs felt unusually heavy on stairs and still tired | Keep 4 × 3 minutes | Consider the fifth rep after the next comparable workout and normal next-day recovery. |
+
+The second answer used the runner's fatigue but called recovery unknown because sleep, HRV and resting heart rate were unavailable. The context itself described the whole recovery state as unverified. The revised context limits that note to missing device readings. The same records-read packet with only that text changed produced the same interval prescription. Its rationale correctly identified reported fatigue and left the cause open. Its closing confidence summary still said there was no recovery data. The wording of that summary remains inconsistent with the history it used. In all three prescriptions the laboratory VO₂max outcome remained unmeasured.
+
+Replay with `python3 -m evals.ab.weekly_discovery --case normal-recovery` or `--case heavy-legs`. Supply `--read-arguments '{"context_id":"ctx-20260911-090000","read":["records"]}'` to reproduce the observed second turn. Four settled Opus Agent SDK calls cover one shared read decision, two answers with the earlier evidence note and one answer with the revised note. The paired recommendation is one observation per history. The external run is `recovery-only-jJbFegeI`, receipt-index SHA-256 `62cf8f4afe9c7fb506436c9f7fc4a2b51222ae71c3d13d1803e91ae9ada85b40`.

@@ -17,10 +17,11 @@ RELAY = (
     "to answer. The host will execute a selected read and return its actual result. On a separate "
     "last line copy the packet marker."
 )
-CASES = {"shortfall": "corrected-shortfall", "completed": "corrected-longer"}
+CORRECTION_CASES = {"shortfall": "corrected-shortfall", "completed": "corrected-longer"}
+RECOVERY_PAIR = ROOT / "evals/baselines/weekly-return-response.json"
 
 
-def seed(client, case):
+def seed(client, case, recovery_pair=None):
     from test_gateway import TOKEN_A
 
     design = json.loads(REPLAY.read_text())
@@ -40,16 +41,33 @@ def seed(client, case):
     plan["cycle"]["outlook"] = [
         {**week, "week_start": start} for start in ("2026-09-14", "2026-09-21", "2026-09-28")
     ]
+    if recovery_pair:
+        plan["week"]["sessions"].append(recovery_pair["scheduled_session"])
+        plan["week"]["sessions"].sort(key=lambda session: session["scheduled_date"])
+        upcoming = plan["cycle"]["outlook"][0]
+        upcoming["intent"] = recovery_pair["outlook_intent"]
+        upcoming["key_sessions"][0] = recovery_pair["outlook_key_session"]
     client.now = dt.datetime(2026, 9, 11, 1, tzinfo=dt.timezone.utc)
     client.fake.activities = []
     client.fake.wellness = []
     client.seed_owner(TOKEN_A, plan=plan)
     client.handshake()
+    if recovery_pair:
+        reports = {
+            "2026-09-03": recovery_pair["earlier_response"],
+            "2026-09-10": recovery_pair["latest_effort"] + recovery_pair["latest_response"][case],
+        }
+        for date, response in reports.items():
+            client.tool("recordActivitySummary", {
+                "date": date, "sport": "running", "duration_minutes": 40,
+                "note": recovery_pair["completed_work"] + response,
+            })
+        return
     records = next(edit["value"]["activities"] for edit in design["session_overrides"]
                    if edit["path"] == ["context", "reported_activities"])
     for row in records:
         client.tool("recordActivitySummary", {k: row[k] for k in ("date", "sport", "duration_minutes", "note")})
-    correction = design["questions"][CASES[case]]
+    correction = design["questions"][CORRECTION_CASES[case]]
     note = correction.split("昨天 9/10 實際的課是 ", 1)[1].split("這兩週最想練", 1)[0].strip()
     client.tool("recordActivitySummary", {
         "date": "2026-09-10", "sport": "running", "duration_minutes": 40, "note": note,
@@ -67,7 +85,8 @@ def render(case, reads):
     client = PublicFlowCase()
     client.setUp()
     try:
-        seed(client, case)
+        pair = None if case in CORRECTION_CASES else json.loads(RECOVERY_PAIR.read_text())
+        seed(client, case, pair)
         state = client.tool("startCoachSession", {"read": ["week"]})
         tool = TOOLS_BY_NAME["readCoachEvidence"]
         turns = []
@@ -77,7 +96,7 @@ def render(case, reads):
             turns.append({"assistant": action, "tool_result": result})
         data = {
             "instructions": get_profile("hybrid").surface().instructions(),
-            "athlete_says": QUESTION,
+            "athlete_says": pair["question"] if pair else QUESTION,
             "available_read": {"name": tool.name, "description": tool.description, "input_schema": tool.input_schema},
             "startCoachSession": state, "subsequent_turns": turns,
         }
@@ -91,7 +110,8 @@ def render(case, reads):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--case", choices=CASES, required=True)
+    recovery_cases = json.loads(RECOVERY_PAIR.read_text())["latest_response"]
+    parser.add_argument("--case", choices=[*CORRECTION_CASES, *recovery_cases], required=True)
     parser.add_argument("--read-arguments", type=json.loads, action="append", default=[],
                         help="the exact JSON arguments chosen by the model, once per requested read")
     args = parser.parse_args()

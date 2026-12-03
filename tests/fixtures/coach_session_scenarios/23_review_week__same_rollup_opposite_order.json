@@ -610,7 +610,7 @@
         "sleep_data_unavailable",
         "hrv_data_unavailable",
         "resting_hr_unavailable",
-        "recovery_signals: the connected account holds no recovery readings for this window and none were supplied; recent recovery state unverified",
+        "recovery_signals: no device recovery readings from the connected account or the athlete for this window",
         "segment_execution: no per-segment execution available; recent quality sessions readable only as whole-session averages"
       ],
       "week_edges": {
@@ -1230,7 +1230,7 @@
       "sleep_data_unavailable",
       "hrv_data_unavailable",
       "resting_hr_unavailable",
-      "recovery_signals: the connected account holds no recovery readings for this window and none were supplied; recent recovery state unverified",
+      "recovery_signals: no device recovery readings from the connected account or the athlete for this window",
       "segment_execution: no per-segment execution available; recent quality sessions readable only as whole-session averages"
     ],
     "validation": {

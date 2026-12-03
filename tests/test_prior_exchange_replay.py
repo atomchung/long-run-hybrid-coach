@@ -34,7 +34,7 @@ class PriorExchangeReplayTests(unittest.TestCase):
         starts = []
         notes = {}
         arguments = {"context_id": "ctx-20260911-090000", "read": ["history"]}
-        for case in weekly_discovery.CASES:
+        for case in weekly_discovery.CORRECTION_CASES:
             text = weekly_discovery.render(case, [arguments])
             data = json.loads(text.split("\nBEGIN ", 1)[1].split("\n", 1)[1].rsplit("\nEND ", 1)[0])
             starts.append(data["startCoachSession"])
@@ -48,6 +48,32 @@ class PriorExchangeReplayTests(unittest.TestCase):
         self.assertNotIn("reported_activities", starts[0]["context"])
         self.assertIn("第三趟一半", notes["shortfall"])
         self.assertIn("隔天恢復正常", notes["completed"])
+
+    def test_identical_work_and_outlook_only_reveal_recovery_after_the_requested_read(self):
+        cases = json.loads(weekly_discovery.RECOVERY_PAIR.read_text())["latest_response"]
+        initial = [weekly_discovery.render(case, []) for case in cases]
+        self.assertEqual(initial[0], initial[1])
+        packets = []
+        for case, recovery in cases.items():
+            read = {"context_id": "ctx-20260911-090000", "read": ["records"]}
+            text = weekly_discovery.render(case, [read])
+            raw = text.split("\nBEGIN ", 1)[1].split("\n", 1)[1].rsplit("\nEND ", 1)[0]
+            data = json.loads(raw)
+            state = data["startCoachSession"]
+            notes = [note for note in state["unknowns"] if note.startswith("recovery_signals:")]
+            self.assertEqual(["recovery_signals: no device recovery readings from the connected "
+                              "account or the athlete for this window"], notes)
+            plan = state["plan_state"]["current_plan"]
+            session = next(row for row in plan["week"]["sessions"] if row["scheduled_date"] == "2026-09-10")
+            self.assertEqual(4, session["plan"]["steps"][1]["repetitions"])
+            self.assertIn("4 趟 3 分鐘", plan["cycle"]["outlook"][0]["key_sessions"][0])
+            self.assertEqual("passed", validate_plan_state(plan)["status"])
+            records = data["subsequent_turns"][0]["tool_result"]["evidence"]["reported_activities"]
+            latest = next(row for row in records["activities"] if row["date"] == "2026-09-10")
+            self.assertTrue(latest["note"].endswith(recovery))
+            latest["note"] = latest["note"][:-len(recovery)]
+            packets.append(data)
+        self.assertEqual(packets[0], packets[1])
 
     def test_matched_cases_only_change_the_assigned_material(self):
         base = self.packet()
