@@ -25,7 +25,7 @@ Nothing identifying an athlete or reproducing their training history is committe
 an eval never writes the real PlanState.
 
 For a worked comparison across training-reference revisions, see the
-[goal-linked training baseline](baselines/goal-linked-training.md).
+[goal-linked training baseline](baselines/goal-linked-training.md). The [Opus prior-exchange comparison](baselines/goal-linked-opus.md) replays the full earlier recommendation and tests how the next decision changes under four alternatives.
 
 ## A case
 

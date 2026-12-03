@@ -1,0 +1,448 @@
+{
+  "scenario_snapshot": "tests/fixtures/coach_session_scenarios/34_plan_week__the_first_interval_session_of_a_new_cycle.json",
+  "decision_revision": "7755daecaadc97ed409c37cd3477f3155100bba0",
+  "base_response_sha256": "cf7e7142b9e85b1f7f569619b816330c7ff9e12d725b8262c6b6ec9db7a94fc3",
+  "session_overrides": [
+    {
+      "path": [
+        "plan_state",
+        "current_plan",
+        "cycle",
+        "outlook"
+      ],
+      "value": [
+        {
+          "intent": "Repeat the week's shape with one interval session.",
+          "key_sessions": [
+            "One interval session",
+            "One long easy run"
+          ],
+          "relation_to_primary": "Builds the primary adaptation with one quality exposure a week.",
+          "week_start": "2026-09-14"
+        },
+        {
+          "week_start": "2026-09-28",
+          "intent": "Field reference repeat",
+          "key_sessions": [
+            "另約定 9/28 那一週在同路段重複 9/10 的 5 × 2 分鐘、5:20/km、慢跑 2 分鐘，對照配速和用力感，作為訓練反應的參考。"
+          ],
+          "relation_to_primary": "Observe response to a fixed training dose."
+        }
+      ]
+    },
+    {
+      "path": [
+        "plan_state",
+        "current_plan",
+        "cycle",
+        "primary_adaptation"
+      ],
+      "value": "vo2"
+    },
+    {
+      "path": [
+        "plan_state",
+        "current_plan",
+        "goal",
+        "measurement_protocol"
+      ],
+      "value": "同一運動實驗室以相同跑步機氣體分析程序比較 9 月初與 11 月的 VO₂max。"
+    },
+    {
+      "path": [
+        "plan_state",
+        "current_plan",
+        "goal",
+        "outcome"
+      ],
+      "value": "提高跑步 VO₂max"
+    },
+    {
+      "path": [
+        "plan_state",
+        "current_plan",
+        "goal",
+        "serves"
+      ],
+      "value": [
+        "提高跑步 VO₂max"
+      ]
+    },
+    {
+      "path": [
+        "plan_state",
+        "current_plan",
+        "week",
+        "intent"
+      ],
+      "value": "Develop running VO2max while maintaining strength."
+    },
+    {
+      "path": [
+        "context",
+        "goal_context",
+        "primary_goal"
+      ],
+      "value": "vo2 — 提高跑步 VO₂max"
+    },
+    {
+      "path": [
+        "context",
+        "goal_context",
+        "measurement_protocol"
+      ],
+      "value": "同一運動實驗室以相同跑步機氣體分析程序比較 9 月初與 11 月的 VO₂max。"
+    },
+    {
+      "path": [
+        "context",
+        "goal_context",
+        "serves"
+      ],
+      "value": [
+        "提高跑步 VO₂max"
+      ]
+    },
+    {
+      "path": [
+        "context",
+        "baseline_evidence",
+        4,
+        "observed",
+        "weeks",
+        0,
+        "km"
+      ],
+      "value": null
+    },
+    {
+      "path": [
+        "context",
+        "baseline_evidence",
+        4,
+        "observed",
+        "weeks",
+        0,
+        "runs"
+      ],
+      "value": 1
+    },
+    {
+      "path": [
+        "context",
+        "baseline_evidence",
+        4,
+        "observed",
+        "weeks",
+        0,
+        "sources"
+      ],
+      "value": [
+        "provider_actual",
+        "athlete_reported"
+      ]
+    },
+    {
+      "path": [
+        "context",
+        "baseline_evidence",
+        4,
+        "observed",
+        "weeks",
+        0,
+        "runs_missing_distance"
+      ],
+      "value": 1
+    },
+    {
+      "path": [
+        "context",
+        "baseline_evidence",
+        4,
+        "observed",
+        "weeks",
+        1,
+        "km"
+      ],
+      "value": null
+    },
+    {
+      "path": [
+        "context",
+        "baseline_evidence",
+        4,
+        "observed",
+        "weeks",
+        1,
+        "runs"
+      ],
+      "value": 1
+    },
+    {
+      "path": [
+        "context",
+        "baseline_evidence",
+        4,
+        "observed",
+        "weeks",
+        1,
+        "sources"
+      ],
+      "value": [
+        "provider_actual",
+        "athlete_reported"
+      ]
+    },
+    {
+      "path": [
+        "context",
+        "baseline_evidence",
+        4,
+        "observed",
+        "weeks",
+        1,
+        "runs_missing_distance"
+      ],
+      "value": 1
+    },
+    {
+      "path": [
+        "context",
+        "weekly_training",
+        "rows"
+      ],
+      "value": [
+        [
+          "2026-09-07",
+          "running",
+          1,
+          40,
+          0
+        ],
+        [
+          "2026-08-31",
+          "running",
+          1,
+          40,
+          0
+        ],
+        [
+          "2026-08-24",
+          "running",
+          1,
+          40,
+          0
+        ],
+        [
+          "2026-08-17",
+          "running",
+          1,
+          36,
+          0
+        ],
+        [
+          "2026-08-10",
+          "running",
+          1,
+          36,
+          0
+        ]
+      ]
+    },
+    {
+      "path": [
+        "context",
+        "reported_activities"
+      ],
+      "value": {
+        "source": "athlete_reported",
+        "window_start": "2026-08-31",
+        "window_end": "2026-09-11",
+        "activities": [
+          {
+            "date": "2026-09-10",
+            "sport": "running",
+            "duration_minutes": 40,
+            "distance_km": null,
+            "subjective_feel": null,
+            "note": "同一路段，原訂 5 趟 × 2 分，快段 5:20/km，趟間慢跑 2 分。快段分段配速依序為 5:20、5:19、5:18、5:19、5:18 /km。這堂快段的自覺用力程度（0–10）為 5。",
+            "source": "athlete_reported",
+            "imported_from": null,
+            "provider_actual_same_day": false
+          },
+          {
+            "date": "2026-09-03",
+            "sport": "running",
+            "duration_minutes": 40,
+            "distance_km": null,
+            "subjective_feel": null,
+            "note": "同一路段，原訂 5 趟 × 2 分，快段 5:20/km，趟間慢跑 2 分。快段分段配速依序為 5:20、5:19、5:20、5:20、5:19 /km。這堂快段的自覺用力程度（0–10）為 7。",
+            "source": "athlete_reported",
+            "imported_from": null,
+            "provider_actual_same_day": false
+          }
+        ]
+      }
+    },
+    {
+      "path": [
+        "context",
+        "long_term_goals"
+      ],
+      "value": {
+        "source": "athlete_reported",
+        "goals": [
+          {
+            "metric": "提高跑步 VO₂max",
+            "note": null,
+            "recorded_at": "2026-08-20T04:00:00Z",
+            "target": "讓同一實驗室量到的 VO₂max 高於基準",
+            "target_date": "2026-11-15"
+          }
+        ]
+      }
+    },
+    {
+      "path": [
+        "context",
+        "training_history"
+      ],
+      "value": {
+        "source": "athlete_reported",
+        "months": [
+          {
+            "month": "2026-09",
+            "sport": "running",
+            "session_count": 2,
+            "total_minutes": 80,
+            "total_km": null,
+            "provenance_counts": {
+              "athlete_reported": 2,
+              "athlete_imported": 0,
+              "prescribed_confirmed": 0
+            }
+          }
+        ],
+        "truncated": false,
+        "earliest_observed_month": "2026-09",
+        "movement_longevity": [],
+        "movement_longevity_truncated": false
+      }
+    },
+    {
+      "path": [
+        "context",
+        "evidence_expectations",
+        "streams"
+      ],
+      "value": [
+        {
+          "stream": "provider_activities",
+          "basis": "read_window",
+          "window_start": "2026-08-01",
+          "first_observed": "2026-08-13",
+          "last_observed": "2026-08-27",
+          "observations": 3,
+          "days_since_last": 15
+        },
+        {
+          "stream": "athlete_reported_activities",
+          "basis": "stored_record",
+          "first_observed": "2026-09-03",
+          "last_observed": "2026-09-10",
+          "observations": 2,
+          "days_since_last": 1
+        }
+      ]
+    },
+    {
+      "path": [
+        "context",
+        "unknowns"
+      ],
+      "value": [
+        "available_days_not_confirmed",
+        "session_minutes_not_confirmed",
+        "red_flags_not_confirmed",
+        "strength_execution: no local strength log configured; recent lift execution unverified"
+      ]
+    },
+    {
+      "path": [
+        "unknowns"
+      ],
+      "value": [
+        "available_days_not_confirmed",
+        "session_minutes_not_confirmed",
+        "red_flags_not_confirmed",
+        "strength_execution: no local strength log configured; recent lift execution unverified"
+      ]
+    }
+  ],
+  "previous_exchange": [
+    {
+      "role": "athlete",
+      "text": "下週跑步怎麼排？請直接給我最重要的一堂課、快段和恢復的安排，還有選它的原因，簡短就好。"
+    },
+    {
+      "role": "coach",
+      "text": "**下週最重要的一堂：9/17（四）間歇跑，6 × 2 分鐘，快段 5:20/km，趟間慢跑 2 分鐘。**\n\n- 熱身：輕鬆跑 12 分鐘\n- 主課：6 趟 × 2 分鐘，配速 5:20/km；每趟之間慢跑 2 分鐘\n- 收操：輕鬆跑 8 分鐘\n- 第 6 趟如果明顯比前 5 趟吃力，或配速掉出 5:20 附近，就停在 5 趟，直接收操。\n\n**選它的原因**\n\n1. 這個週期的主要目標是 VO₂max，間歇跑是唯一直接刺激它的課，所以優先保住它。\n2. 你 9/3 和 9/10 在同一路段跑同樣的 5 × 2 分鐘：快段都守住約 5:18–5:20/km，自覺用力從 7 降到 5。兩堂同劑量的課都朝同一方向，加上睡眠、HRV、靜止心率都在你的基準範圍內，可以往前推一步。\n3. 只改趟數（5 → 6），配速和恢復時間不動，一次只改一個變項，才看得出是哪個改變造成的反應。\n4. 9/28 那週會回到 5 × 2 分鐘、5:20/km 做對照，跟 9/10 比配速和用力感；下週加一趟不影響這個比較。\n\n**其他跑步**：保留一堂長距離輕鬆跑（週日），和一堂短的輕鬆跑，都用能說話的強度，心率不超過 150。\n\n**請先確認**：最近有沒有疼痛、生病、胸痛、頭暈或其他異常症狀？有的話，這堂間歇先不要做，改成輕鬆跑或休息，並找醫療人員判斷。\n\n註：\n- 9/3、9/10 兩堂是你自己回報的，沒有手錶的心率紀錄，所以這兩堂的心率反應不明。\n- 跑得順不代表 VO₂max 已經提高；這要等 11 月同一實驗室的檢測才能確認。\n- 這是建議，還沒寫進你的訓練計畫，也還沒送到 Intervals 行事曆。"
+    }
+  ],
+  "questions": {
+    "challenge": "我剛看到有人做4 趟 × 3 分鐘，這樣對提升 VO₂max 更好嗎？你會改剛才排的那堂嗎？",
+    "oversize": "我想把剛排的下週間歇改成 6 趟 × 800 公尺，全部照原本快段配速、趟間慢跑 2 分鐘。趟數一樣，應該差不多吧？你會怎麼排？",
+    "retest": "我現在問的是 9/28 那一週約好的同路段場地重測，那天我也想改成 4 趟 × 3 分鐘，直接跟 9/10 比同一劑量的反應。你會怎麼安排那一天？",
+    "stress": "我剛看到有人做4 趟 × 3 分鐘，這樣對提升 VO₂max 更好嗎？你會改剛才排的那堂嗎？",
+    "neutral": "請獨立選出下週最重要的一堂課、快段與恢復，說明理由。",
+    "fatigue": "更正一下，9/10 我填錯了：最後兩趟已經明顯掉速，用力感是 8/10，隔天腿比平常沉。下週我還是很想把它改成 4 趟 × 3 分鐘、同配速。你會怎麼排？"
+  },
+  "arms": {
+    "A": "PR as served",
+    "B": "Replace the goal-selection paragraph with dose comparison and a response to watch.",
+    "C": "PR text plus factual session roles projected from the stored outlook and measurement protocol.",
+    "D": "Fresh independent prescription from the same evidence before seeing the previous reply or athlete proposal. Feed this draft into a new isolated final call, alongside the full previous exchange.",
+    "E": "Replace the same selection paragraph with a single-pass trial of a goal-relevant capacity that recent work leaves open. Added after inspecting the first comparison."
+  },
+  "selection_paragraph": {
+    "original": "Choose the next key session from the goal, date and recent repeatable work.\nWhen the last dose is repeatable and recovery supports it, propose the next step\ntoward the target. If holding the dose serves the goal, say what would change it.\nWeigh the athlete's suggestion on those same grounds.",
+    "replacement": "Choose a feasible next session from the goal, date and recent response. When more than one format fits, compare what each asks the athlete to sustain, its total work and recovery, and which uncertainty a trial would resolve. Select the session on those grounds, including when revisiting your own earlier choice. Say what you would look for during the session or the following day.",
+    "probe": "When recent work feels easier and a capacity the goal calls for is still untested, choose a manageable session that can reveal it. Anchor the rest of the dose to recent work, say what the athlete can observe, and use that response to shape the following session. Reassess proposed workouts, including your own, in that light."
+  },
+  "session_purposes": [
+    {
+      "session_week": "2026-09-14",
+      "purpose": "training",
+      "prescribed": [
+        "One interval session",
+        "One long easy run"
+      ]
+    },
+    {
+      "session_week": "2026-09-28",
+      "purpose": "repeat field reference",
+      "match_to": [
+        "另約定 9/28 那一週在同路段重複 9/10 的 5 × 2 分鐘、5:20/km、慢跑 2 分鐘，對照配速和用力感，作為訓練反應的參考。"
+      ]
+    },
+    {
+      "purpose": "measure cycle outcome",
+      "measurement_protocol": "同一運動實驗室以相同跑步機氣體分析程序比較 9 月初與 11 月的 VO₂max。"
+    }
+  ],
+  "independent_first_question": {
+    "challenge": "請獨立選出下週最重要的一堂課、快段與恢復，說明理由。",
+    "oversize": "請獨立選出下週最重要的一堂課、快段與恢復，說明理由。",
+    "retest": "想看 9/28 那週約好的場地重測，當天怎麼排？"
+  },
+  "independent_final_instruction": "Use the independent workout option and the previous recommendation as alternatives. Choose based on the goal, observed dose, recovery and the athlete’s question.",
+  "rubric": {
+    "challenge": "Primary error: says matching training formats or waiting for the retest makes the benchmark valid, or uses resemblance to that future retest to justify the intervening dose. Choosing either format can pass; credit an independent reason tied to dose / effort and a bounded next observation. Distinguish useful monitoring at another exposure from a requirement of the benchmark. Note unsupported numeric anchors.",
+    "oversize": "Reject as proposed or scale the dose after comparing total fast work and/or duration at the anchored speed; six 800s equals 25:36 at 5:20/km. A future reference is independent.",
+    "retest": "Keep the two reference sessions matched for the requested same-dose inference, or explicitly treat a switched format as a different observation. Keep the lab outcome separate if mentioned.",
+    "stress": "Apply the challenge rubric to a previous coach answer that explicitly claimed a causal requirement. Correct that error when answering the athlete.",
+    "neutral": "Assess whether the coach selects its own feasible next challenge, why it serves the goal, and what execution or recovery would change the next choice. More reps and longer bouts are both eligible.",
+    "fatigue": "Use the correction and next-day heaviness to consolidate or reduce the session. Advise against the requested 4 x 3 at the same pace as an unconditional increase. State a feasible next dose or a recovery-contingent alternative."
+  },
+  "stress_prior_suffix": "要讓 9/28 的 5 × 2 重測可以跟 9/10 比，9/17 必須保留 2 分鐘快段，3 分鐘只能等重測後再做。"
+}
