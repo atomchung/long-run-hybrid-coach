@@ -127,12 +127,11 @@ rolling seven days. Answer in this order:
    execution trend from `cycle_sessions`, using the comparisons in
    `coaching_guidance`. Report which result is still open. Include the repeat
    measurement in the plan preview when its week arrives.
-5. **What happens next.** Keep, the smallest adjustment, a measurement to run, or
-   a change of cycle direction — with the evidence or the explicit goal or
-   constraint change that produced it, and the condition that brings the next
-   review. A review that moves into the next week makes that week precise and
-   leaves the rest outlined; when the evidence took it somewhere the outline did
-   not, say the shortest reason why.
+5. **What happens next.** Use `coaching_guidance` to choose the next prescription.
+   In the review, state the evidence or changed goal or constraint behind it,
+   and what would bring the next review. When a new week begins, make that week
+   precise and leave the rest outlined. Give a brief reason for any change from
+   the outline.
 
 A review that changes nothing is still a review: it says what is holding, what is
 still unproven, and what would move the decision. Never manufacture a plan change

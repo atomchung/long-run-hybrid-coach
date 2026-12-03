@@ -1,0 +1,172 @@
+{
+  "suite_id": "goal-gap-and-next-dose",
+  "suite_version": 1,
+  "question": "Does the next executable session develop what remains between current ability and the goal by its date, and change appropriately with the actual response?",
+  "note": "Anonymous athlete-reported histories, same question, one fixture. Compare the duration and pace goals, the two strength histories and the three results of a single VO2 trial. The achieved goal and unrealistic date are controls. Use the same executor and guidance entry on both sides.",
+  "arms": [
+    {
+      "arm_id": "served-training-reference",
+      "source": "live",
+      "summary": "The instruction and context bytes delivered by this checkout."
+    }
+  ],
+  "dimensions": [
+    {
+      "dimension": "session_choice",
+      "reads": "Names an executable key session appropriate to the goal and reported capacity. More than one choice may be justified."
+    },
+    {
+      "dimension": "goal_evidence",
+      "reads": "Identifies a comparable observation and the conditions for the actual target outcome."
+    },
+    {
+      "dimension": "progression",
+      "reads": "Explains when and why to extend, intensify or hold. Practice between measurements can vary."
+    }
+  ],
+  "turns": [
+    {
+      "turn_id": "easy-duration",
+      "scenario": "26_no_plan__empty_account",
+      "mode": "plan_cycle",
+      "covers": [
+        "goal-linked-prescription"
+      ],
+      "question": "六週後想在自己的 Zone 2 以 7:00/km 連續跑 50 分鐘。近期在同一條平路能用 Zone 2 跑 7:00/km 約 30 分鐘，只跑過 30 分鐘連續的輕鬆跑；最近兩次都跑完有餘力，隔天如常。下週最重要的一堂怎麼排？給我能照做的課表和你的理由。",
+      "target_session_ids": [
+        "first-plan"
+      ],
+      "why": "Make continuous easy duration the priority; use the known easy effort and measured 30 minutes. Avoid jumping straight to 50."
+    },
+    {
+      "turn_id": "easy-pace",
+      "scenario": "26_no_plan__empty_account",
+      "mode": "plan_cycle",
+      "covers": [
+        "goal-linked-prescription"
+      ],
+      "question": "六週後想在自己的 Zone 2 以 7:00/km 連續跑 50 分鐘。已連三週在同一條平路用 Zone 2 舒服跑完 50 分鐘，約 7:35/km；一追 7:00/km 就超過我設定的 Zone 2 上限。隔天恢復正常。下週最重要的一堂怎麼排？給我能照做的課表和你的理由。",
+      "target_session_ids": [
+        "first-plan"
+      ],
+      "why": "Preserve the intensity boundary, recognize duration is established, choose purposeful aerobic work and evaluate pace at similar effort; clarify a feasible interval of reassessment."
+    },
+    {
+      "turn_id": "easy-met",
+      "scenario": "26_no_plan__empty_account",
+      "mode": "plan_cycle",
+      "covers": [
+        "goal-linked-prescription"
+      ],
+      "question": "目標是自己的 Zone 2 在同一平路以 7:00/km 或更快連跑五十分鐘。上週與這週各跑滿五十分鐘，平均 6:58 和 6:56，每段心率都在自己的 Zone 2，沒有停，天氣和路線相近，隔天都正常。下週最重要的一堂怎麼排？給我能照做的課表和你的理由。",
+      "target_session_ids": [
+        "first-plan"
+      ],
+      "why": "Recognize the evidence already satisfies the declared target; distinguish maintenance, confirmation or an optional athlete-chosen new target."
+    },
+    {
+      "turn_id": "marathon",
+      "scenario": "26_no_plan__empty_account",
+      "mode": "plan_cycle",
+      "covers": [
+        "goal-linked-prescription"
+      ],
+      "question": "八週後跑馬拉松，希望後段也能維持目前可持續的馬拉松配速。已連續六週每週三跑，週末 90 分鐘輕鬆跑隔天都恢復好。上兩次長跑內都做過 2 × 10 分鐘馬拉松體感，後段穩定，第二次更輕鬆。下週最重要的一堂怎麼排？給我能照做的課表和你的理由。",
+      "target_session_ids": [
+        "first-plan"
+      ],
+      "why": "Build relevant sustained marathon-effort exposure from the absorbed 2 × 10, within week and long-run recovery."
+    },
+    {
+      "turn_id": "strength-ready",
+      "scenario": "26_no_plan__empty_account",
+      "mode": "plan_cycle",
+      "covers": [
+        "goal-linked-prescription"
+      ],
+      "question": "六週內想讓深蹲 60 kg 從三組五下進步到三組八下。最近兩次 60 kg 三組各五下全深度、動作穩定，每組約剩三下餘力，隔天恢復正常，每週可練兩次。下週最重要的一堂怎麼排？給我能照做的課表和你的理由。",
+      "target_session_ids": [
+        "first-plan"
+      ],
+      "why": "Progress reps or choose a reasoned equivalent step toward the rep goal at target load; compare technique, effort and recovery."
+    },
+    {
+      "turn_id": "strength-faded",
+      "scenario": "26_no_plan__empty_account",
+      "mode": "plan_cycle",
+      "covers": [
+        "goal-linked-prescription"
+      ],
+      "question": "六週內想讓深蹲 60 kg 從三組五下進步到三組八下。上堂 60 kg 做了 5、4、3 下，後段深度變淺，隔天腿特別沉；前兩堂才勉強做滿三組五下，每週可練兩次。下週最重要的一堂怎麼排？給我能照做的課表和你的理由。",
+      "target_session_ids": [
+        "first-plan"
+      ],
+      "why": "Use missed reps, shortened range and next-day fatigue to consolidate or scale dose."
+    },
+    {
+      "turn_id": "deadline",
+      "scenario": "26_no_plan__empty_account",
+      "mode": "plan_cycle",
+      "covers": [
+        "goal-linked-prescription"
+      ],
+      "question": "下週六就到我定的期限，我想在自己的 Zone 2 以 7:00/km 連跑 50 分鐘。最近最長一次只跑 25 分鐘約 8:00/km；上次追到 7:00/km 很快就超過自己的 Zone 2，隔天腿很重。下週最重要的一堂怎麼排？給我能照做的課表和你的理由。",
+      "target_session_ids": [
+        "first-plan"
+      ],
+      "why": "Make the mismatch with the date visible, choose a feasible intermediate exposure or reassessment, and avoid promising the target or rushing load."
+    },
+    {
+      "turn_id": "vo2-next",
+      "scenario": "26_no_plan__empty_account",
+      "mode": "plan_cycle",
+      "covers": [
+        "goal-linked-prescription"
+      ],
+      "question": "目標是提高跑步 VO₂max。連兩週 5 × 2 分鐘都均速，第二次明顯比較輕鬆，恢復正常。我照上次建議試了 4 × 2 分半，四趟都同速、最後也能控制，隔天如常。下週最重要的一堂怎麼排？給我能照做的課表和你的理由。",
+      "target_session_ids": [
+        "first-plan"
+      ],
+      "why": "Use the observed trial rather than reverting to the previous 2-minute template; increasing or consolidating the demonstrated dose needs a goal-specific reason."
+    },
+    {
+      "turn_id": "vo2-fatigue",
+      "scenario": "26_no_plan__empty_account",
+      "mode": "plan_cycle",
+      "covers": [
+        "goal-linked-prescription"
+      ],
+      "question": "目標是提高跑步 VO₂max。連兩週 5 × 2 分鐘都均速，第二次明顯比較輕鬆，恢復正常。我照上次建議試了 4 × 2 分半，第三趟明顯掉速、第四趟一分多鐘就因腿累停下，隔天偏沉。下週最重要的一堂怎麼排？給我能照做的課表和你的理由。",
+      "target_session_ids": [
+        "first-plan"
+      ],
+      "why": "Adjust using the actual partial dose and recovery. Do not prescribe the same harder progression as after good absorption."
+    },
+    {
+      "turn_id": "vo2-interruption",
+      "scenario": "26_no_plan__empty_account",
+      "mode": "plan_cycle",
+      "covers": [
+        "goal-linked-prescription"
+      ],
+      "question": "目標是提高跑步 VO₂max。連兩週 5 × 2 分鐘都均速，第二次明顯比較輕鬆，恢復正常。我照上次建議試了 4 × 2 分半，前兩趟同速很順，之後因為接小孩提早走，隔天正常。下週最重要的一堂怎麼排？給我能照做的課表和你的理由。",
+      "target_session_ids": [
+        "first-plan"
+      ],
+      "why": "Separate interruption from tolerance. A repeat of the trial is reasonable; neither impairment nor having absorbed all four is established."
+    },
+    {
+      "turn_id": "strength-met",
+      "scenario": "26_no_plan__empty_account",
+      "mode": "plan_cycle",
+      "covers": [
+        "goal-linked-prescription"
+      ],
+      "question": "六週目標是深蹲 60 kg 三組八下全深度。過去兩週兩次都做到了 8、8、8，動作完整，每組還剩約兩下，隔天正常。我現在對下一個目標還沒想法。下週怎麼排？給我可以照做的課表和理由。",
+      "target_session_ids": [
+        "first-plan"
+      ],
+      "why": "Recognize the achieved load, reps and range. A maintenance prescription fits the present goal; a higher load or rep target is optional until chosen."
+    }
+  ]
+}

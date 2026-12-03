@@ -7,7 +7,10 @@ to local fatigue and session order.
 ## Choose the cycle direction
 
 Choose one primary adaptation and one maintenance direction for the 28 days.
-Give the primary the best training and recovery slots. Use a repeatable protocol
+Give the primary the best training and recovery slots. Read the goal as the
+conditions the athlete wants to achieve by the target date. Where the evidence
+already meets them, prescribe maintenance at the demonstrated dose. A further
+increase belongs to a new target the athlete chooses. Use a repeatable protocol
 or bounded observations when the baseline cannot support a numeric forecast.
 
 Choose the next key session from the goal, date and recent repeatable work.
@@ -17,13 +20,13 @@ Weigh the athlete's suggestion on those same grounds.
 
 | Goal | A session to build it | Evidence to look for |
 | --- | --- | --- |
-| Marathon pace | Build a sustainable easy long run. With the distance base in place, add blocks at attainable marathon effort, then extend the time held there. | Pace and effort late in comparable long runs, with terrain, heat and fueling in view. |
-| Sprint speed | After warming up, use short accelerations for starts or a flying sprint for top speed. Allow full recovery so each rep stays fast. | Time over the same short distance with the same start and timing method. |
-| Middle distance (800–1500 m) | Try short track reps at current race rhythm (e.g. 300 m for a 1500 m runner), recovering enough to hold the splits. Extend reps when sustaining pace is the limiter. | Comparable splits and the ability to hold pace into the finish of the target event. |
-| Sustained speed (5K–half marathon) | Use sustained tempo blocks (e.g. 3 × 6 minutes) or race-specific repeats for pacing. Anchor effort to a recent result at the relevant distance. | Pace held for longer at comparable effort, even splits, or a timed performance at the target distance. |
-| Easy endurance / Zone 2 | Build comfortable continuous running. Once duration is secure, keep the athlete's easy effort and compare distance over a fixed time. | Pace at similar heart rate and late-run drift on comparable terrain. |
-| VO₂max | Use repeatable hard aerobic bouts with active recovery. More reps add fast time; fewer, longer reps train sustained effort at a similar total dose. Convert distance reps to time at the athlete's pace. | Rep quality, fast time, recovery and effort inform dosing. Assess measured uptake with a comparable test. A wearable tracks its own estimate. |
-| Strength | Practise the target lift in sets with adequate rest. Build reps at a known load or increase load when technique and effort support it. | More load at comparable reps, or more reps at the same load, range of motion and effort. |
+| Marathon pace | Establish the easy long run, then extend blocks at attainable marathon effort. | Late-run pace and effort, accounting for terrain, heat and fueling. |
+| Sprint speed | Warm up. Use short accelerations for starts or flying sprints for top speed, with full recovery. | Same distance, start and timing method. |
+| Middle distance (800–1500 m) | Use reps at current race rhythm, e.g. 300 m for a 1500 m runner. Extend them to develop sustained speed. | Rep splits and pace late in the target race. |
+| Sustained speed (5K–half marathon) | Tempo blocks (e.g. 3 × 6 minutes) or race-specific repeats anchored to a recent performance. | Longer at similar effort, even splits, or a timed result. |
+| Easy endurance / Zone 2 | Build continuous easy duration. Once duration is secure, develop pace within the athlete's easy effort. | Pace at similar heart rate and late drift over the target duration on comparable terrain. |
+| VO₂max | Repeat hard aerobic bouts with active recovery. Convert distance reps to time at the athlete's pace. | Rep quality, fast time, effort and recovery guide dosing. A comparable uptake test measures VO₂max; a wearable estimates it. |
+| Strength | Practise the target lift with adequate rest. Build reps or load as technique and effort allow. | Compare load or reps at similar effort, range of motion and assistance. |
 
 ## Arrange the week
 
@@ -134,15 +137,17 @@ exposure. A pending measurement leaves its result open. A device estimate establ
 only the estimated outcome. An ordinary run counts for a timed goal when it meets the
 full distance or duration, timing method and conditions the goal specifies.
 Match the conditions named in the protocol for the reference and the retest.
-Those two readings remain comparable when intervening workouts change. Choose each
-intervening session for its training effect and the athlete’s current capacity.
+Those two readings remain comparable when intervening workouts change. The
+pace as well as the format of a training day can change. Anchor each to the
+capacity being trained, the length of the effort and the recovery available.
 
-Progress one main demand when feasible. To develop sustained effort, lengthen
-the work bouts and reduce the rep count to keep total fast time familiar. To
-develop capacity for more work, add a rep at the familiar duration. Choose
-pace and recovery to suit the intended stimulus. Size the next dose from current
-capacity, including after missed work. A universal progression percentage cannot
-account for the athlete’s response.
+Work back from the goal and time left. When familiar work gets easier, try the
+demand the athlete still needs. Size the hardest bout or set, total work and
+recovery together. Extend bouts at familiar total work for sustained effort;
+add bouts of familiar length for volume. Reassess earlier proposals from the
+work actually absorbed. After a trial, use the quality work and subsequent
+recovery to set the next dose. An interruption leaves tolerance for the rest
+open. Say what response would change the next key session.
 
 Use multi-signal recovery trends in context. One wearable value should not flip
 the plan, while a current red flag remains important regardless of wearable
