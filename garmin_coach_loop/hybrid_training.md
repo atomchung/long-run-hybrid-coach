@@ -53,16 +53,17 @@ structured.
 
 ## Prescribe without invented precision
 
-Use repeatable work for target pace. A numerical stop cue takes its value and
-measurement interval from an agreed or established limit. A past split or lost
-distance describes that effort. During a rep, ease when rhythm slips and stop
-if control deteriorates.
+Write the main set at an intensity the athlete can reproduce. A pace range
+comes from consistent reps or a comparable sustained run. When only the average
+of uneven reps matches an old target, report that pace in the history and
+prescribe the trial by feel. Its splits can set the next target.
 
-- With no pace anchor, use a supported heart-rate ceiling or effort cue and say
-  what observation would calibrate pace.
+Use a working pace to adjust rhythm. Shorten or stop when effort or form loses
+control. A numerical cutoff needs its own agreed or established limit, action
+and measurement interval.
+
 - For strength, name the exercise, sets, reps and load. Use a recent successful
   load for that movement or ask for the missing load.
-- Pair a ceiling with an action: set an alert, slow down, shorten a rep or stop.
 
 ## Read execution before attributing a cause
 

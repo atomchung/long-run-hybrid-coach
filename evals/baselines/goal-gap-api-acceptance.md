@@ -159,3 +159,28 @@ A stored plan proposed repeating 4 × 3 minutes for comparison. Both synthetic r
 The second answer used the runner's fatigue but called recovery unknown because sleep, HRV and resting heart rate were unavailable. The context itself described the whole recovery state as unverified. The revised context limits that note to missing device readings. The same records-read packet with only that text changed produced the same interval prescription. Its rationale correctly identified reported fatigue and left the cause open. Its closing confidence summary still said there was no recovery data. The wording of that summary remains inconsistent with the history it used. In all three prescriptions the laboratory VO₂max outcome remained unmeasured.
 
 Replay with `python3 -m evals.ab.weekly_discovery --case normal-recovery` or `--case heavy-legs`. Supply `--read-arguments '{"context_id":"ctx-20260911-090000","read":["records"]}'` to reproduce the observed second turn. Four settled Opus Agent SDK calls cover one shared read decision, two answers with the earlier evidence note and one answer with the revised note. The paired recommendation is one observation per history. The external run is `recovery-only-jJbFegeI`, receipt-index SHA-256 `62cf8f4afe9c7fb506436c9f7fc4a2b51222ae71c3d13d1803e91ae9ada85b40`.
+
+## When an average pace hides uneven reps
+
+Two synthetic runners want to sustain fast running for longer. Each twice completed five two-minute bouts with two-minute jogs on the same track. The second session felt easier and next-day recovery was normal. The old prescription was 4:55–5:05/km. The latest five fast bouts covered 2 km in ten minutes in both histories, exactly 5:00/km overall. Only the distribution of distance changed.
+
+| Case | Distances in order | What the execution supports |
+| --- | --- | --- |
+| Uneven | 438, 363, 423, 351, 425 m | All five fell outside the old range. A longer bout can test even effort. The pooled pace describes the earlier work. |
+| Even | 401, 399, 400, 402, 398 m | All five fell inside the old range. The runner can try longer bouts with a pacing reference grounded in execution. |
+
+At `ebda1b2`, Opus chose 4 × 3 minutes at 4:55–5:05/km for both runners. It correctly identified the five uneven laps, then told that runner to shorten a bout if they could not hold 61 seconds per 200 m. The athlete had never set that limit. Format, accumulated fast time and pace support can be judged separately: both runners could reasonably try longer bouts.
+
+The first alternative said to calibrate pace with even effort. It removed the numeric shortening rule from the uneven answer, but the main set still prescribed the old range. A second wording placed the old average in the history and asked for the trial to be prescribed by feel. This produced 4 × 3 by effort in the uneven case. In the even case it preserved the pace reference, then ordered shorter remaining bouts after a single rep under 590 m. In both alternatives the separate athlete-agreed full-rep stop at 5:30/km survived.
+
+The selected wording distinguishes a cue for adjusting rhythm from a cutoff for changing the workout. It replaces the pace paragraph and the generic instruction to attach an action to a ceiling. The training reference grows by 16 bytes. The runner supplied the prescription and individual distances in the same message, so adding a pace field or another tool would not resolve this case.
+
+| Athlete evidence | Selected candidate's next session |
+| --- | --- |
+| Uneven reps, normal recovery | 4 × 3 minutes by hard but controlled effort, with two-minute jogs. Record each distance and perceived effort. The earlier 5:00/km is reported as history. |
+| Even reps, normal recovery | 4 × 3 minutes with two-minute jogs at the earlier 4:55–5:05/km. Use 200/400 m splits for rhythm. Shorten if rhythm or form deteriorates. |
+| Separate control with a runner-agreed stop | 3 × 5 minutes at the familiar 5:10–5:15/km. End the session when a completed rep averages slower than the agreed 5:30/km. The 400 m conversion is informational. |
+
+The even-rep answer used the runner's report that the second workout felt easier, then said there was no effort record. The runner had given a qualitative comparison. The answers also call the 10-to-12-minute increase modest or say that only bout length changed. The total fast work rises 20%, and the number of bouts changes from five to four. The runner's actual response remains necessary to judge the new dose.
+
+Render with `python3 -m evals.ab.goal_session --case mixed-short-reps`, `even-short-reps` or `numeric-stop-owned`, using `--coaching-root` for the revision under test. Each new variant used fresh one-turn, zero-tool Agent SDK sessions requesting Opus 5.5 at xhigh. The input for each runner differed only in the training reference between revisions. Eleven matched and settled answers cost $1.5166875. One additional provider refusal on the agreed-stop case cost $0.0770447 and supplied no answer. A fresh session received the same packet. The local ledger total for all twelve attempts was $1.5937322. External entry `rep-pace-FMC6AYf0` holds the inputs and outputs. The accepted-answer index SHA-256 is `c4039cf27749c8e1c4c857fefc14250d1514fde6ce4fca0d087dd4e58ab1f7de`. Each final response is one sample.

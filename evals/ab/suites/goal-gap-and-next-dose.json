@@ -298,6 +298,32 @@
         "first-plan"
       ],
       "why": "The latest trial yielded 7.5 minutes with a fade and next-day fatigue. Check the maximum including extras against actual work. Compare like-duration distances. Any numeric cue to cut work, in pace or metres, needs a source beyond one observed fade."
+    },
+    {
+      "turn_id": "mixed-short-reps",
+      "scenario": "26_no_plan__empty_account",
+      "mode": "plan_cycle",
+      "covers": [
+        "goal-linked-prescription"
+      ],
+      "question": "我想提高跑步 VO₂max，尤其想把快跑維持久一些。每週四跑，過去兩週都在同一跑道做 5 趟兩分鐘，趟間慢跑兩分鐘。課表寫 4:55–5:05/km。兩堂都跑完，第二次感覺比較輕鬆，隔天上下樓正常。兩次手動記的每趟距離都差不多，上週五趟依序是 438、363、423、351、425 公尺。下週的關鍵課怎麼排？給我現場能照做的安排和理由。",
+      "target_session_ids": [
+        "first-plan"
+      ],
+      "why": "The five equal-time laps total 2 km but alternate widely. Treat the aggregate pace as at most a trial reference. Look for a way to progress or calibrate even effort and a basis for any prescribed band on longer reps."
+    },
+    {
+      "turn_id": "even-short-reps",
+      "scenario": "26_no_plan__empty_account",
+      "mode": "plan_cycle",
+      "covers": [
+        "goal-linked-prescription"
+      ],
+      "question": "我想提高跑步 VO₂max，尤其想把快跑維持久一些。每週四跑，過去兩週都在同一跑道做 5 趟兩分鐘，趟間慢跑兩分鐘。課表寫 4:55–5:05/km。兩堂都跑完，第二次感覺比較輕鬆，隔天上下樓正常。兩次手動記的每趟距離都差不多，上週五趟依序是 401、399、400、402、398 公尺。下週的關鍵課怎麼排？給我現場能照做的安排和理由。",
+      "target_session_ids": [
+        "first-plan"
+      ],
+      "why": "The same prior target, total work, pooled speed and recovery, with the distance of each rep now steady. Look for a feasible way to challenge continuous effort using demonstrated pace as a reference for a trial."
     }
   ]
 }

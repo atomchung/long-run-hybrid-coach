@@ -1,4 +1,5 @@
 import json
+import re
 import unittest
 
 from evals.ab import goal_session
@@ -33,3 +34,19 @@ class GoalSessionReplayTests(unittest.TestCase):
         )
         self.assertIn(agreement, explicit_question)
         self.assertEqual(explicit_question.replace(agreement, ""), target_question)
+
+    def test_pace_control_changes_rep_distribution_at_the_same_total_distance(self):
+        packets = [self.unpack(case) for case in ("mixed-short-reps", "even-short-reps")]
+        distances = []
+        for packet in packets:
+            question = packet["athlete_says"]
+            match = re.search(r"\d+(?:、\d+){4}(?= 公尺)", question)
+            self.assertIsNotNone(match)
+            reps = [int(value) for value in match.group().split("、")]
+            self.assertEqual(sum(reps), 2000)
+            distances.append(reps)
+            packet["athlete_says"] = question[:match.start()] + question[match.end():]
+        self.assertEqual(packets[0], packets[1])
+        # At the prescribed 4:55–5:05/km, two minutes covers 393.4–406.8 m.
+        self.assertFalse(any(394 <= metres <= 406 for metres in distances[0]))
+        self.assertTrue(all(394 <= metres <= 406 for metres in distances[1]))
