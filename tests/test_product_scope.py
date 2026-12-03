@@ -133,6 +133,8 @@ class TrainingSurfaceTests(unittest.TestCase):
             self.assertNotIn(name, served, name)
         self.assertNotIn("Body composition", NO_HEALTH.training_judgment())
         self.assertIn("Body composition", FULL.training_judgment())
+        self.assertNotIn("fat-loss goal", NO_HEALTH.training_judgment())
+        self.assertIn("fat-loss goal", FULL.training_judgment())
 
     def test_every_training_tool_routes_to_a_gateway_act(self):
         self.assertLessEqual({tool.kind for tool in NO_HEALTH.tools}, CoachGateway.route_kinds())

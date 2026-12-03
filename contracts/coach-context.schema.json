@@ -174,12 +174,12 @@
           ]
         },
         "measurement_protocol": {
-          "description": "The measurement this cycle declared for its own outcome, verbatim from PlanState. Progress is judged against this and not against completion; when it has not been run, progress is unproven and no wearable reading substitutes for it.",
+          "description": "The measurement this cycle declared for its own outcome, verbatim from PlanState. Its result stays open until matching evidence arrives. Comparable parts of actual sessions can independently show an execution trend.",
           "type": "string",
           "minLength": 1
         },
         "measurement": {
-          "description": "The runnable half of the protocol above, verbatim from PlanState, or null when this cycle declared none (issues #13, #75). It names the ordinary session this cycle measures against, the week that repeats it, and what to hold constant -- and nothing about the result. Null is a real answer: a cycle with no scheduled measurement is reported as that, not as progress being unproven for the twenty-eighth day running. Whether either reading is in yet is an observation and lives in measurement_evidence.",
+          "description": "The runnable half of the protocol above, verbatim from PlanState, or null when this cycle declared none (issues #13, #75). It names a reference session, the week of its retest and the conditions held constant for those two readings. Other sessions serve the training goal. Null is a real answer: a cycle with no scheduled measurement is reported as that, not as progress being unproven for the twenty-eighth day running. Whether either reading is in yet is an observation and lives in measurement_evidence.",
           "type": [
             "object",
             "null"

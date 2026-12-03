@@ -419,7 +419,7 @@ def instructions_without_health(text: str) -> str:
     )
 
 
-_BODY_COMPOSITION_HEADING = "\n\n## Body composition is a lens, not a target\n"
+_BODY_COMPOSITION_HEADING = "\n\n## Body composition goals and trends\n"
 
 
 def judgment_without_health(text: str) -> str:

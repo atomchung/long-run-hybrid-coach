@@ -55,22 +55,14 @@ class TrainingJudgmentRegressionTests(unittest.TestCase):
         text = " ".join(training_judgment().split())
 
         for phrase in (
-            # the boundary that must survive: completion is not adaptation
-            "not proof that the intended adaptation improved",
-            # the outcome claim is read from the protocol and from nothing else
-            "read from the cycle's own measurement protocol and nothing else",
-            "until that has been run the outcome is unproven",
-            "no wearable estimate stands in for it",
-            # the reading the collapse suppressed, and the thing that makes it a reading
-            "several comparable sessions moving one way is a direction",
-            # neither claim may answer for the other, in either direction
-            "Neither silences the other",
-            "leaves the execution reading exactly as readable as it was",
-            "does not promote itself into a demonstrated outcome",
-            # a disagreement is reported as one rather than resolved by loudness
-            "Where a measurement and the trend disagree, give both",
-            # the guards against the opposite failure, over-reading
-            "Sessions that asked for different things are not a comparison",
+            "Report the declared outcome from its own measurement",
+            "the execution trend separately, including when they disagree",
+            "Completion establishes exposure",
+            "A device estimate establishes only the estimated outcome",
+            "Compare the common part of different workouts",
+            "support a trend even when the cycle test is pending",
+            "Match the conditions named in the protocol for the reference and the retest",
+            "Those two readings remain comparable when intervening workouts change",
             "A single session rarely establishes a direction",
         ):
             with self.subTest(phrase=phrase):

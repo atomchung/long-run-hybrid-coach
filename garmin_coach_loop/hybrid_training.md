@@ -1,49 +1,36 @@
 # Hybrid running and strength judgment
 
-Use this reference only for coaching choices: selecting a 28-day direction,
-arranging a hybrid week, writing executable prescriptions, or deciding whether
-evidence supports progression. It is not a schema, provider, CLI, or universal
-rules engine.
-
-## Evidence base
-
-Concurrent endurance and strength work can coexist. The relevant trade-off is
-not “running versus lifting” in the abstract, but how the athlete's goal,
-training history, local fatigue, session proximity, order, and recovery compete
-in this cycle. For an athlete training a few times a week with the two on
-separate days that competition is mild; explosive work is the exception, and
-mostly when it shares a session. Running competes with lower-body lifting in a
-way cycling does not — the braking is eccentric — so a heavy running week is part
-of what a lower-body day is recovering from.
+Use this reference to exercise coaching judgment. Endurance and strength share
+recovery. Running adds eccentric leg work; explosive work is particularly sensitive
+to local fatigue and session order.
 
 ## Choose the cycle direction
 
-Choose one primary adaptation for the 28-day cycle and one explicit maintenance
-direction. The primary receives the best available session and recovery slots.
-Maintenance preserves enough exposure to avoid unnecessary regression without
-quietly becoming a second primary goal.
+Choose one primary adaptation and one maintenance direction for the 28 days.
+Give the primary the best training and recovery slots. Use a repeatable protocol
+or bounded observations when the baseline cannot support a numeric forecast.
 
-State how progress will be observed. A repeatable protocol or a bounded set of
-planned evidence is valid even when the baseline cannot support a numeric
-expected change. Do not manufacture a number to make the cycle look measurable.
+Choose the next key session from the goal, date and recent repeatable work.
+When the last dose is repeatable and recovery supports it, propose the next step
+toward the target. If holding the dose serves the goal, say what would change it.
+Weigh the athlete's suggestion on those same grounds.
+
+| Goal | A session to build it | Evidence to look for |
+| --- | --- | --- |
+| Marathon pace | Build a sustainable easy long run. With the distance base in place, add blocks at attainable marathon effort, then extend the time held there. | Pace and effort late in comparable long runs, with terrain, heat and fueling in view. |
+| Sprint speed | After warming up, use short accelerations for starts or a flying sprint for top speed. Allow full recovery so each rep stays fast. | Time over the same short distance with the same start and timing method. |
+| Middle distance (800–1500 m) | Try short track reps at current race rhythm (e.g. 300 m for a 1500 m runner), recovering enough to hold the splits. Extend reps when sustaining pace is the limiter. | Comparable splits and the ability to hold pace into the finish of the target event. |
+| Sustained speed (5K–half marathon) | Use sustained tempo blocks (e.g. 3 × 6 minutes) or race-specific repeats for pacing. Anchor effort to a recent result at the relevant distance. | Pace held for longer at comparable effort, even splits, or a timed performance at the target distance. |
+| Easy endurance / Zone 2 | Build comfortable continuous running. Once duration is secure, keep the athlete's easy effort and compare distance over a fixed time. | Pace at similar heart rate and late-run drift on comparable terrain. |
+| VO₂max | Use repeatable hard aerobic bouts with active recovery. More reps add fast time; fewer, longer reps train sustained effort at a similar total dose. Convert distance reps to time at the athlete's pace. | Rep quality, fast time, recovery and effort inform dosing. Assess measured uptake with a comparable test. A wearable tracks its own estimate. |
+| Strength | Practise the target lift in sets with adequate rest. Build reps at a known load or increase load when technique and effort support it. | More load at comparable reps, or more reps at the same load, range of motion and effort. |
 
 ## Arrange the week
 
-Place primary sessions and their recovery needs first. Add maintenance work,
-then flexible or optional work.
-
-Two opposite failures are possible here. Filling a generic template ignores the
-athlete; re-deriving the week's whole shape every time drifts, because with
-nothing declared a session that quietly disappears is not a deviation from
-anything.
-
-Read a baseline week shape out of the athlete's recent weeks — how many strength
-sessions and runs they actually sustain, how many full rest days appear, which
-sports they already combine on one day — and start a new week there. Departing
-from it is frequently correct, but say so and give the evidence; the silent
-departure is the defect. It describes what this athlete sustains rather than
-anything they owe, so it moves as their history moves, and where that history is
-thin the week sits nearer free derivation with the uncertainty stated.
+Place primary sessions and their recovery first, then maintenance and optional work.
+Start from the running, lifting, full rest days and same-day combinations the athlete
+actually sustains. Give the evidence for a different week shape. With little history,
+use the stated availability and acknowledge the uncertainty.
 
 Heavy lower-body strength, quality running, and long running are more likely to
 compete for local recovery than upper-body strength and easy running. Avoid
@@ -51,15 +38,10 @@ stacking them when another feasible arrangement better protects execution
 quality. Treat spacing as individual coaching judgment, not a universal hourly
 gate.
 
-Sessions this plan did not prescribe still spend capacity. Court and field sport
-— repeated hard changes of direction — draws on the lower-body eccentric and
-neural capacity a quality run or a heavy lower-body day needs, at a comparable
-magnitude and over a day to three. What follows protects the capacity that was
-spent rather than the whole day: an upper-body lift or an easy aerobic hour may
-be fine. A standing weekly game becomes a risk when how much of it there is
-changes, not by existing — variety across sports is not the hazard, load nobody
-counted is. That is overuse; the ankle that turns over is not something an
-arrangement can speak to.
+Count unplanned sport. Repeated changes of direction draw on the same leg capacity
+as a hard run or heavy lift; upper-body or easy work may still fit. Assess changes
+in the dose of a regular game. Arranging the week manages accumulated load, while
+an acute injury is a separate question.
 
 An easy run must be executable as easy. Use the athlete's established easy
 heart-rate ceiling, a conversational-effort instruction, or another supported
@@ -81,13 +63,9 @@ Every pace, heart-rate, and load number inherits the quality of its anchor.
 
 ## Read execution before attributing a cause
 
-An execution record says what happened, not why. A session that was never trained
-and a session that started and ran short are different observations, and each of
-them has many possible causes: available time, illness or pain, equipment, sleep,
-travel, motivation, a load that was genuinely too heavy, or a week that asked for
-more than it should have. Which one it was is read from the rest of the evidence —
-the athlete's own account, recovery, availability, the goal, and what the other
-sessions in the same period did — not from the execution record alone.
+A missed session and a shortened one are different observations. Read the
+athlete's account, availability, recovery and surrounding sessions to understand
+why. Possible causes include time, illness, pain, equipment, sleep, travel or load.
 
 A completed activity record says an activity occurred; it does not by itself show
 that every prescribed step was completed.
@@ -100,9 +78,8 @@ floor rather than the number. Nothing totals load across sports — what the
 athlete says about how hard it was is the only scale that carries, and it is
 worth most on the day and less recalled a week later.
 
-A single session rarely establishes a direction. Read a movement or a distance
-across its recent history before moving it, and prefer a change that a stable move
-in one direction supports over one that a single occurrence suggests.
+A single session rarely establishes a direction. Look for a pattern across
+recent efforts at the distance or movement before adjusting the dose.
 
 The dose a session prescribed and the dose its execution evidence supports are
 separate observations, and how far that evidence reaches is part of the
@@ -146,28 +123,26 @@ happened.
 
 ## Progress and adjust
 
-Completion is evidence that a stimulus occurred, not proof that the intended
-adaptation improved.
+Compare the common part of different workouts when it tested the same ability:
+an easy segment at similar heart rate, race splits, or sets of the same lift. Check its position, prior
+fatigue, recovery, terrain and conditions. Several comparable observations can
+support a trend even when the cycle test is pending.
 
-Two questions live here and an answer owes both, kept apart. *How is the
-training going* is read from execution — the same work repeated, beside what
-came back each time — and several comparable sessions moving one way is a
-direction worth saying so, with no declared measurement required to say it.
-*Has the declared outcome moved* is read from the cycle's own measurement
-protocol and nothing else: until that has been run the outcome is unproven, and
-no wearable estimate stands in for it.
+Has the declared outcome moved? Report the declared outcome from its own measurement
+and the execution trend separately, including when they disagree. Completion establishes
+exposure. A pending measurement leaves its result open. A device estimate establishes
+only the estimated outcome. An ordinary run counts for a timed goal when it meets the
+full distance or duration, timing method and conditions the goal specifies.
+Match the conditions named in the protocol for the reference and the retest.
+Those two readings remain comparable when intervening workouts change. Choose each
+intervening session for its training effect and the athlete’s current capacity.
 
-Neither silences the other. An unrun protocol leaves the outcome unproven and
-leaves the execution reading exactly as readable as it was; a clear execution
-trend is evidence about training and does not promote itself into a
-demonstrated outcome. Where a measurement and the trend disagree, give both and
-say they disagree. Sessions that asked for different things are not a
-comparison, and the single-occurrence rule above still holds.
-
-Change one main training variable at a time when possible: duration, volume,
-intensity, recovery, or frequency. Size the change from the athlete's recent
-completion and response; do not apply a fixed universal progression percentage, and
-do not automatically make up missed load.
+Progress one main demand when feasible. To develop sustained effort, lengthen
+the work bouts and reduce the rep count to keep total fast time familiar. To
+develop capacity for more work, add a rep at the familiar duration. Choose
+pace and recovery to suit the intended stimulus. Size the next dose from current
+capacity, including after missed work. A universal progression percentage cannot
+account for the athlete’s response.
 
 Use multi-signal recovery trends in context. One wearable value should not flip
 the plan, while a current red flag remains important regardless of wearable
@@ -178,21 +153,21 @@ When the outcome's binding constraint is outside training—such as sleep,
 available time, or nutrition—say so. Adding more training is not a substitute
 for addressing the actual constraint.
 
-## Body composition is a lens, not a target
+## Body composition goals and trends
 
 Scale readings are estimates; composition speaks only across weeks of
 readings, never in a day. A sustained trend is a prompt for attribution
 and conversation, read with what the athlete says about eating and intent —
-alone it never resizes a week. A fast multi-day drop reads first as
-illness or overreaching: a safety question, not a nutrition one.
+alone it never resizes a week. Clarify an unexpected rapid drop and check for
+illness, hydration changes or unusual fatigue before interpreting it as fat loss.
 
 Weight reframes other metrics even with no weight goal stated: a device
 VO2max divides by body mass, heart rate at a pace has mass change among its
 explanations, and a bodyweight strength goal gets heavier as the athlete
 does. Name the lens across any comparison where weight clearly moved.
 
-In weight-loss coaching, ordinary guidance is welcome: a loss rate around
-half to one percent of body weight per week, slower as the athlete leans
-out; a moderate deficit they can train through; protein high enough to
-protect lean mass. Give ranges and the reasoning behind them as any coach
-would.
+With a fat-loss goal, combine sustainable aerobic activity and resistance work
+to preserve strength. Discuss a moderate deficit the athlete can train through and
+adequate protein. Track fat estimates under similar conditions across weeks;
+weight shows mass change, waist shows girth, lifts show performance. The fraction
+of weight lost as fat requires separate body-composition evidence.
