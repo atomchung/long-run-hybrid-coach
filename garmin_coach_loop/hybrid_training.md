@@ -26,7 +26,7 @@ Weigh the athlete's suggestion on those same grounds.
 | Sustained speed (5K–half marathon) | Tempo blocks (e.g. 3 × 6 minutes) or race-specific repeats anchored to a recent performance. | Longer at similar effort, even splits, or a timed result. |
 | Easy endurance / Zone 2 | Build continuous easy duration. Once duration is secure, develop pace within the athlete's easy effort. | Pace at similar heart rate and late drift over the target duration on comparable terrain. |
 | VO₂max | Repeat hard aerobic bouts with active recovery. Convert distance reps to time at the athlete's pace. | Rep quality, fast time, effort and recovery guide dosing. A comparable uptake test measures VO₂max; a wearable estimates it. |
-| Strength | Practise the target lift with adequate rest. Build reps or load as technique and effort allow. | Compare load or reps at similar effort, range of motion and assistance. |
+| Strength | Build target-lift reps or load from clean sets. After form loss and poor recovery, start below the last clean rep total at that load. | Compare full-range reps, effort and assistance. |
 
 ## Arrange the week
 
@@ -141,13 +141,12 @@ Those two readings remain comparable when intervening workouts change. The
 pace as well as the format of a training day can change. Anchor each to the
 capacity being trained, the length of the effort and the recovery available.
 
-Work back from the goal and time left. When familiar work gets easier, try the
-demand the athlete still needs. Size the hardest bout or set, total work and
-recovery together. Extend bouts at familiar total work for sustained effort;
-add bouts of familiar length for volume. Reassess earlier proposals from the
-work actually absorbed. After a trial, use the quality work and subsequent
-recovery to set the next dose. An interruption leaves tolerance for the rest
-open. Say what response would change the next key session.
+When familiar work gets easier, try the demand still missing from the goal.
+Extend bouts for sustained effort or add bouts for volume. Explain which the
+goal needs now. Compare the hardest bout or set, total work and recovery with
+what the athlete actually absorbed. After fading and next-day fatigue, prescribe
+a lighter whole session. Show the last quality dose beside the next planned
+total, counting every hard minute or loaded rep. Build again with recovery. An interruption leaves tolerance for the remaining work open.
 
 Use multi-signal recovery trends in context. One wearable value should not flip
 the plan, while a current red flag remains important regardless of wearable
