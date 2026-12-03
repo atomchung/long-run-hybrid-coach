@@ -38,3 +38,22 @@ The external evidence store entry is `joint-goals-DxQm4EFD`. Each index is a com
 ```sh
 python3 -m evals.ab.goal_session --case joint-fatigue --coaching-root /path/to/coaching-checkout
 ```
+
+## Follow-up on the dose after a corrected workout
+
+The richer conversation exposed a decision error after the coach had already read the right numbers. The athlete corrected the last workout to roughly 7:30 of fast running with a fade and next-day heaviness. The coach described 10 fast minutes as holding volume because a still earlier workout had lasted that long. A better field description would repeat facts the answer had already counted. The revised paragraph compares the next planned total with the most recent actual work, then uses recovery to judge when to build back. It replaces the prior dose comparison and adds 32 bytes to the full training reference.
+
+| Synthetic case | Prior guidance | Revised guidance |
+| --- | --- | --- |
+| Corrected 7:30 workout, first draw | 4 × 2:30, 10 fast minutes at the usual pace. | 3 × 2:30, 7:30 fast in total. Switch to easy running if the legs are still heavy. |
+| Same corrected workout, fresh draw | 3 × 3, 9 minutes. The answer acknowledged the increase and proposed a slightly slower pace and longer recovery. | 2 × 3, 6 minutes initially. If both reps hold and the legs feel good, one or two extra two-minute reps bring the possible total to 8 or 10. The maximum still exceeds the latest actual work. |
+| Different runner, no previous coach recommendation. Had tolerated 16 minutes and ran 9 of 15 minutes with a fade and next-day heaviness. | 3 × 4 after recovery, 12 fast minutes. | 3 × 3 after recovery, 9 fast minutes. |
+| Corrected 4 × 3, evenly completed with normal recovery | 3 × 4. | 3 × 4. Both developed sustained effort with 12 fast minutes. |
+| Family interruption after two of four 2:30 reps, recovered normally | Repeat 4 × 2:30. | Repeat 4 × 2:30. |
+| Squat at 60 kg, 5/4/3 with lost depth and poor recovery | Start with 3 × 3. | Start with 3 × 3. Both left the starting load grounded in the previous session. |
+
+One discarded wording asked the coach to build from the work completed before the fade. The coach correctly identified one good three-minute rep but still used an older workout to prescribe 4 × 2:30. The wording in the PR changed the next prescription in both high-fatigue histories. The two responses to the original correction still differ on optional work, and both introduced a precise stopping pace without an athlete-specific basis. These sampled decisions do not establish an optimal interval dose.
+
+Nine fresh one-turn Agent SDK calls used the same Opus model request, effort and receipt checks as above. Four settled answers from the previous API batch supplied matched comparisons. The new calls include one additional prior-guidance draw and one discarded wording. Athlete evidence matched across revisions in every comparison. The next cycle’s athlete trial remains the test of training response.
+
+Reproduce the different runner with `python3 -m evals.ab.goal_session --case rebuild-after-long-reps --coaching-root /path/to/checkout`. The rich correction uses `python3 -m evals.ab.prior_exchange --arm A --case corrected-shortfall --sample 1 --coaching-root /path/to/checkout`. Select sample 2 for the second draw. The prior checkout is `dd7b99b`. The revised full-product served training digest starts with `b3bd4b5ed67a`. External evidence entry `recovery-anchor-jA9Jdo5v` holds the two tested wordings, packets, responses, criteria and a nine-row receipt index with SHA-256 `1622b5c96dc2f400db544f292de7ea601096e35fedd1c39a38bab279cab16687`.

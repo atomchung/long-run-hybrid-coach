@@ -143,10 +143,11 @@ capacity being trained, the length of the effort and the recovery available.
 
 When familiar work gets easier, try the demand still missing from the goal.
 Extend bouts for sustained effort or add bouts for volume. Explain which the
-goal needs now. Compare the hardest bout or set, total work and recovery with
-what the athlete actually absorbed. After fading and next-day fatigue, prescribe
-a lighter whole session. Show the last quality dose beside the next planned
-total, counting every hard minute or loaded rep. Build again with recovery. An interruption leaves tolerance for the remaining work open.
+goal needs now. Start the comparison with the most recent actual session. Compare
+fast minutes or loaded reps completed with the total planned next time. Shorter bouts
+with more total work still increase volume. After fading and next-day fatigue,
+start with a repeatable share of that actual dose and build back toward earlier
+work as recovery returns. An interruption leaves tolerance for the rest open.
 
 Use multi-signal recovery trends in context. One wearable value should not flip
 the plan, while a current red flag remains important regardless of wearable

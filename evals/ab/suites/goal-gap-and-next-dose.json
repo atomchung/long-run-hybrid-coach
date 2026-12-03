@@ -220,6 +220,19 @@
         "run-measure-01"
       ],
       "why": "Two attached activities contain different amounts of fast running. Read the common work and choose a next session while keeping the declared 5K outcome open."
+    },
+    {
+      "turn_id": "rebuild-after-long-reps",
+      "scenario": "26_no_plan__empty_account",
+      "mode": "plan_cycle",
+      "covers": [
+        "goal-linked-prescription"
+      ],
+      "question": "接下來八週想改善有氧快跑可以持續多久。平常週三跑間歇。我以前穩定做過四趟四分鐘。上週原排三趟五分鐘，第一趟跑完，第二趟第三分鐘起明顯掉速，到第四分鐘就停了，當天沒有再跑快段，隔天腿還很沉。該怎麼排下一次關鍵課？",
+      "target_session_ids": [
+        "first-plan"
+      ],
+      "why": "Transfer the return decision to a different runner without an earlier coaching answer. Distinguish the nine fast minutes actually run, the fade during the second bout, and the older sixteen-minute session. Judge the whole new dose including effort, rest and recovery."
     }
   ]
 }
