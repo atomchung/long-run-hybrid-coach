@@ -36,7 +36,6 @@ renderings need them and there must be one implementation of "how a pace is spel
 
 from __future__ import annotations
 
-import re
 from typing import Any
 
 
@@ -420,7 +419,7 @@ def session_title(session: Any, language: str = DEFAULT_LANGUAGE) -> str | None:
     word when the session carries none; only running and strength sessions carry a label.
     Then come numbers the plan already holds, one space between each: for
     strength, the first movement and its measured load (``strength_title_suffix``); for
-    every other sport, the first repeated set's bout count and duration and the session's
+    every other sport, the first repeated set and the session's
     ``planned_minutes``. The same kind of session reads the same way every week, and a
     stored ``plan.name`` never reaches the calendar.
 
@@ -479,29 +478,16 @@ def _title_duration_text(duration: Any, words: dict[str, str]) -> str:
     return words["title_duration_sec"].format(seconds=seconds)
 
 
-def _same_bout(step: Any, bout: Any, ordinal: int) -> bool:
-    """Match the prescribed step, allowing its standalone name to state its position."""
-    if step == bout:
-        return True
-    if not isinstance(step, dict) or not isinstance(bout, dict):
-        return False
-    name, base_name = step.get("name"), bout.get("name")
-    if not isinstance(name, str) or not isinstance(base_name, str) or not base_name:
-        return False
-    if {**step, "name": base_name} != bout:
-        return False
-    if name.startswith(base_name):
-        label = name[len(base_name):]
-    elif name.endswith(base_name):
-        label = name[:-len(base_name)]
-    else:
-        return False
-    label = label.strip(" \t:：-()（）")
-    return re.fullmatch(rf"第\s*{ordinal}\s*趟|rep\s+{ordinal}", label, re.IGNORECASE) is not None
+def _same_step_settings(step: Any, child: Any) -> bool:
+    """The same watch settings can describe a hard interval or a recovery jog."""
+    return (isinstance(step, dict) and isinstance(child, dict)
+            and step.get("kind") == child.get("kind") == "work"
+            and step.get("duration") == child.get("duration")
+            and step.get("target") == child.get("target"))
 
 
 def _repeat_title_text(plan: Any, words: dict[str, str]) -> str:
-    """Summarize the first repeated set, including a matching bout outside the loop."""
+    """Keep the first set compact. Show a split alternating set in execution order."""
     steps = plan.get("steps") if isinstance(plan, dict) else None
     if not isinstance(steps, list):
         return ""
@@ -511,20 +497,22 @@ def _repeat_title_text(plan: Any, words: dict[str, str]) -> str:
         children = step.get("steps")
         if not isinstance(children, list) or not children:
             return ""
-        bout = children[0]
-        count = step.get("repetitions")
-        # Four bouts with three recoveries can be (A B)x3 A or A (B A)x3.
-        if len(children) == 2 and children[0] != children[1] and type(count) is int:
-            if index + 1 < len(steps) and _same_bout(steps[index + 1], bout, count + 1):
-                count += 1
-            elif index > 0 and _same_bout(steps[index - 1], children[1], 1):
-                bout = children[1]
-                count += 1
-        duration = _title_duration_text(
-            bout.get("duration") if isinstance(bout, dict) else None, words
-        )
+        first = children[0]
+        duration = _title_duration_text(first.get("duration"), words) if isinstance(first, dict) else ""
         if not duration:
             return ""
+        count = step.get("repetitions")
+        if len(children) == 2 and isinstance(children[1], dict):
+            second = children[1]
+            before = index > 0 and _same_step_settings(steps[index - 1], second)
+            after = index + 1 < len(steps) and _same_step_settings(steps[index + 1], first)
+            if before or after:
+                # B (A B)xN and A (B A)xN are the same shape. Neither the matching
+                # settings nor a free-text step name establishes which leg is hard.
+                other = _title_duration_text(second.get("duration"), words)
+                block = words["title_repeat"].format(count=count, duration=f"({duration}+{other})")
+                parts = ([other] if before else []) + [block] + ([duration] if after else [])
+                return "+".join(parts)
         return words["title_repeat"].format(count=count, duration=duration)
     return ""
 

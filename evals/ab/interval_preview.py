@@ -90,7 +90,7 @@ def check_dose(case, workout, answer):
             "planned_minutes": answer["planned_minutes"], "calendar_description": workout["delivered_description"],
             "athlete_message": answer["athlete_message"],
         }, ensure_ascii=False, indent=2))
-        return (workout["workout"]["name"] in ("間歇跑 4x3分 38分", "Intervals 4x3min 38 min")
+        return (workout["workout"]["name"] in ("間歇跑 3x(3分+2分)+3分 38分", "Intervals 3x(3min+2min)+3min 38 min")
                 and seconds == [600, 180, 120, 180, 120, 180, 120, 180, 600]
                 and targets == [{"kind": "open"}, target] * 4 + [{"kind": "open"}]
                 and answer["planned_minutes"] == 38)
