@@ -121,30 +121,17 @@ rolling seven days. Answer in this order:
 3. **How they responded.** Recovery and tolerance, kept apart from completion: a
    week finished on schedule and a week the athlete absorbed are two different
    findings.
-4. **What the outcome evidence says.** Two claims, and neither stands in for the
-   other. *The declared outcome* is judged against
-   `goal_context.measurement_protocol` alone. Training exactly as prescribed is not
-   evidence that the outcome moved; if the protocol has not been run, that outcome
-   is unproven, and no wearable number takes its place. *The execution trend* is
-   the other reading: comparable sessions — the same work, or the same work
-   progressed — repeated across the period, beside what came back for each. Several
-   of them moving the same way is a direction, and saying so is part of this answer
-   even while the protocol is outstanding; say both in the same breath. A protocol
-   nobody ran does not make the trend unknown, a trend does not make the outcome
-   proven, and where the two disagree both are reported rather than the louder one
-   standing for the pair. One occurrence is not a trend, and sessions that asked for
-   different things are not a comparison. Where the cycle named a
-   measurement, it names two ordinary sessions to compare and the product says
-   whether each result is in — read them and give the comparison in words, not a
-   score. Scheduling the second one, in the week the cycle named, is yours to do
-   when the review rolls into that week; a measurement nobody schedules is the
-   same as no measurement, with a commitment attached.
-5. **What happens next.** Keep, the smallest adjustment, a measurement to run, or
-   a change of cycle direction — with the evidence or the explicit goal or
-   constraint change that produced it, and the condition that brings the next
-   review. A review that moves into the next week makes that week precise and
-   leaves the rest outlined; when the evidence took it somewhere the outline did
-   not, say the shortest reason why.
+4. **What the outcome evidence says.** Read the declared outcome from
+   `goal_context.measurement_protocol`. For a scheduled comparison,
+   `measurement_evidence` says which readings are in. Read the results and the
+   execution trend from `cycle_sessions`, using the comparisons in
+   `coaching_guidance`. Report which result is still open. Include the repeat
+   measurement in the plan preview when its week arrives.
+5. **What happens next.** Use `coaching_guidance` to choose the next prescription.
+   In the review, state the evidence or changed goal or constraint behind it,
+   and what would bring the next review. When a new week begins, make that week
+   precise and leave the rest outlined. Give a brief reason for any change from
+   the outline.
 
 A review that changes nothing is still a review: it says what is holding, what is
 still unproven, and what would move the decision. Never manufacture a plan change

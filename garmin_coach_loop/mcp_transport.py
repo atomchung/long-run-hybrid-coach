@@ -348,8 +348,8 @@ _SESSION_PLAN: dict[str, Any] = {
         {
             "type": "object",
             "description": (
-                "What the watch executes for a running session. One target kind per "
-                "session -- never mix pace and heart rate."
+                "The watch runs every listed step. Put the base workout here and describe "
+                "optional extra work alongside the preview. Use pace or heart rate per session."
             ),
             "required": ["kind", "steps"],
             "properties": {
@@ -1732,8 +1732,9 @@ TOOLS: tuple[Tool, ...] = (
                         "What this turn is reading for, from the athlete's own question "
                         "-- name as many as it needs. today: what to train today. week: "
                         "plan or review a week. cycle: reassess the 28-day direction. "
-                        "strength: lifting. session_detail: why comparable sessions went "
-                        "the way they did. recovery: sleep, HRV, resting heart rate. "
+                        "strength: lifting. session_detail: timed steps and peak heart rate "
+                        "when recorded. Drift compares each signal's first and last third "
+                        "of samples. recovery: sleep, HRV, resting heart rate. "
                         "history: months rather than weeks. records: what the athlete "
                         "stated themselves. \"all\" is every group.\n\n"
                         "This only decides what comes back first. It never limits what "

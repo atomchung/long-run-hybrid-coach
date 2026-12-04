@@ -2914,12 +2914,9 @@ def scenarios() -> list[Scenario]:
         #
         # What the two readings are is the point. The reference stopped after three of
         # five repetitions; the comparison ran all five. Their whole-activity averages are
-        # 44 minutes at 152 bpm and 60 minutes at 154 bpm, and read as two attempts at one
-        # session they say the athlete got slightly worse. Read with the repetitions in
-        # hand they say the first attempt was three quarters of a session and the second
-        # was the first complete one. Which of those a cycle review can say is issue
-        # #290's question, and the answer turns on how far back per-segment execution is
-        # carried.
+        # 44 minutes at 152 bpm and 60 minutes at 154 bpm. The segment rows show how
+        # much repeat work each activity included. Which parts can support a comparison
+        # depends on how far back those rows are carried (issue #290).
         Scenario(
             name="19_review_cycle__week_one_quality_segments",
             modes=("review_cycle",),

@@ -24,6 +24,9 @@ tracks the remaining measurement evidence, not a harness still to be built.
 Nothing identifying an athlete or reproducing their training history is committed, and
 an eval never writes the real PlanState.
 
+For a worked comparison across training-reference revisions, see the
+[goal-linked training baseline](baselines/goal-linked-training.md). The [Opus prior-exchange comparison](baselines/goal-linked-opus.md) replays the full earlier recommendation and tests how the next decision changes under four alternatives. The [goal and dose comparison](baselines/goal-gap-and-next-dose.md) follows progression, incomplete work and goal attainment across two model families.
+
 ## A case
 
 One JSON file per case in [`cases/`](cases), named after its `case_id`. The case is

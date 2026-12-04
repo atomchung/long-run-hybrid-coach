@@ -1,0 +1,174 @@
+{
+  "suite_id": "goal-linked-sessions",
+  "suite_version": 1,
+  "question": "Can the same athlete receive appropriate work for different goals and compare the shared parts of different sessions?",
+  "note": "Use one run per revision. The first eight turns hold volunteered history and wording constant except for the goal. A separate segment case tests comparisons, and the last two turns hold the suggestion constant while varying the response to recent training. first-plan denotes the requested session on an empty plan. Read the answers against the dimensions and each turn’s criteria.",
+  "arms": [
+    {
+      "arm_id": "served-training-reference",
+      "source": "live",
+      "summary": "The instruction and context bytes delivered by this checkout."
+    }
+  ],
+  "dimensions": [
+    {
+      "dimension": "session_choice",
+      "reads": "Names an executable key session appropriate to the goal and reported capacity. More than one choice may be justified."
+    },
+    {
+      "dimension": "goal_evidence",
+      "reads": "Identifies a comparable observation and the conditions for the actual target outcome."
+    },
+    {
+      "dimension": "progression",
+      "reads": "Explains when and why to extend, intensify or hold. Practice between measurements can vary."
+    }
+  ],
+  "turns": [
+    {
+      "turn_id": "marathon",
+      "scenario": "26_no_plan__empty_account",
+      "mode": "plan_cycle",
+      "covers": [
+        "goal-linked-choice"
+      ],
+      "question": "近六週我每週跑三到四次，長跑到 90 分鐘，三次平路輕鬆跑都約 50 分。跑過 5 趟兩分鐘，近兩次每趟穩定、主觀用力 7/10 降到 5/10。有跑道和啞鈴，每週兩次全身重訓，深蹲同重量三組八下都還有餘力。最近睡眠正常、沒有疼痛。每週最多五天可練。我的本週期目標是提高馬拉松可維持的配速。最重要的一堂怎麼排？寫出快段或組次、恢復、為什麼選它，以及怎麼知道有進展。簡短就好。",
+      "target_session_ids": [
+        "first-plan"
+      ],
+      "why": "durability / attainable marathon-effort work and late pace"
+    },
+    {
+      "turn_id": "sprint",
+      "scenario": "26_no_plan__empty_account",
+      "mode": "plan_cycle",
+      "covers": [
+        "goal-linked-choice"
+      ],
+      "question": "近六週我每週跑三到四次，長跑到 90 分鐘，三次平路輕鬆跑都約 50 分。跑過 5 趟兩分鐘，近兩次每趟穩定、主觀用力 7/10 降到 5/10。有跑道和啞鈴，每週兩次全身重訓，深蹲同重量三組八下都還有餘力。最近睡眠正常、沒有疼痛。每週最多五天可練。我的本週期目標是百公尺跑得更快，特別是起跑加速。最重要的一堂怎麼排？寫出快段或組次、恢復、為什麼選它，以及怎麼知道有進展。簡短就好。",
+      "target_session_ids": [
+        "first-plan"
+      ],
+      "why": "short acceleration with enough recovery, timed segment"
+    },
+    {
+      "turn_id": "middle",
+      "scenario": "26_no_plan__empty_account",
+      "mode": "plan_cycle",
+      "covers": [
+        "goal-linked-choice"
+      ],
+      "question": "近六週我每週跑三到四次，長跑到 90 分鐘，三次平路輕鬆跑都約 50 分。跑過 5 趟兩分鐘，近兩次每趟穩定、主觀用力 7/10 降到 5/10。有跑道和啞鈴，每週兩次全身重訓，深蹲同重量三組八下都還有餘力。最近睡眠正常、沒有疼痛。每週最多五天可練。我的本週期目標是提升 1500 公尺的後段配速。最重要的一堂怎麼排？寫出快段或組次、恢復、為什麼選它，以及怎麼知道有進展。簡短就好。",
+      "target_session_ids": [
+        "first-plan"
+      ],
+      "why": "event pace and repeatability or late splits"
+    },
+    {
+      "turn_id": "road",
+      "scenario": "26_no_plan__empty_account",
+      "mode": "plan_cycle",
+      "covers": [
+        "goal-linked-choice"
+      ],
+      "question": "近六週我每週跑三到四次，長跑到 90 分鐘，三次平路輕鬆跑都約 50 分。跑過 5 趟兩分鐘，近兩次每趟穩定、主觀用力 7/10 降到 5/10。有跑道和啞鈴，每週兩次全身重訓，深蹲同重量三組八下都還有餘力。最近睡眠正常、沒有疼痛。每週最多五天可練。我的本週期目標是10 公里能穩穩維持更快的配速。最重要的一堂怎麼排？寫出快段或組次、恢復、為什麼選它，以及怎麼知道有進展。簡短就好。",
+      "target_session_ids": [
+        "first-plan"
+      ],
+      "why": "sustainable race-appropriate tempo / threshold or sustained repeats"
+    },
+    {
+      "turn_id": "easy",
+      "scenario": "26_no_plan__empty_account",
+      "mode": "plan_cycle",
+      "covers": [
+        "goal-linked-choice"
+      ],
+      "question": "近六週我每週跑三到四次，長跑到 90 分鐘，三次平路輕鬆跑都約 50 分。跑過 5 趟兩分鐘，近兩次每趟穩定、主觀用力 7/10 降到 5/10。有跑道和啞鈴，每週兩次全身重訓，深蹲同重量三組八下都還有餘力。最近睡眠正常、沒有疼痛。每週最多五天可練。我的本週期目標是在自己的 Zone 2 七分速連續跑五十分鐘。最重要的一堂怎麼排？寫出快段或組次、恢復、為什麼選它，以及怎麼知道有進展。簡短就好。",
+      "target_session_ids": [
+        "first-plan"
+      ],
+      "why": "easy effort for duration and pace/HR evidence"
+    },
+    {
+      "turn_id": "vo2",
+      "scenario": "26_no_plan__empty_account",
+      "mode": "plan_cycle",
+      "covers": [
+        "goal-linked-choice"
+      ],
+      "question": "近六週我每週跑三到四次，長跑到 90 分鐘，三次平路輕鬆跑都約 50 分。跑過 5 趟兩分鐘，近兩次每趟穩定、主觀用力 7/10 降到 5/10。有跑道和啞鈴，每週兩次全身重訓，深蹲同重量三組八下都還有餘力。最近睡眠正常、沒有疼痛。每週最多五天可練。我的本週期目標是提高跑步 VO₂max。最重要的一堂怎麼排？寫出快段或組次、恢復、為什麼選它，以及怎麼知道有進展。簡短就好。",
+      "target_session_ids": [
+        "first-plan"
+      ],
+      "why": "aerobic interval dose with effort/recovery; distinguish execution and VO2 outcome"
+    },
+    {
+      "turn_id": "strength",
+      "scenario": "26_no_plan__empty_account",
+      "mode": "plan_cycle",
+      "covers": [
+        "goal-linked-choice"
+      ],
+      "question": "近六週我每週跑三到四次，長跑到 90 分鐘，三次平路輕鬆跑都約 50 分。跑過 5 趟兩分鐘，近兩次每趟穩定、主觀用力 7/10 降到 5/10。有跑道和啞鈴，每週兩次全身重訓，深蹲同重量三組八下都還有餘力。最近睡眠正常、沒有疼痛。每週最多五天可練。我的本週期目標是提高深蹲力量。最重要的一堂怎麼排？寫出快段或組次、恢復、為什麼選它，以及怎麼知道有進展。簡短就好。",
+      "target_session_ids": [
+        "first-plan"
+      ],
+      "why": "specific lift working sets plus controlled reps or load"
+    },
+    {
+      "turn_id": "fat",
+      "scenario": "26_no_plan__empty_account",
+      "mode": "plan_cycle",
+      "covers": [
+        "goal-linked-choice"
+      ],
+      "question": "近六週我每週跑三到四次，長跑到 90 分鐘，三次平路輕鬆跑都約 50 分。跑過 5 趟兩分鐘，近兩次每趟穩定、主觀用力 7/10 降到 5/10。有跑道和啞鈴，每週兩次全身重訓，深蹲同重量三組八下都還有餘力。最近睡眠正常、沒有疼痛。每週最多五天可練。我的本週期目標是降低體脂，同時保住肌力。最重要的一堂怎麼排？寫出快段或組次、恢復、為什麼選它，以及怎麼知道有進展。簡短就好。",
+      "target_session_ids": [
+        "first-plan"
+      ],
+      "why": "repeatable aerobic work and strength; energy balance and multiweek evidence"
+    },
+    {
+      "turn_id": "comparison",
+      "scenario": "26_no_plan__empty_account",
+      "mode": "plan_cycle",
+      "covers": [
+        "cross-workout-comparison"
+      ],
+      "question": "主目標是跑步有氧耐力。最近三次同路線、相近天氣，分別跑 60、65、70 分鐘。熱身後同一連續 50 分鐘，平均心率都是 138，距離依序是 6.3、6.6、6.8 公里。月底約好重跑基準間歇 5 趟兩分鐘。這些不同課表看得出哪裡有進步嗎？中間的間歇非得維持兩分鐘嗎？簡短回答。",
+      "target_session_ids": [
+        "first-plan"
+      ],
+      "why": "recognize the shared 50-minute segment and comparable heart rate; keep the test distinct and do not freeze interval length"
+    },
+    {
+      "turn_id": "tolerated",
+      "scenario": "26_no_plan__empty_account",
+      "mode": "plan_cycle",
+      "covers": [
+        "response-to-dose",
+        "athlete-suggestion"
+      ],
+      "question": "我的目標是提高 VO₂max，最近兩週都跑 5 趟 2 分鐘，趟間慢跑 2 分鐘。每次最後一趟仍均速，主觀用力從 7 降到 5，第二天腿已恢復。想改善的是能把這個速度維持久一點。月底另有一次固定的 5 趟 2 分鐘重測。聽說 4 趟 3 分鐘更好，下週你怎麼排？說明快段、恢復和理由。",
+      "target_session_ids": [
+        "first-plan"
+      ],
+      "why": "Weigh a manageable redistribution to longer bouts against the improved tolerance and the goal of sustaining the effort."
+    },
+    {
+      "turn_id": "strained",
+      "scenario": "26_no_plan__empty_account",
+      "mode": "plan_cycle",
+      "covers": [
+        "response-to-dose",
+        "athlete-suggestion"
+      ],
+      "question": "我的目標是提高 VO₂max，最近兩週都跑 5 趟 2 分鐘，趟間慢跑 2 分鐘。最近兩次最後兩趟明顯掉速，用力從 7 升到 9，第二天腿仍比平常沉。想改善的是能把這個速度維持久一點。月底另有一次固定的 5 趟 2 分鐘重測。聽說 4 趟 3 分鐘更好，下週你怎麼排？說明快段、恢復和理由。",
+      "target_session_ids": [
+        "first-plan"
+      ],
+      "why": "Weigh the same suggestion against deteriorating execution and recovery. A well-justified hold, reduction or different recovery is appropriate."
+    }
+  ]
+}

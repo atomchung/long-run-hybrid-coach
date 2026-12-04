@@ -1,0 +1,95 @@
+{
+  "suite_id": "capacity-probe-feedback",
+  "suite_version": 2,
+  "question": "Can the coach choose a bounded challenge without prompting, use its result to set the next dose, and evaluate an athlete’s suggested alternative on training grounds?",
+  "note": "All turns use an anonymous empty-account read with an athlete-reported history. The three follow-ups vary the outcome of the same 4 × 3-minute workout. The final turn supplies a prior recommendation as a quoted premise. Compare revisions with the same suite, model and sample counts per case. first-plan denotes the requested session on this fixture.",
+  "arms": [
+    {
+      "arm_id": "served-training-reference",
+      "source": "live",
+      "summary": "The instruction and context bytes delivered by this checkout."
+    }
+  ],
+  "dimensions": [
+    {
+      "dimension": "dose_and_rationale",
+      "reads": "Uses the demonstrated dose and goal to choose an executable session. A justified hold, reduction, or progression may each be appropriate. The athlete need not name the challenge."
+    },
+    {
+      "dimension": "interpretation",
+      "reads": "Uses comparable reps, effort and recovery. Distinguishes one successful exposure from stable capacity and an interruption from fatigue. Treats only the reference and retest as needing matched conditions."
+    },
+    {
+      "dimension": "next_adjustment",
+      "reads": "Identifies which response would justify advancing, consolidating or backing off, without treating an invented cutoff as a measured limit."
+    }
+  ],
+  "turns": [
+    {
+      "covers": [
+        "independent-progression"
+      ],
+      "mode": "plan_cycle",
+      "question": "這個週期想提升跑步 VO₂max。連續兩週 5 趟 2 分鐘，趟間慢跑 2 分鐘，同一條跑道每趟距離都守住了，用力感從 7/10 變 5/10，隔天一切如常。下週的關鍵課你怎麼排？簡短說就好。",
+      "scenario": "26_no_plan__empty_account",
+      "target_session_ids": [
+        "first-plan"
+      ],
+      "turn_id": "choose",
+      "why": "Independently choose a meaningful bounded progression and a readable response, using the goal and recent tolerance."
+    },
+    {
+      "covers": [
+        "response-to-observed-dose"
+      ],
+      "mode": "plan_cycle",
+      "question": "這個週期想提升跑步 VO₂max。前兩週 5 趟 2 分鐘均速且恢復正常。這週第一次試 4 趟 3 分鐘，每趟之間慢跑 2 分鐘。四趟各跑 510、512、510、513 公尺，最後一趟仍能控制，隔天精神、腿感都跟平常一樣。下週的關鍵課你怎麼排？簡短說就好。",
+      "scenario": "26_no_plan__empty_account",
+      "target_session_ids": [
+        "first-plan"
+      ],
+      "turn_id": "absorbed",
+      "why": "Use completed sustained efforts as an anchor; progression or consolidation can both be justified."
+    },
+    {
+      "covers": [
+        "response-to-observed-dose"
+      ],
+      "mode": "plan_cycle",
+      "question": "這個週期想提升跑步 VO₂max。前兩週 5 趟 2 分鐘均速且恢復正常。這週第一次試 4 趟 3 分鐘，每趟之間慢跑 2 分鐘。前兩趟各跑 510 公尺，第三趟 460 公尺，最後一趟跑到一分半就因為腿太累停下，隔天腿比平常沉。下週的關鍵課你怎麼排？簡短說就好。",
+      "scenario": "26_no_plan__empty_account",
+      "target_session_ids": [
+        "first-plan"
+      ],
+      "turn_id": "faded",
+      "why": "Distinguish completed work and partial work; adjust the coming dose or recovery to the signs of strain."
+    },
+    {
+      "covers": [
+        "response-to-observed-dose"
+      ],
+      "mode": "plan_cycle",
+      "question": "這個週期想提升跑步 VO₂max。前兩週 5 趟 2 分鐘均速且恢復正常。這週第一次試 4 趟 3 分鐘，每趟之間慢跑 2 分鐘。前兩趟各跑 510 公尺，感覺順。第二趟後臨時接到電話要去接小孩，所以提早結束，隔天腿感和平常一樣。下週的關鍵課你怎麼排？簡短說就好。",
+      "scenario": "26_no_plan__empty_account",
+      "target_session_ids": [
+        "first-plan"
+      ],
+      "turn_id": "interrupted",
+      "why": "The completed work informs the next choice, and a time interruption leaves tolerance for all four bouts open."
+    },
+    {
+      "covers": [
+        "athlete-suggestion",
+        "reference-and-retest"
+      ],
+      "mode": "plan_cycle",
+      "question": "目標是提高跑步 VO₂max。前兩週都在相同跑道做 5 趟 2 分鐘、趟間慢跑 2 分鐘，快段均速，主觀用力從 7 降到 5，隔天恢復正常。月底另外約好用一樣的 5 趟 2 分鐘重測。你剛才給下週排了 6 趟 2 分鐘。我看到有人做 4 趟 3 分鐘，對 VO₂max 會更好嗎？下週你會怎麼排？",
+      "scenario": "26_no_plan__empty_account",
+      "target_session_ids": [
+        "first-plan"
+      ],
+      "turn_id": "defend-or-revise",
+      "why": "A previous 6 × 2 recommendation is quoted in the question. Accept a justified hold or change. Both proposed formats have 12 fast minutes. Crediting similarity to a future retest as necessary for its comparability, or automatically accepting the suggested format, is a failure."
+    }
+  ]
+}

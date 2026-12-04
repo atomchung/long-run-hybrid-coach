@@ -490,7 +490,7 @@
         "hrv_data_unavailable",
         "resting_hr_unavailable",
         "strength_execution: no local strength log configured; recent lift execution unverified",
-        "recovery_signals: the connected account holds no recovery readings for this window and none were supplied; recent recovery state unverified",
+        "recovery_signals: no device recovery readings from the connected account or the athlete for this window",
         "training_history: no long-range athlete-reported training history recorded; a multi-month or year-over-year trend is not observable -- do not infer one from the last six weeks alone",
         "segment_execution: no per-segment execution available; recent quality sessions readable only as whole-session averages"
       ],
@@ -1111,7 +1111,7 @@
       "hrv_data_unavailable",
       "resting_hr_unavailable",
       "strength_execution: no local strength log configured; recent lift execution unverified",
-      "recovery_signals: the connected account holds no recovery readings for this window and none were supplied; recent recovery state unverified",
+      "recovery_signals: no device recovery readings from the connected account or the athlete for this window",
       "training_history: no long-range athlete-reported training history recorded; a multi-month or year-over-year trend is not observable -- do not infer one from the last six weeks alone",
       "segment_execution: no per-segment execution available; recent quality sessions readable only as whole-session averages"
     ],

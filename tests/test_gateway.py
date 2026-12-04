@@ -1213,7 +1213,7 @@ class GatewaySessionTests(GatewayTestCase):
             [
                 note
                 for note in next_session["unknowns"]
-                if "the connected account holds no recovery readings" in note
+                if note.startswith("recovery_signals:")
             ]
         )
 
