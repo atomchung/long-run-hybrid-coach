@@ -1335,6 +1335,27 @@ def _validate_segment_execution(value: Any, field: str, errors: list[str]) -> No
         _validate_segment_execution_activity(raw, f"{field}.activities[{index}]", errors)
 
 
+def _validate_activity_heart_rate(activity: dict[str, Any], field: str, errors: list[str]) -> None:
+    if "max_hr" in activity:
+        _integer(activity["max_hr"], f"{field}.max_hr", errors, minimum=1)
+    if "hr_ceiling" not in activity:
+        return
+    field = f"{field}.hr_ceiling"
+    reading = _mapping(activity["hr_ceiling"], field, errors)
+    _keys(reading, field, ("bpm", "seconds_above", "observed_seconds", "percent_above"), errors)
+    above = reading.get("seconds_above")
+    observed = reading.get("observed_seconds")
+    _integer(reading.get("bpm"), f"{field}.bpm", errors, minimum=1)
+    _integer(above, f"{field}.seconds_above", errors, minimum=0)
+    _integer(observed, f"{field}.observed_seconds", errors, minimum=1)
+    percent = reading.get("percent_above")
+    _number(percent, f"{field}.percent_above", errors)
+    if type(percent) in (int, float) and not 0 <= percent <= 100:
+        errors.append(f"{field}.percent_above must be between 0 and 100")
+    if type(above) is int and type(observed) is int and above > observed:
+        errors.append(f"{field}.seconds_above cannot exceed observed_seconds")
+
+
 def _validate_run_drift_end(value: Any, field: str, errors: list[str]) -> None:
     end = _mapping(value, field, errors)
     _keys(end, field, RUN_DRIFT_END_FIELDS[:1], errors, optional=frozenset(RUN_DRIFT_END_FIELDS[1:]))
@@ -2405,6 +2426,8 @@ def validate_coach_context(context: dict[str, Any]) -> dict[str, Any]:
         "distance_km",
         "average_pace_sec_per_km",
         "average_hr",
+        "max_hr",
+        "hr_ceiling",
         # The athlete's own name for a strength session, straight from the provider
         # ("chest day"). Optional because only a provider that carries one emits it,
         # and a source without it is not thereby wrong.
@@ -2474,6 +2497,7 @@ def validate_coach_context(context: dict[str, Any]) -> dict[str, Any]:
             minimum=1,
         )
         _number_or_null(actual.get("average_hr"), f"{field}.average_hr", errors, minimum=1)
+        _validate_activity_heart_rate(actual, field, errors)
         _string_or_null(actual.get("session_label"), f"{field}.session_label", errors)
         _bool_or_null(actual.get("recorded_indoors"), f"{field}.recorded_indoors", errors)
         _enum(actual.get("completion"), f"{field}.completion", {"completed", "partial", "skipped"}, errors)
@@ -2567,6 +2591,8 @@ def validate_coach_context(context: dict[str, Any]) -> dict[str, Any]:
         "subjective_feel",
         "session_label",
         "recorded_indoors",
+        "max_hr",
+        "hr_ceiling",
     )
     for index, raw in enumerate(cycle_sessions):
         field = f"context.cycle_sessions[{index}]"
@@ -2667,6 +2693,7 @@ def validate_coach_context(context: dict[str, Any]) -> dict[str, Any]:
             minimum=1,
         )
         _number_or_null(activity.get("average_hr"), f"{field}.activity.average_hr", errors, minimum=1)
+        _validate_activity_heart_rate(activity, f"{field}.activity", errors)
         _number_or_null(
             activity.get("elevation_gain_m"), f"{field}.activity.elevation_gain_m", errors, minimum=0
         )
