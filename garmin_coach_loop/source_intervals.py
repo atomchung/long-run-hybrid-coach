@@ -938,7 +938,7 @@ def _fetch_activities(
 ) -> tuple[list[dict[str, Any]], int]:
     """The 42-day cycle-planning activity window. Confirmed fields: id, type,
     start_date_local, moving_time (s), distance (m), average_speed (m/s),
-    average_heartrate, paired_event_id,
+    average_heartrate, max_heartrate, stream_types, paired_event_id,
     total_elevation_gain (m), and feel (1-5 athlete self-rating, 1 the strongest).
 
     Returns ``(rows, malformed_row_count)``. ``rows`` holds only dict-shaped list
@@ -1317,6 +1317,7 @@ def _build_recent_actuals(
         distance_m = _safe_float(row.get("distance"))
         average_speed = _safe_float(row.get("average_speed"))
         average_hr = _safe_float(row.get("average_heartrate"))
+        peak_hr = row.get("max_heartrate")
         duration_minutes = None
         if moving_time is not None and moving_time > 0:
             duration_minutes = max(1, round(moving_time / 60))
@@ -1353,6 +1354,8 @@ def _build_recent_actuals(
                 "subjective_feel": _feel_in_watch_order(row.get("feel")),
             }
         )
+        if sport == "running" and type(peak_hr) is int and peak_hr > 0:
+            candidates[-1]["max_hr"] = peak_hr
     for label in sorted(excluded_types):
         notes.append(f"activity_type_excluded:{label}")
     # Keep the bounded 42-day read intact. Cycle planning needs the full window; a
@@ -2028,7 +2031,7 @@ def _finish_segment_execution(
 _MAX_DRIFT_ACTIVITIES = 3
 _MAX_SET_STRUCTURE_ACTIVITIES = 3
 
-# Requested by name, so the provider sends five series instead of the fourteen it holds.
+# Request only the drift series and, when advertised, time for the HR ceiling comparison.
 # Heart rate and speed are the pair that says whether cost rose while output fell; step
 # cadence and ground contact time are what separates a circulatory cost from a mechanical
 # one. Anything the device did not record simply comes back absent.
@@ -2096,14 +2099,15 @@ def _numeric_samples(stream: Any) -> list[float]:
 
 
 def _fetch_activity_streams(
-    activity_id: str, credentials: IntervalsCredentials, *, fetch: Fetcher
+    activity_id: str, credentials: IntervalsCredentials, *, fetch: Fetcher, with_time: bool
 ) -> dict[str, list[Any]] | None:
     """Read the named per-sample series for one activity, keyed by stream type.
 
     ``None`` when the body is not a list, which reads the same as no series at all to
     the caller but is not kept between builds.
     """
-    query = "/streams?types=" + ",".join(_DRIFT_STREAM_TYPES)
+    types = (*_DRIFT_STREAM_TYPES, "time") if with_time else _DRIFT_STREAM_TYPES
+    query = "/streams?types=" + ",".join(types)
     payload = _get_activity_json(activity_id, query, credentials, fetch=fetch)
     if not isinstance(payload, list):
         return None
@@ -2155,7 +2159,29 @@ def _drift_ends(streams: dict[str, list[Any]]) -> tuple[dict[str, Any], dict[str
     return first, last
 
 
-def _activity_drift_ends(
+def _heart_rate_seconds(streams: dict[str, list[Any]]) -> dict[int, int]:
+    """Count seconds at a recorded bpm without interpolating across gaps."""
+    times = streams.get("time", [])
+    rates = streams.get("heartrate", [])
+    if len(times) != len(rates) or any(type(t) is not int or t < 0 for t in times):
+        return {}
+
+    seconds: dict[int, int] = {}
+    for start, end, rate in zip(times, times[1:], rates):
+        if end <= start:
+            return {}
+        if end == start + 1 and type(rate) is int and rate > 0:
+            seconds[rate] = seconds.get(rate, 0) + 1
+    return seconds
+
+
+@dataclass(frozen=True)
+class _RunStreamSummary:
+    ends: tuple[dict[str, Any], dict[str, Any]] | None
+    heart_rate_seconds: dict[int, int]
+
+
+def _activity_run_stream_summary(
     activity_id: str,
     row: dict[str, Any],
     credentials: IntervalsCredentials,
@@ -2163,28 +2189,26 @@ def _activity_drift_ends(
     fetch: Fetcher,
     cache: StepRowsCache | None,
     namespace: str | None,
-) -> tuple[dict[str, Any], dict[str, Any]] | None:
-    """One run's two ends, from ``cache`` when it holds them for this owner.
-
-    Only the eight averages are kept -- never a stream, so no per-second sample and no
-    position leaves this call. A run with no ends is kept as that only when the body
-    held a heart-rate series with readings in it and the run really is shorter than
-    ``_MIN_DRIFT_SAMPLES``: its streams do not grow. An empty body, a series of nulls or
-    a body without the series is not kept, because a body the provider has not finished
-    analysing reads the same way, and the next build asks again.
-    """
+) -> _RunStreamSummary | None:
+    """Keep both derived readings in the owner's cache and discard the streams."""
     usable = cache if namespace else None
-    key = (namespace or "", activity_id, "drift:" + _totals_digest(row))
+    stream_types = row.get("stream_types")
+    with_time = isinstance(stream_types, list) and "time" in stream_types
+    key = (namespace or "", activity_id, f"drift:{with_time}:" + _totals_digest(row))
     held = usable.get(key) if usable is not None else None
     if held is not None:
         return held[1]
-    streams = _fetch_activity_streams(activity_id, credentials, fetch=fetch)
+    streams = _fetch_activity_streams(activity_id, credentials, fetch=fetch, with_time=with_time)
     if streams is None:
         return None
-    ends = _drift_ends(streams)
-    if usable is not None and (ends is not None or _numeric_samples(streams.get("heartrate"))):
-        usable.put(key, "drift", ends)
-    return ends
+    summary = _RunStreamSummary(_drift_ends(streams), _heart_rate_seconds(streams))
+    # An advertised time stream that did not arrive can still appear on the next read.
+    if usable is not None and (
+        summary.heart_rate_seconds
+        or (not with_time and _numeric_samples(streams.get("heartrate")))
+    ):
+        usable.put(key, "drift", summary)
+    return summary
 
 
 def _build_run_drift(
@@ -2242,7 +2266,7 @@ def _drift_reads(
 ) -> list[_Read]:
     return [
         _Read(
-            run=lambda activity_id=activity_id, row=row: _activity_drift_ends(
+            run=lambda activity_id=activity_id, row=row: _activity_run_stream_summary(
                 activity_id, row, credentials, fetch=fetch,
                 cache=cache, namespace=cache_namespace,
             ),
@@ -2266,18 +2290,19 @@ def _finish_run_drift(
 
     entries: list[dict[str, Any]] = []
     failed = 0
-    for (day, activity_id, _), (ok, ends) in zip(candidates, outcomes):
+    for (day, activity_id, _), (ok, summary) in zip(candidates, outcomes):
         if not ok:
             failed += 1
             continue
-        if ends is None:
+        if summary is None or summary.ends is None:
             continue
+        first, last = summary.ends
         entries.append(
             {
                 "activity_id": f"intervals:{activity_id}",
                 "date": day.isoformat(),
-                "first_third": ends[0],
-                "last_third": ends[1],
+                "first_third": first,
+                "last_third": last,
             }
         )
 
@@ -2449,7 +2474,7 @@ class StepRowsCache:
 
     Four kinds, each under its own tag: a structured run's aligned step rows and a
     strength session's set summary (both read out of the original file), a run's drift
-    ends (out of its streams), and a run's mapped segments (out of its intervals).
+    ends and observed seconds per bpm (out of its streams), and a run's mapped segments.
 
     Held by the long-lived gateway (issue #575), so a conversation's second and third
     build do not read the same activities again. A finished activity's file does not
@@ -3156,6 +3181,11 @@ def fetch_domain(
     recent_actuals = _build_recent_actuals(activities, window, notes, threshold_sec_per_km)
     segment_execution = _finish_segment_execution(segment_candidates, segment_outcomes, window, notes)
     run_drift = _finish_run_drift(drift_candidates, drift_dropped, drift_outcomes, window, notes)
+    run_heart_rate_seconds = {
+        f"intervals:{activity_id}": summary.heart_rate_seconds
+        for (_, activity_id, _), (ok, summary) in zip(drift_candidates, drift_outcomes)
+        if ok and summary is not None and summary.heart_rate_seconds
+    }
     set_structure = _finish_set_structure(set_candidates, set_dropped, set_outcomes, window, notes)
     best_efforts = _finish_best_efforts(pace_curves, activities, window, notes)
     # The Run sport settings' own max HR, so a later divergence check has both sides to
@@ -3228,6 +3258,7 @@ def fetch_domain(
         best_efforts=best_efforts,
         best_efforts_read=True,
         step_execution=repetitions,
+        run_heart_rate_seconds=run_heart_rate_seconds,
     )
 
 

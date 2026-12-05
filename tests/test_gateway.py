@@ -97,7 +97,7 @@ from garmin_coach_loop.identity import (
     token_fingerprint,
 )
 from garmin_coach_loop.plan_init import project_initialization_request
-from garmin_coach_loop.prescription import language_of, session_title
+from garmin_coach_loop.prescription import language_of, render_prescription, session_title
 from garmin_coach_loop.proposals import (
     PROPOSAL_TTL_SECONDS,
     binding,
@@ -365,6 +365,7 @@ class FakeIntervals:
         # and that is the shape most reads take. A test or scenario that wants the
         # per-segment read to actually return something assigns the rows here.
         self.segments_by_activity: dict[str, list[dict[str, Any]]] = {}
+        self.streams_by_activity: dict[str, list[dict[str, Any]]] = {}
         # What `/pace-curves` answers. ``None`` derives a curve from this fake's own
         # activity rows, each run at its whole-activity average pace, so a scenario that
         # never thought about best efforts still gets a curve consistent with the runs
@@ -489,7 +490,9 @@ class FakeIntervals:
             # rather than reporting two ends that share samples. The gateway scenarios
             # here are about session mechanics, not drift, so this keeps run_drift null
             # without teaching every one of them a per-sample fixture.
-            return json.dumps(fit_fixtures.STREAMS_TOO_SHORT_FOR_DRIFT).encode("utf-8")
+            activity_id = urllib.parse.urlsplit(url).path.split("/")[-2]
+            streams = self.streams_by_activity.get(activity_id, fit_fixtures.STREAMS_TOO_SHORT_FOR_DRIFT)
+            return json.dumps(streams).encode("utf-8")
         if method == "GET" and "/activity/" in url and url.endswith("/file"):
             # A strength session whose file carries no set messages -- what a session
             # started but never stepped through looks like. Not an error, and distinct
@@ -4172,6 +4175,96 @@ class FirstPlanSymptomBoundaryTests(GatewayTestCase):
                 self.assertEqual("invalid_request", payload["error"])
                 self.assertIn("red_flags", payload["detail"])
         self.assertEqual(before_files, self.snapshot(settled_dir))
+
+
+class RecoveryRunHeartRateTests(GatewayTestCase):
+    def setUp(self):
+        super().setUp()
+        self.now = NOW.replace(hour=12)
+        self.plan = publishable_plan()
+        session = next(s for s in self.plan["week"]["sessions"] if s["scheduled_date"] == "2026-08-13")
+        session["plan"] = {
+            "kind": "time_axis",
+            "steps": [{
+                "kind": "work",
+                "name": "Recovery run",
+                "duration": {"kind": "time", "seconds": 2400},
+                "target": {"kind": "hr_ceiling", "unit": "bpm", "ceiling_bpm": 138},
+            }],
+        }
+        session["planned_minutes"] = 40
+        session["prescription"] = render_prescription(session["plan"], "en")
+        session["execution"].update(external_id="303", delivery_state="intervals_accepted")
+        self.seed_owner(TOKEN_A, plan=self.plan)
+        self.activity = {
+            "id": "i1234", "type": "Run", "start_date_local": "2026-08-13T07:00:00",
+            "moving_time": 2400, "elapsed_time": 2400, "distance": 5000,
+            "average_heartrate": 128, "max_heartrate": 146, "paired_event_id": "303",
+            "stream_types": ["time", "heartrate"],
+        }
+        self.fake.activities = [self.activity]
+
+    def _set_streams(self, times, rates):
+        self.fake.streams_by_activity["i1234"] = [
+            {"type": "time", "data": times}, {"type": "heartrate", "data": rates},
+        ]
+
+    def _read_today(self):
+        status, result = self.call(
+            "POST", MCP_PATH,
+            body=self.tool_rpc("startCoachSession", {"read": ["today"]}),
+            token=self.mcp_bearer(TOKEN_A),
+        )
+        self.assertEqual(200, status, result)
+        payload = json.loads(result["result"]["content"][0]["text"])
+        self.assertEqual("passed", payload["status"], payload)
+        actual = next(row for row in payload["context"]["recent_actuals"] if row["date"] == "2026-08-13")
+        return payload, actual
+
+    def test_today_and_week_see_a_peak_above_the_ceiling_despite_a_lower_average(self):
+        times = list(range(12)) + list(range(16, 2401))
+        rates = (
+            [128, 138, 146, None] + [128] * 7 + [146] * 240 + [128] * (len(times) - 251)
+        )
+        self._set_streams(times, rates)
+        payload, actual = self._read_today()
+        self.assertEqual(128, actual["average_hr"])
+        self.assertEqual(146, actual["max_hr"])
+        ceiling = {"bpm": 138, "seconds_above": 240, "observed_seconds": 2394, "percent_above": 10.0}
+        self.assertEqual(ceiling, actual["hr_ceiling"])
+        self.assertNotIn("run_heart_rate_seconds", payload["context"])
+        self.assertLessEqual(client_result_characters(payload), MAX_CLIENT_RESULT_CHARACTERS)
+
+        self.now += dt.timedelta(days=1)
+        status, answer = self.route("session", body={"read": ["week"]}, token=TOKEN_A)
+        self.assertEqual(200, status, answer)
+        activity = next(row["activity"] for row in answer["context"]["cycle_sessions"] if row["date"] == "2026-08-13")
+        self.assertEqual(146, activity["max_hr"])
+        self.assertEqual(ceiling, activity["hr_ceiling"])
+        streams = [url for _, url in self.fake.calls if "/streams?" in url]
+        self.assertEqual(1, len(streams))
+        self.assertTrue(streams[0].endswith(",time"))
+
+    def test_missing_measurements_stay_unknown_and_equal_to_the_ceiling_is_observed(self):
+        self.activity["max_heartrate"] = 0
+        self._set_streams([0, 1], [None, None])
+        _, actual = self._read_today()
+        self.assertNotIn("max_hr", actual)
+        self.assertNotIn("hr_ceiling", actual)
+
+        self._set_streams([0, 1, 2], [128, 138, 128])
+        _, actual = self._read_today()
+        self.assertEqual(
+            {"bpm": 138, "seconds_above": 0, "observed_seconds": 2, "percent_above": 0.0},
+            actual["hr_ceiling"],
+        )
+
+    def test_a_same_day_run_without_a_confirmed_attachment_keeps_only_its_peak(self):
+        self.activity["paired_event_id"] = "999"
+        self._set_streams([0, 1, 2], [128, 146, 128])
+        _, actual = self._read_today()
+        self.assertEqual(146, actual["max_hr"])
+        self.assertNotIn("hr_ceiling", actual)
 
 
 class ReadingByPurposeTests(GatewayTestCase):

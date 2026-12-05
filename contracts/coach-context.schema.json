@@ -1200,6 +1200,45 @@
         }
       }
     },
+    "activity_peak_hr": {
+      "description": "Highest heart rate recorded for this whole activity, in bpm, from the provider's activity summary. Omitted when unavailable. Average heart rate cannot establish whether a ceiling was reached or exceeded.",
+      "type": "integer",
+      "minimum": 1
+    },
+    "activity_hr_ceiling": {
+      "description": "Whole-run comparison to the strongly attached session's single prescribed HR ceiling, including any extra running. Omitted when there is no applicable ceiling or usable time-aligned HR data. The share above the ceiling is seconds_above divided by observed_seconds. With incomplete coverage, it describes the observed time only.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "bpm",
+        "seconds_above",
+        "observed_seconds",
+        "percent_above"
+      ],
+      "properties": {
+        "bpm": {
+          "description": "Ceiling from the prescription attached to this activity.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "seconds_above": {
+          "description": "Observed seconds strictly above the ceiling. A reading equal to the ceiling counts toward observed time only.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "observed_seconds": {
+          "description": "Seconds covered by usable heart-rate readings. Gaps in the time stream and missing HR readings are excluded.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "percent_above": {
+          "description": "Percentage of observed seconds strictly above the ceiling, rounded to one decimal place.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        }
+      }
+    },
     "actual": {
       "type": "object",
       "additionalProperties": false,
@@ -1315,6 +1354,12 @@
             "null"
           ],
           "minimum": 1
+        },
+        "max_hr": {
+          "$ref": "#/$defs/activity_peak_hr"
+        },
+        "hr_ceiling": {
+          "$ref": "#/$defs/activity_hr_ceiling"
         },
         "completion": {
           "description": "Occurrence status for reconciliation, not a reading of the prescription: 'completed' says this activity happened and is available to attach to a planned session, never that its prescribed steps or targets were met. A provider row carries it by virtue of the activity existing. Whether the prescription was met is read from the measurements beside it, and a claim about individual work steps only from evidence that can be associated with a prescribed step.",
@@ -1592,6 +1637,12 @@
             "null"
           ],
           "minimum": 1
+        },
+        "max_hr": {
+          "$ref": "#/$defs/activity_peak_hr"
+        },
+        "hr_ceiling": {
+          "$ref": "#/$defs/activity_hr_ceiling"
         },
         "elevation_gain_m": {
           "type": [
