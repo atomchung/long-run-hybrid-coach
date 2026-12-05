@@ -13,8 +13,7 @@ import Toybox.Time;
 // A setting that arrives while Run is closed wakes nothing, so the service looks on a
 // timer, and only while it is worth it: every 5 minutes for the first hour after the field
 // is installed or updated or a new code is seen, then every 30 minutes until a week after
-// that; Run opening unpaired adds an hour of 5-minute looks and nothing more; never once
-// the field is paired. A value that cannot be a code is never sent, and a code the server
+// that. Opening Run unpaired or with a fresh pasted code adds an hour of 5-minute looks. A value that cannot be a code is never sent, and a code the server
 // answered is not sent again.
 (:background)
 module PhonePairing {
@@ -42,11 +41,18 @@ module PhonePairing {
         if (!(value instanceof Lang.String) || value.length() > 32) {
             return null;
         }
-        var chars = value.toUpper().toCharArray();
+        var input = value.toUpper().toCharArray();
+        var grouped = "";
+        for (var n = 0; n < input.size(); n += 1) {
+            var c = input[n].toString();
+            if (!c.equals(" ") && !c.equals("\t")) { grouped += c; }
+        }
+        var plugin = grouped.find("P-") == 0;
+        var chars = (plugin ? grouped.substring(2, grouped.length()) : grouped).toCharArray();
         var code = "";
         for (var i = 0; i < chars.size(); i += 1) {
             var ch = chars[i].toString();
-            if (ch.equals(" ") || ch.equals("-") || ch.equals("\t")) {
+            if (ch.equals("-")) {
                 continue;
             }
             if (ALPHABET.find(ch) == null) {
@@ -54,25 +60,36 @@ module PhonePairing {
             }
             code += ch;
         }
-        return code.length() == 8 ? code : null;
+        // The phone's alphanumeric editor may strip the separator. Nine symbols
+        // cannot be a full Coach code, even when a full code starts with P.
+        if (!plugin && code.length() == 9 && code.find("P") == 0) {
+            return "P-" + code.substring(1, 9);
+        }
+        return code.length() == 8 ? (plugin ? "P-" + code : code) : null;
     }
 
     function paired() {
-        var value = Application.Storage.getValue("credential");
-        return value instanceof Lang.String && value.length() > 0;
+        return WatchBinding.read() != null;
     }
 
     // The code to redeem now, or null: one in the settings that the server has not
-    // answered, while this field is not paired.
+    // answered. A new code explicitly requests a replacement pairing.
     function waiting() {
-        if (paired()) {
-            return null;
-        }
         var code = setting();
-        if (code == null || code.equals(Application.Storage.getValue("phoneTried"))) {
+        if (code == null || originFor(code).length() == 0 || code.equals(Application.Storage.getValue("phoneTried"))) {
             return null;
         }
         return code;
+    }
+
+    function adoptLegacy() as Void {
+        if (Application.Storage.getValue(WatchBinding.KEY) != null || !paired()) { return; }
+        // The old build ignored any paste while paired. Updating is not a request to switch.
+        var oldSetting = setting();
+        if (oldSetting != null) { Application.Storage.setValue("phoneTried", oldSetting); }
+        Application.Storage.deleteValue("phoneSeenCode");
+        Application.Storage.deleteValue("phoneResult");
+        WatchBinding.save(WatchBinding.read());
     }
 
     // Install, update or a new code: an hour of quick looks, then slow ones for a week.
@@ -104,7 +121,7 @@ module PhonePairing {
     // Register, change or delete the timer to match every() at `now`. Re-registering the
     // same interval is skipped, so a look never postpones the next one.
     function scheduleAt(now) as Void {
-        var want = every(paired(), Application.Storage.getValue("phoneArmed"),
+        var want = every(paired() && waiting() == null, Application.Storage.getValue("phoneArmed"),
             Application.Storage.getValue("phoneQuick"), now);
         var have = Background.getTemporalEventRegisteredTime();
         if (want == null) {
@@ -130,8 +147,16 @@ module PhonePairing {
         arm(now);
     }
 
+    function originFor(code) {
+        return code.find("P-") == 0 ? PLUGIN_SERVER : COACH_SERVER;
+    }
+
+    function lookupCode(code) {
+        return code.find("P-") == 0 ? code.substring(2, code.length()) : code;
+    }
+
     function redeem(code, callback) as Void {
-        Communications.makeWebRequest(COACH_SERVER + REDEEM_PATH, {"code" => code}, {
+        Communications.makeWebRequest(originFor(code) + REDEEM_PATH, {"code" => lookupCode(code)}, {
             :method => Communications.HTTP_REQUEST_METHOD_POST,
             :headers => {"Content-Type" => Communications.REQUEST_CONTENT_TYPE_JSON},
             :responseType => Communications.HTTP_RESPONSE_CONTENT_TYPE_JSON
@@ -143,18 +168,13 @@ module PhonePairing {
     // Anything else (no phone, no connection, a 4xx or 5xx) is tried on the next look.
     // The time and the answer stay for the row of zeros to show.
     function record(code, status, data, now) as Void {
+        if (!code.equals(setting()) || originFor(code).length() == 0) { return; }
         Application.Storage.setValue("phoneAt", now);
         if (status == 200 && data instanceof Lang.Dictionary) {
             var state = data["status"];
             var issued = data["credential"];
             if ("issued".equals(state) && issued instanceof Lang.String && issued.length() > 0) {
-                Application.Storage.setValue("credential", issued);
-                var label = data["account_label"];
-                if (label instanceof Lang.String && label.length() > 0) {
-                    Application.Storage.setValue("account", label);
-                } else {
-                    Application.Storage.deleteValue("account");
-                }
+                WatchBinding.save(WatchBinding.make(originFor(code), issued, data["account_label"], now));
                 Application.Storage.setValue("phoneTried", code);
                 Application.Storage.setValue("phoneResult", "ok");
                 return;

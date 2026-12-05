@@ -56,7 +56,7 @@ There are no words on the field, so nothing needs translating.
 - **Unreadable heart rate:** "--" and a dark arc.
 - **Smaller slots:** heart rate with a zone bar, and the mascot where it fits.
 - **Before the run:** pace, time and distance all read zero, so that row can show something
-  else. A paired field shows the masked email of the account it sends to on two lines, the
+  else. A paired field shows the selected product and, when available, the masked email on two lines, the
   part before the `@` and the domain. Unpaired, it shows a code pasted in its settings and
   how redeeming it went on two lines, or, with "Show pairing code on the watch" on, its own
   pairing code on one; otherwise the zeros.
@@ -88,11 +88,13 @@ Unpaired, the field shows nothing about pairing unless asked: no code, no dots a
 crossed-out link, before or during a run, and it sends no request. Installing it for the
 look alone asks nothing of anyone.
 
-- Paired, before the timer starts, the field shows whose account it sends to. During the
+- Paired, before the timer starts, the field names Full or Plugin beside the account when a label is available. A
+  refused switch shows the product still paired and “Code refused”. During the
   run it shows nothing about the upload unless uploads have failed for 30 seconds.
 - Pairing another watch to the account retires the old one: its next upload is refused
-  (401), and the field forgets its credential. A paired field shows no code, so moving this
-  watch to another account means uninstalling the field and installing it again.
+  (401), and the field forgets that credential. To change account or product, paste a new code from
+  the desired coach in the same Connect IQ setting and open Run before the next activity.
+  An unsuccessful switch leaves the current pairing in place.
 - Removing the field from the data screens, or uninstalling it, stops everything.
 
 ### From the phone's settings (the usual way)
@@ -101,14 +103,18 @@ The athlete asks Coach to connect the watch without a code; `connectWatch` retur
 which they paste into the field's settings in the Connect IQ app ("Pairing code"). The
 field's background service (`source/PhonePairing.mc`) redeems it at
 `/v1/watch/pairings/redeem` and stores the credential and masked email where the code on
-the watch would. It does so whether "Show pairing code on the watch" is on or not.
+the watch would. An eight-character code goes to the full Coach. A Plugin code starts
+with `P-`; only its eight-character body goes to the Plugin. Each code is sent to one
+configured origin. After a switch, the next run starts with a new upload session.
+It does so whether "Show pairing code on the watch" is on or not.
 
 - A setting that arrives while Run is closed wakes nothing, so the service looks on a
   timer: every 5 minutes for the first hour after the field is installed or updated or a
   new code is seen, then every 30 minutes until a week after that. Opening Run unpaired
-  adds an hour of 5-minute looks and does not extend the week. Never once paired. It needs
+  adds an hour of 5-minute looks and does not extend the week. A paired field schedules a
+  look when Run opens with a fresh code; otherwise it leaves the timer off. It needs
   the Background permission.
-- A value that is not eight characters of the code alphabet (spaces and hyphens aside) is
+- A value outside the full or Plugin code format is
   never sent; a code the server answered is not sent again.
 - Unpaired with a code in the settings, the row of zeros shows the code's first four
   characters with the rest masked (`M2N3 ****`: the code alone redeems for the account's
@@ -124,7 +130,7 @@ the watch would. It does so whether "Show pairing code on the watch" is on or no
 
 "Show pairing code on the watch" (`source/CodeSetting.mc`), in the phone's settings or on
 the watch in the field's settings from Run's menu (`AppBase.getSettingsView`), turns this
-way on. Before a run starts, the field asks the Coach server for a code and shows it in
+way on. Before a run starts, the field asks the full Coach server for a code and shows it in
 large type where pace, time and distance will be, for example `K7P4 QX9A`. The athlete
 tells the Coach in their AI chat "connect my watch K7P4QX9A" (連接我的手錶 K7P4QX9A), and the
 `connectWatch` tool binds the code to the account of that conversation. The field, polling
@@ -155,8 +161,8 @@ one: keep that key backed up. Commands below run from this directory.
 mkdir -m 700 -p "$HOME/Library/Caches/CoachFieldBuilds"
 # Sideload binaries for the Forerunner 570 (both sizes), against production
 python3 -B build.py --output-dir "$HOME/Library/Caches/CoachFieldBuilds"
-# Against a test deployment
-python3 -B build.py --server https://staging.example.com --output-dir "$HOME/Library/Caches/CoachFieldBuilds"
+# Against test deployments (omit --plugin-server to disable the Plugin route)
+python3 -B build.py --server https://staging.example.com --plugin-server https://plugin-staging.example.com --output-dir "$HOME/Library/Caches/CoachFieldBuilds"
 # The Connect IQ Store package for every listed watch
 python3 -B build.py --package --output-dir "$HOME/Library/Caches/CoachFieldBuilds"
 # A beta package for the Forerunner 570 only (--device picks others); raise --version each upload

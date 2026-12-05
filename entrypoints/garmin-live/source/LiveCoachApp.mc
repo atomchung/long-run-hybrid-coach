@@ -38,6 +38,7 @@ class LiveCoachApp extends Application.AppBase {
     }
 
     function onAppUpdate() as Void {
+        PhonePairing.adoptLegacy();
         lookForPastedCode();
     }
 
@@ -47,6 +48,7 @@ class LiveCoachApp extends Application.AppBase {
     }
 
     function onBackgroundData(data) as Void {
+        if (field != null) { field.bindingChanged(); }
         WatchUi.requestUpdate();
     }
 
@@ -58,7 +60,7 @@ class LiveCoachApp extends Application.AppBase {
     }
 
     function lookAgainForPastedCode() as Void {
-        if (!PhonePairing.paired()) {
+        if (!PhonePairing.paired() || PhonePairing.waiting() != null) {
             PhonePairing.armQuick(Time.now().value());
         }
         PhonePairing.schedule();
@@ -135,7 +137,11 @@ class LiveCoachField extends WatchUi.DataField {
         LINK_HIDDEN
     }
 
-    private var server = null;
+    private var uploadCredential = null;
+    private var uploadOrigin = null;
+    private var switchedDuringRun = false;
+    private var activeRun = false;
+    private var observedStart = null;
     private var pairing = null;
     private var upload = null;
     private var allowRunning = true;
@@ -183,7 +189,6 @@ class LiveCoachField extends WatchUi.DataField {
         var origin = COACH_SERVER;
         if (origin.find("https://") == 0 && origin.length() > 8
                 && !origin.substring(origin.length() - 1, origin.length()).equals("/")) {
-            server = origin;
             pairing = newPairing(origin);
         }
     }
@@ -216,14 +221,39 @@ class LiveCoachField extends WatchUi.DataField {
         return new LiveUpload(endpoint, credential);
     }
 
-    // The uploader for the paired account, or null while there is none.
-    private function uploader() {
-        var credential = pairing.credential();
-        if (credential == null) {
+    private function matchesUpload(binding) {
+        if (binding == null) { return uploadCredential == null; }
+        return binding["credential"].equals(uploadCredential) && binding["origin"].equals(uploadOrigin);
+    }
+
+    function bindingChanged() as Void {
+        if (upload != null && !matchesUpload(pairing.binding())) { upload.retire(); }
+    }
+
+    function uploader(binding, running, startedAt) {
+        var credential = (binding != null) ? binding["credential"] : null;
+        var origin = (binding != null) ? binding["origin"] : null;
+        if (!matchesUpload(binding)) {
+            // An existing uploader owns its requests and receipts. They never move to the
+            // new uploader, even when the two accounts use the same product.
+            if (activeRun && running) { switchedDuringRun = true; }
+            if (upload != null) { upload.retire(); }
             upload = null;
-        } else if (upload == null) {
-            upload = newUpload(server + SAMPLES_PATH, credential);
+            uploadCredential = credential;
+            uploadOrigin = origin;
+            plannedSteps = null;
+            doneUntil = 0;
         }
+        activeRun = running;
+        if (!running) {
+            switchedDuringRun = false;
+        } else if (binding != null && binding["since"] != null) {
+            // A field opened during an activity waits for evidence of when it started.
+            if (startedAt == null) { return null; }
+            if (binding["since"] >= startedAt) { switchedDuringRun = true; }
+        }
+        if (credential == null || switchedDuringRun) { return null; }
+        if (upload == null) { upload = newUpload(origin + SAMPLES_PATH, credential); }
         return upload;
     }
 
@@ -275,9 +305,15 @@ class LiveCoachField extends WatchUi.DataField {
             return;
         }
         var now = Time.now().value();
-        var up = uploader();
+        var binding = pairing.binding();
+        var startedAt = info.startTime != null ? info.startTime.value() : observedStart;
+        if (startedAt == null && info.elapsedTime != null && info.elapsedTime > 0) {
+            startedAt = now - (info.elapsedTime + 999) / 1000;
+        }
+        var up = uploader(binding, timer != Activity.TIMER_STATE_OFF, startedAt);
         if (up == null) {
-            unpaired(timer == Activity.TIMER_STATE_OFF, ticks);
+            if (binding == null) { unpaired(timer == Activity.TIMER_STATE_OFF, ticks); }
+            else { link = LINK_HIDDEN; }
             return;
         }
         code = null;
@@ -302,7 +338,9 @@ class LiveCoachField extends WatchUi.DataField {
         }
         up.pump(ticks);
         if (up.refused()) {
-            pairing.forget();
+            var current = pairing.binding();
+            if (current != null && uploadCredential.equals(current["credential"])
+                    && uploadOrigin.equals(current["origin"])) { pairing.forget(); }
             upload = null;
             unpaired(false, ticks);
             return;
@@ -357,6 +395,11 @@ class LiveCoachField extends WatchUi.DataField {
         }
         if (!beforeRun) {
             link = LINK_NONE;
+            return;
+        }
+        var pasted = PhonePairing.waiting();
+        if (pasted != null && pasted.find("P-") == 0) {
+            link = LINK_CONNECTING;
             return;
         }
         pairing.pump(ticks);
@@ -474,11 +517,20 @@ class LiveCoachField extends WatchUi.DataField {
         if (link == LINK_CODE && code != null) {
             return [code, null];
         }
-        // Ready also holds through an activity that is not a run, which sends nothing.
-        if (link == LINK_READY && timer == Activity.TIMER_STATE_OFF && pairing != null) {
-            var account = pairing.account();
-            if (account != null) {
-                return RunMath.accountLines(account);
+        if (timer == Activity.TIMER_STATE_OFF && pairing != null) {
+            var bound = pairing.binding();
+            if (bound != null) {
+                var product = PLUGIN_SERVER.equals(bound["origin"]) ? "Plugin" : "Full";
+                var pasted = PhonePairing.setting();
+                if (pasted != null && pasted.equals(Application.Storage.getValue("phoneSeenCode"))) {
+                    var result = Application.Storage.getValue("phoneResult");
+                    if ("no".equals(result)) { return [product, "Code refused"]; }
+                    if (result instanceof Lang.Number) { return [product, "Switch pending"]; }
+                }
+                var account = bound["account"];
+                if (account == null) { return [product, null]; }
+                var lines = RunMath.accountLines(account);
+                return [product + " " + lines[0], lines[1]];
             }
         }
         return null;
@@ -640,6 +692,7 @@ class LiveCoachField extends WatchUi.DataField {
     }
 
     function onTimerStart() as Void {
+        observedStart = Time.now().value();
         allowRunning = true;
         readZones();
     }
@@ -650,12 +703,15 @@ class LiveCoachField extends WatchUi.DataField {
 
     private function pause() as Void {
         allowRunning = false;
-        if (upload != null) {
+        if (upload != null && matchesUpload(pairing.binding())) {
             upload.changeTo("paused", Time.now().value(), System.getTimer());
         }
     }
 
     function finish() as Void {
+        observedStart = null;
+        activeRun = false;
+        switchedDuringRun = false;
         completedSteps = 0;
         plannedSteps = null;
         passed = 0;
@@ -668,7 +724,7 @@ class LiveCoachField extends WatchUi.DataField {
         ride.reset();
         still = 0;
         allowRunning = false;
-        if (upload != null) {
+        if (upload != null && matchesUpload(pairing.binding())) {
             upload.changeTo("ended", Time.now().value(), System.getTimer());
         }
     }

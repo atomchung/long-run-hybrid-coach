@@ -4,7 +4,7 @@ import Toybox.Test;
 class CapturingPairing extends Pairing {
     var requests as Lang.Array<Lang.Array> = [];
     var cancellations = 0;
-    var kept as Lang.Dictionary = {};
+    var kept = null;
     var secrets = 0;
 
     function initialize() {
@@ -18,9 +18,9 @@ class CapturingPairing extends Pairing {
         secrets += 1;
         return "secret-" + secrets.toString() + "-0123456789abcdef0123456789abcdef";
     }
-    function load(key) { return kept[key]; }
-    function store(key, value) { kept[key] = value; }
-    function erase(key) { kept.remove(key); }
+    function binding() { return kept; }
+    function saveBinding(value) { kept = value; }
+    function forgetBinding() { kept = null; }
 
     function last() { return requests[requests.size() - 1]; }
 }
@@ -30,7 +30,7 @@ class ShowingPairing extends Pairing {
     function initialize() {
         Pairing.initialize("https://example.invalid");
     }
-    function credential() { return null; }
+    function binding() { return null; }
     function shownCode() { return "K7P4 QX9A"; }
     function resting() { return false; }
     function failing() { return false; }
@@ -153,8 +153,7 @@ function aLateOrMismatchedAnswerChangesNothing(logger) {
 (:test)
 function forgettingTheCredentialStartsOver(logger) {
     var pairing = new CapturingPairing();
-    pairing.store("credential", "device-credential");
-    pairing.store("account", "t***@gmail.com");
+    pairing.saveBinding(WatchBinding.make(COACH_SERVER, "device-credential", "t***@gmail.com", null));
     pairing.pump(0);
     Test.assert(pairing.requests.size() == 0);
     pairing.forget();

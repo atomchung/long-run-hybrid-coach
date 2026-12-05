@@ -4,7 +4,7 @@ import Toybox.Lang;
 import Toybox.Test;
 import Toybox.Time;
 
-const PHONE_KEYS = ["credential", "account", "phoneArmed", "phoneQuick", "phoneTried", "phoneSeenCode",
+const PHONE_KEYS = ["watchBinding", "credential", "account", "phoneArmed", "phoneQuick", "phoneTried", "phoneSeenCode",
     "phoneSeenAt", "phoneAt", "phoneResult"];
 
 function clearPhonePairing() as Void {
@@ -78,7 +78,7 @@ function openingRunDailyAfterAWeekLeavesNoTimerAfterTheHour(logger) {
     }
     // Paired: no timer, whatever was armed.
     PhonePairing.armQuick(installed + 10 * 86400);
-    Application.Storage.setValue("credential", "device-credential");
+    WatchBinding.save(WatchBinding.make(COACH_SERVER, "device-credential", null, null));
     PhonePairing.scheduleAt(installed + 10 * 86400);
     Test.assert(registeredEvery() == null);
     clearPhonePairing();
@@ -129,6 +129,7 @@ function anIssuedCodeStoresWhatTheCodeOnTheWatchWould(logger) {
     // No label: none shown, and none left over from before.
     clearPhonePairing();
     Application.Storage.setValue("account", "old***@gmail.com");
+    Application.Properties.setValue("pairingCode", "K7P4QX9A");
     PhonePairing.record("K7P4QX9A", 200, {"status" => "issued", "credential" => "c2", "account_label" => null}, 1000);
     Test.assert(pairing.account() == null && "c2".equals(pairing.credential()));
     clearPhonePairing();
@@ -142,6 +143,7 @@ function aNewCodeStartsAnHourOfQuickLooks(logger) {
     PhonePairing.noteSeen("K7P4QX9A", 5000);
     Test.assert(Application.Storage.getValue("phoneArmed") == 5000);
     Test.assert(Application.Storage.getValue("phoneSeenAt") == 5000);
+    Application.Properties.setValue("pairingCode", "K7P4QX9A");
     PhonePairing.record("K7P4QX9A", -104, null, 5000);
     // The same code seen again keeps its first sighting and its last answer.
     PhonePairing.noteSeen("K7P4QX9A", 9000);
@@ -206,6 +208,93 @@ function aPastedCodeShowsWithTheCodeSwitchedOff(logger) {
     logger.debug(lines[1]);
     Test.assert(lines[0].equals("M2N3 ****") && lines[1].length() == 14 && lines[1].find(" no") == 11);
     Test.assert(PhonePairing.waiting() == null && field.shown.pumps == 0);
+    clearPhonePairing();
+    return true;
+}
+
+(:test)
+function productCodesChooseOneOriginAndRedeemOnlyTheirBody(logger) {
+    var plugin = PhonePairing.normalize(" p-k7p4 qx9a ");
+    Test.assert("P-K7P4QX9A".equals(plugin));
+    Test.assert(PLUGIN_SERVER.equals(PhonePairing.originFor(plugin)));
+    Test.assert("K7P4QX9A".equals(PhonePairing.lookupCode(plugin)));
+    var full = PhonePairing.normalize("P7P4-QX9A");
+    Test.assert(COACH_SERVER.equals(PhonePairing.originFor(full)));
+    Test.assert("P7P4QX9A".equals(PhonePairing.lookupCode(full)));
+    Test.assert(PhonePairing.normalize("P-K7P4QX9") == null);
+    Test.assert(plugin.equals(PhonePairing.normalize("PK7P4QX9A")));
+    Test.assert(PhonePairing.normalize("X-K7P4QX9A") == null);
+    return true;
+}
+
+(:test)
+function failedAndSupersededSwitchesKeepTheCurrentAccount(logger) {
+    clearPhonePairing();
+    var old = WatchBinding.make(COACH_SERVER, "old-device", "old", null);
+    WatchBinding.save(old);
+    var code = "P-K7P4QX9A";
+    Application.Properties.setValue("pairingCode", code);
+    if (PLUGIN_SERVER.length() == 0) {
+        Test.assert(PhonePairing.waiting() == null && WatchBinding.read()["credential"].equals("old-device"));
+        clearPhonePairing();
+        return true;
+    }
+    Test.assert(code.equals(PhonePairing.waiting()));
+    PhonePairing.record(code, -104, null, 100);
+    Test.assert(code.equals(PhonePairing.waiting()));
+    PhonePairing.record(code, 200, {"status" => "invalid"}, 110);
+    Test.assert(PhonePairing.waiting() == null);
+    Test.assert(WatchBinding.read()["credential"].equals("old-device"));
+    var next = "P-M2N3PQ4R";
+    Application.Properties.setValue("pairingCode", next);
+    var issued = {"status" => "issued", "credential" => "new-device", "account_label" => "new"};
+    PhonePairing.record(code, 200, issued, 120);
+    Test.assert(WatchBinding.read()["origin"].equals(COACH_SERVER));
+    PhonePairing.record(next, 200, issued, 130);
+    var current = WatchBinding.read();
+    Test.assert(current["origin"].equals(PLUGIN_SERVER) && current["credential"].equals("new-device"));
+    Test.assert(current["account"].equals("new") && PhonePairing.waiting() == null);
+    clearPhonePairing();
+    return true;
+}
+
+(:test)
+function legacyPairingSurvivesTheUpdateWithoutRedeemingAnOldSetting(logger) {
+    clearPhonePairing();
+    Application.Storage.setValue("credential", "legacy");
+    Application.Storage.setValue("account", "existing");
+    Application.Properties.setValue("pairingCode", "K7P4QX9A");
+    PhonePairing.adoptLegacy();
+    var current = WatchBinding.read();
+    if (ALLOW_LEGACY_FULL) {
+        Test.assert(current["origin"].equals(COACH_SERVER) && current["credential"].equals("legacy"));
+        Test.assert(current["account"].equals("existing") && PhonePairing.waiting() == null);
+    } else {
+        Test.assert(current == null);
+    }
+    clearPhonePairing();
+    return true;
+}
+
+(:test)
+function sameEmailAndMissingEmailStillIdentifyTheBoundProduct(logger) {
+    clearPhonePairing();
+    var field = new LiveCoachField();
+    var label = "r***@example.com";
+    WatchBinding.save(WatchBinding.make(COACH_SERVER, "old", label, 1));
+    Test.assert(field.bannerLines()[0].equals("Full r***"));
+    if (PLUGIN_SERVER.length() > 0) {
+        WatchBinding.save(WatchBinding.make(PLUGIN_SERVER, "new", label, 2));
+        Test.assert(field.bannerLines()[0].equals("Plugin r***"));
+        Test.assert(field.bannerLines()[1].equals("@example.com"));
+        WatchBinding.save(WatchBinding.make(PLUGIN_SERVER, "no-label", null, 3));
+        Test.assert(field.bannerLines()[0].equals("Plugin") && field.bannerLines()[1] == null);
+        Application.Properties.setValue("pairingCode", "K7P4QX9A");
+        PhonePairing.noteSeen("K7P4QX9A", 10);
+        PhonePairing.record("K7P4QX9A", 200, {"status" => "invalid"}, 11);
+        var lines = field.bannerLines();
+        Test.assert(lines[0].equals("Plugin") && lines[1].equals("Code refused"));
+    }
     clearPhonePairing();
     return true;
 }

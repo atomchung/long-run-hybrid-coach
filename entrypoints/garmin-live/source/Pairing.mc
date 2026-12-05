@@ -3,6 +3,7 @@ import Toybox.Communications;
 import Toybox.Cryptography;
 import Toybox.Lang;
 import Toybox.StringUtil;
+import Toybox.Time;
 import Toybox.System;
 
 // Pairs this field with a Coach account, the way a TV pairs with a phone (RFC 8628): ask
@@ -31,14 +32,18 @@ class Pairing {
         server = origin;
     }
 
+    function binding() { return WatchBinding.read(); }
+    function saveBinding(value) { WatchBinding.save(value); }
+    function forgetBinding() { WatchBinding.forget(); }
+
     function credential() {
-        var value = load("credential");
-        return (value instanceof Lang.String && value.length() > 0) ? value : null;
+        var value = binding();
+        return (value != null) ? value["credential"] : null;
     }
 
     function account() {
-        var value = load("account");
-        return (value instanceof Lang.String && value.length() > 0) ? value : null;
+        var value = binding();
+        return (value != null) ? value["account"] : null;
     }
 
     // The code to show, split in two for reading aloud, or null while there is none.
@@ -58,8 +63,7 @@ class Pairing {
 
     // The server refused the credential: another watch was paired, or the account is gone.
     function forget() {
-        erase("credential");
-        erase("account");
+        forgetBinding();
         clear();
         codesShown = 0;
     }
@@ -140,12 +144,9 @@ class Pairing {
         var state = data["status"];
         var issued = data["credential"];
         if ("issued".equals(state) && issued instanceof Lang.String && issued.length() > 0) {
-            store("credential", issued);
-            var label = data["account_label"];
-            if (label instanceof Lang.String && label.length() > 0) {
-                store("account", label);
-            } else {
-                erase("account");
+            // A background redemption may have completed since this watch poll started.
+            if (credential() == null && PhonePairing.waiting() == null) {
+                saveBinding(WatchBinding.make(server, issued, data["account_label"], Time.now().value()));
             }
             clear();
         } else if ("pending".equals(state)) {
@@ -176,15 +177,4 @@ class Pairing {
         });
     }
 
-    function load(key) {
-        return Application.Storage.getValue(key);
-    }
-
-    function store(key, value) {
-        Application.Storage.setValue(key, value);
-    }
-
-    function erase(key) {
-        Application.Storage.deleteValue(key);
-    }
 }

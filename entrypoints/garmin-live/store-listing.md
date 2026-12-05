@@ -39,14 +39,15 @@ On the watch:
   kilometre or mile, and shows a gold check when you finish today's Coach workout
 
 What you need:
-- The full Long Run Hybrid Coach connector (mcp.paceandstaystrong.com) added to an AI chat app
-  such as Claude or ChatGPT. Sign-in uses an Intervals.icu account. Setup:
-  paceandstaystrong.com. The ChatGPT Plugin edition does not pair with the watch.
+- Long Run Hybrid Coach in your AI chat, either the full connector or the ChatGPT Plugin.
+  Sign in with your Intervals.icu account. Setup: paceandstaystrong.com.
 - The Garmin Connect app on your phone during the run. Without it nothing is sent, and the run
   reaches the coach the usual way, through Intervals.icu.
 
 Pairing: add PacePal Run as a data screen in Run. Tell the coach "connect my watch": it gives you a
-code to paste into PacePal Run's settings in the Connect IQ app, and the watch pairs by itself. Or
+code to paste into PacePal Run's settings in the Connect IQ app. The watch sends runs to that
+coach. To switch coaches or accounts, paste a fresh code from the new coach and open Run before
+your next activity. A failed switch keeps your existing pairing. For the full connector you can also
 turn on "Show pairing code on the watch" in those settings, open Run and tell the coach the
 8-character code the field shows. Until you pair, the field shows no code, so it also works as a
 plain running screen.
@@ -55,7 +56,7 @@ What is sent: about every five seconds while the timer runs, heart rate, cadence
 distance, altitude, ascent, descent, power and completed workout steps. No location. The service
 keeps only your latest run, for 24 hours. Privacy: paceandstaystrong.com/privacy.html
 
-Tested on Forerunner 570. Not a medical device. Long Run Hybrid Coach is an independent project
+The original full Coach upload was tested on Forerunner 570. Not a medical device. Long Run Hybrid Coach is an independent project
 and is not affiliated with Garmin.
 
 Support: paceandstaystrong.com/support.html
@@ -73,17 +74,18 @@ PacePal Run 是跑步用的資料欄位。跑步時它把這一趟送到 Long Ru
 - 一隻獨眼小怪照你的速度在山徑上跑：你走它就走，每公里（或每英里）為你歡呼，完成今天的 Coach 課表時亮出金色勾勾
 
 需要準備：
-- 在 Claude、ChatGPT 等 AI 對話 App 加入完整版 Long Run Hybrid Coach 連接器（mcp.paceandstaystrong.com），
-  登入要用 Intervals.icu 帳號。設定步驟：paceandstaystrong.com。ChatGPT Plugin 版不能配對手錶。
+- 在 AI 對話裡使用 Long Run Hybrid Coach 完整版連接器或 ChatGPT Plugin，並用 Intervals.icu 帳號登入。
+  設定步驟：paceandstaystrong.com。
 - 跑步時手機上要有 Garmin Connect App。沒有手機就不會送出，這一趟照原本的方式經 Intervals.icu 到教練那裡。
 
 配對：在「跑步」加一頁 PacePal Run 資料欄位。在對話裡跟教練說「連接我的手錶」，教練會給你一組代碼，貼到 Connect IQ App 裡
-PacePal Run 的設定，手錶會自己完成配對。也可以在同一個設定打開「在錶上顯示配對代碼」，開啟跑步，把欄位顯示的 8 碼代碼告訴教練。
+PacePal Run 的設定，跑步資料會送到發碼的教練。要換教練或帳號，貼上新教練給的代碼，在下一趟活動前開啟「跑步」。
+換碼失敗會保留原配對。完整版也可以在同一個設定打開「在錶上顯示配對代碼」，開啟跑步，把欄位顯示的 8 碼代碼告訴教練。
 沒配對時欄位不顯示代碼，單純當跑步畫面用也可以。
 
 送出什麼：計時進行中約每五秒一筆，心率、步頻、速度、時間、距離、海拔、爬升、下降、功率與完成的課表步驟數。
 不送位置。服務只保留你最近的一趟，24 小時。隱私說明：paceandstaystrong.com/zh/privacy.html
 
-已在 Forerunner 570 實測。非醫療器材。Long Run Hybrid Coach 是獨立專案，與 Garmin 沒有隸屬關係。
+完整版原有的跑步上傳功能已在 Forerunner 570 實測。非醫療器材。Long Run Hybrid Coach 是獨立專案，與 Garmin 沒有隸屬關係。
 
 客服：paceandstaystrong.com/zh/support.html
