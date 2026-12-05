@@ -122,3 +122,5 @@ Next compare paired recent and pre-break execution in a single evidence read
 against the current lookup. Separately test whether showing the change in
 bout length and total work alongside the prior review condition improves
 the dose decision. Keep the unprompted question and negative controls.
+
+See the [separate progression and outcome replay](return-progression.md) for the narrower progression question and an unchanged-history comparison.
