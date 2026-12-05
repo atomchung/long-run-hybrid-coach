@@ -234,6 +234,13 @@ touch no disk, no log and no export. They expire on their own, and a redeploy dr
 immediately. Say that plainly if an athlete asks whether anything survives the receipt; do
 not claim the process forgot at the moment the receipt was written.
 
+For a fresh read from an unfamiliar client, the gateway can also hold an owner/origin
+marker that suppresses the same notice on later reads. It contains no training or grant
+data. A successful session or decision apply can persist the disclosure in the identity
+registry and remove the marker. On a read-only connection the marker can last until a
+process restart or eviction from the bounded cache. After erasure the old owner cannot
+be reached, and a new registration gets a new owner identifier.
+
 **This route creates a fourth copy that a product deletion cannot reach: the mail thread
 itself.** It holds their email address, their athlete id, whatever screenshot they sent,
 and — for an export — the archive you attached. None of it is in the store, so

@@ -58,6 +58,7 @@ from garmin_coach_loop.gateway import (
 from garmin_coach_loop.identity import (
     IdentityError,
     activity_report,
+    client_origin_disclosed,
     lookup_or_create_owner,
     owner_for_fingerprint,
     owner_for_provider_athlete,
@@ -4042,6 +4043,8 @@ class FirstUseClientDisclosureTests(McpTestCase):
         redirect_uri: str,
         *,
         scopes: tuple[str, ...] | None = INTERVALS_OAUTH_SCOPES,
+        provider_token: str = TOKEN_A,
+        athlete_id: str = "i1",
         **registration: Any,
     ) -> str:
         """Register, authorize, redeem: the bearer a real client would end up holding.
@@ -4051,8 +4054,8 @@ class FirstUseClientDisclosureTests(McpTestCase):
         any subset of them. ``None`` is the response that named no scope at all.
         """
         self.fake.token_payload = {
-            "access_token": TOKEN_A,
-            "athlete": {"id": "i1"},
+            "access_token": provider_token,
+            "athlete": {"id": athlete_id},
         }
         if scopes is not None:
             self.fake.token_payload["scope"] = ",".join(scopes)
@@ -4111,6 +4114,63 @@ class FirstUseClientDisclosureTests(McpTestCase):
         # Later turns on the same connection say nothing about it.
         self.assertNotIn("client_disclosure", self.session(bearer))
         self.assertNotIn("client_disclosure", self.session(bearer))
+
+    def fresh_state(self, bearer: str) -> dict[str, Any]:
+        result = self.tool_result("getCoachState", {"read": ["today"]}, bearer=bearer)
+        self.assertNotEqual(True, result.get("isError"), result)
+        return self.tool_payload(result)
+
+    def test_read_only_disclosure_is_once_across_days_and_isolated_by_owner_and_origin(self):
+        first = self.connect(UNVERIFIED_REDIRECT_URI)
+        owner = owner_for_provider_athlete(self.identity_db, "intervals", "i1")
+        origin = self.fresh_state(first)["client_disclosure"]["origin"]
+        self.now += dt.timedelta(days=1)
+        self.assertNotIn("client_disclosure", self.fresh_state(first))
+        self.assertFalse(client_origin_disclosed(self.identity_db, owner, origin))
+
+        other_origin = self.connect("https://another-agent.example/callback")
+        other_owner = self.connect(UNVERIFIED_REDIRECT_URI, provider_token=TOKEN_B, athlete_id="i2")
+        self.assertIn("client_disclosure", self.fresh_state(other_origin))
+        self.assertIn("client_disclosure", self.fresh_state(other_owner))
+        self.gateway._forget_retained_contexts(owner)
+        self.assertNotIn("client_disclosure", self.fresh_state(other_owner))
+        self.assertIn("client_disclosure", self.fresh_state(first))
+
+    def test_a_read_only_notice_can_repeat_if_its_bounded_marker_is_evicted(self):
+        first = self.connect(UNVERIFIED_REDIRECT_URI)
+        second = self.connect("https://another-agent.example/callback")
+        with mock.patch.object(gateway, "MAX_PENDING_CLIENT_DISCLOSURES", 1):
+            self.assertIn("client_disclosure", self.fresh_state(first))
+            self.assertIn("client_disclosure", self.fresh_state(second))
+            self.assertIn("client_disclosure", self.fresh_state(first))
+
+    def test_later_assessment_apply_makes_the_notice_survive_a_restart(self):
+        bearer = self.connect(UNVERIFIED_REDIRECT_URI)
+        owner = self.seed_owner(TOKEN_A, plan=publishable_plan())
+        first = self.fresh_state(bearer)
+        origin = first["client_disclosure"]["origin"]
+        self.now += dt.timedelta(days=1)
+        read = self.fresh_state(bearer)
+        self.assertNotIn("client_disclosure", read)
+        self.assertFalse(client_origin_disclosed(self.identity_db, owner, origin))
+        preview = self.tool_payload(self.tool_result("prepareCoachDecision", {
+            "plan_id": read["plan_state"]["plan_id"],
+            "plan_version": read["plan_state"]["plan_version"],
+            "context": {"context_id": read["context"]["context_id"]},
+            "change_request": {"decision_scope": "week", "session_assessments": [{
+                "session_id": "run-quality-01", "date": "2026-08-13", "outcome": "unknown",
+                "basis": "The training evidence does not establish whether the repetitions were done.",
+            }]},
+        }, bearer=bearer))
+        self.assertFalse(preview["confirmation_required"])
+        saved = self.tool_payload(self.tool_result("applyCoachDecision", {
+            "proposal": preview["proposal"],
+        }, bearer=bearer))
+        self.assertEqual("passed", saved["status"])
+        self.assertNotIn("client_disclosure", saved)
+        self.assertTrue(client_origin_disclosed(self.identity_db, owner, origin))
+        self.server.gateway = CoachGateway(self.gateway.config, fetch=self.fake, now=lambda: self.now)
+        self.assertNotIn("client_disclosure", self.fresh_state(bearer))
 
     def test_a_verified_platform_is_never_disclosed(self):
         """claude.ai and chatgpt.com carry their own client identity; Coach adds nothing."""

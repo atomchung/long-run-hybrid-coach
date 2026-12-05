@@ -345,7 +345,9 @@ HELD_SAFETY_REPORT = "safety_report"
 # it -- and held only so an expansion can tell what the first read already handed
 # back. Without it `readCoachEvidence` either resends the plan every time or never.
 HELD_SESSION_READ = "session_read"
-HELD_CLIENT_DISCLOSURE = "client_disclosure"
+# First-use notices should not repeat when the training evidence expires. Cap the
+# unpersisted owner/origin markers across this process, oldest first.
+MAX_PENDING_CLIENT_DISCLOSURES = 1024
 # The keys a ``context`` argument may carry and still be a *reference* to a held
 # CoachContext rather than one resent whole: the identity block a model can read off the
 # top of a response it could not echo (#355, step 3). Any other key present makes it a
@@ -2834,6 +2836,7 @@ class CoachGateway:
         # instead of resend, per owner, most recent last. Process memory and nothing
         # else; see `_hold`.
         self._held: dict[str, list[_Held]] = {}
+        self._pending_client_disclosures: dict[tuple[str, str], None] = {}
         self._retention_lock = threading.Lock()
 
     # -- infrastructure ---------------------------------------------------------------
@@ -3006,22 +3009,9 @@ class CoachGateway:
                 self.config.health_data, handler(owner_id, token, body)
             )
             if client_origin and (kind in {"session", "decision_apply"} or (kind == "state" and "read" in body)):
-                notice_sent = client_origin and self._held_payload(
-                    owner_id, HELD_CLIENT_DISCLOSURE, key=client_origin
-                )
-                if kind == "state" and not notice_sent:
-                    disclosure = self._client_disclosure(owner_id, token, client_origin, record=False)
-                    if disclosure is not None:
-                        answer = {**answer, "client_disclosure": disclosure}
-                        self._hold(
-                            owner_id, HELD_CLIENT_DISCLOSURE, key=client_origin,
-                            digest=canonical_hash(disclosure), payload=disclosure,
-                            until=self._now() + dt.timedelta(seconds=CONTEXT_RETENTION_SECONDS),
-                        )
-                elif kind == "session" or (kind == "decision_apply" and notice_sent):
-                    disclosure = self._client_disclosure(owner_id, token, client_origin)
-                    if disclosure is not None and not notice_sent:
-                        answer = {**answer, "client_disclosure": disclosure}
+                disclosure = self._first_use_disclosure(owner_id, token, client_origin, kind)
+                if disclosure is not None:
+                    answer = {**answer, "client_disclosure": disclosure}
             if kind in {"session", "state"} and self.config.watch_pairing:
                 answer = self._with_watch_run(owner_id, answer)
             _refuse_oversized_read(kind, answer)
@@ -3442,6 +3432,34 @@ class CoachGateway:
             LOGGER.warning("recorded scopes unavailable for a client disclosure: %s", exc)
             return None
 
+    def _first_use_disclosure(
+        self, owner_id: str, token: str, origin: str, kind: str
+    ) -> dict[str, Any] | None:
+        key = (owner_id, origin)
+        with self._retention_lock:
+            already_shown = key in self._pending_client_disclosures
+
+        if kind == "state":
+            if already_shown:
+                return None
+            notice = self._client_disclosure(owner_id, token, origin, record=False)
+            if notice is not None:
+                with self._retention_lock:
+                    if key in self._pending_client_disclosures:
+                        return None
+                    self._pending_client_disclosures[key] = None
+                    if len(self._pending_client_disclosures) > MAX_PENDING_CLIENT_DISCLOSURES:
+                        oldest = next(iter(self._pending_client_disclosures))
+                        del self._pending_client_disclosures[oldest]
+            return notice
+
+        if kind == "decision_apply" and not already_shown:
+            return None
+        # The session or apply has already succeeded. Its existing write boundary
+        # can persist the notice originally returned by a read.
+        notice = self._client_disclosure(owner_id, token, origin)
+        return None if already_shown else notice
+
     def _client_disclosure(
         self, owner_id: str, token: str, client_origin: str | None, *, record: bool = True
     ) -> dict[str, Any] | None:
@@ -3473,9 +3491,8 @@ class CoachGateway:
 
         The write is swallowed like the entry origin above: a registry that cannot be
         written costs a repeated notice on the next session, not a failed coaching turn.
-        It is a write, and it is why this is computed for the session route alone -- the
-        one tool in this group that was already a write. A read that recorded having
-        spoken would be the defect issue #408 has just finished removing.
+        A fresh state read can request the notice with record=False. Only an existing
+        write operation records a durable disclosure.
         """
         if not client_origin:
             return None
@@ -3488,6 +3505,8 @@ class CoachGateway:
                 record_client_origin_disclosure(
                     self.config.identity_db_path, owner_id, client_origin
                 )
+                with self._retention_lock:
+                    self._pending_client_disclosures.pop((owner_id, client_origin), None)
         except (IdentityError, OSError) as exc:
             LOGGER.warning("client disclosure not recorded: %s", exc)
         return {
@@ -3975,11 +3994,14 @@ class CoachGateway:
         most, in memory only, reachable by no bearer once the identity rows are gone,
         and stated in `docs/ops/privacy-requests.md` rather than left as a silence.
 
-        It stays as the seam the tests restart a gateway through -- "this process
-        forgot" is otherwise only reachable by reaching into `_held`.
+        A pending first-use disclosure has no one-hour expiry. It is bounded by the
+        marker cache and disappears on process restart. A new owner cannot reach it.
         """
         with self._retention_lock:
             self._held.pop(owner_id, None)
+            for key in tuple(self._pending_client_disclosures):
+                if key[0] == owner_id:
+                    del self._pending_client_disclosures[key]
 
     def _forget_resumes_of(self, owner_id: str, attempt_id: str) -> None:
         """Drop every held set that exists to finish this reservation.
