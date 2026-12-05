@@ -40,7 +40,7 @@ FULL_PROFILE = product_profiles.get_profile("hybrid")
 TRAINING_PROFILE = product_profiles.get_profile("training")
 RELEASE_CANDIDATE_VERSION = "1.4.20"
 # The Plugin entry's candidate, numbered on its own (AGENTS.md "Version numbers").
-PLUGIN_RELEASE_CANDIDATE_VERSION = "1.4.11"
+PLUGIN_RELEASE_CANDIDATE_VERSION = "1.4.20"
 
 # What the catalogue is, at that version.
 RELEASE_CANDIDATE_TOOL_COUNT = FULL_PROFILE.tool_count
