@@ -270,6 +270,7 @@ def _session(tool: mcp_transport.Tool) -> mcp_transport.Tool:
 
 
 def _prepare_decision(tool: mcp_transport.Tool) -> mcp_transport.Tool:
+    text = _once(tool.description, "Report current symptoms in red_flags. ", "")
     schema = copy.deepcopy(tool.input_schema)
     properties = schema["properties"]
     _drop(properties, *_EXCLUDED_FIELDS["decision_prepare"])
@@ -284,7 +285,7 @@ def _prepare_decision(tool: mcp_transport.Tool) -> mcp_transport.Tool:
     # catalogue is the reviewed one and moves with a Plugin release, not with the full
     # product's (AGENTS.md "Version numbers").
     _drop(change["week"]["properties"]["intent"], "description")
-    return dataclasses.replace(tool, input_schema=schema)
+    return dataclasses.replace(tool, description=text, input_schema=schema)
 
 
 def _subjective_state(tool: mcp_transport.Tool) -> mcp_transport.Tool:
