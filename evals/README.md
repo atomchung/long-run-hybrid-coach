@@ -26,6 +26,7 @@ an eval never writes the real PlanState.
 
 For a worked comparison across training-reference revisions, see the
 [goal-linked training baseline](baselines/goal-linked-training.md). The [Opus prior-exchange comparison](baselines/goal-linked-opus.md) replays the full earlier recommendation and tests how the next decision changes under four alternatives. The [goal and dose comparison](baselines/goal-gap-and-next-dose.md) follows progression, incomplete work and goal attainment across two model families.
+The [return to running comparison](baselines/return-to-running.md) requires historical retrieval and explained dosing to pass independently per model.
 
 ## A case
 
