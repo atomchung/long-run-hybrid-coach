@@ -1,6 +1,6 @@
 # PacePal Run, the data field for Long Run Hybrid Coach
 
-A Connect IQ data field for the full Coach product. Add **PacePal Run** to a data screen of a
+A Connect IQ data field for the full Coach connector and the ChatGPT Plugin. Add **PacePal Run** to a data screen of a
 running activity, as a one-field page. While the timer runs it sends a sample about every five
 seconds through Garmin Connect on the phone, so the Coach can recap the run as soon as the
 watch stops, without waiting for Garmin → Intervals.icu. What it sends and how long it is
@@ -8,7 +8,7 @@ kept: [docs/ops/watch-run-recap.md](../../docs/ops/watch-run-recap.md).
 
 ## What the field shows
 
-There are no words on the field, so nothing needs translating.
+The activity page shows running measurements and graphics. Before the timer starts, its banner identifies the paired coach or shows pairing progress.
 
 - **Top arc:** the heart-rate zone, in five colours from the athlete's own Garmin zones
   (`UserProfile.getHeartRateZones`, which is why the manifest asks for the `UserProfile`
@@ -104,7 +104,7 @@ which they paste into the field's settings in the Connect IQ app ("Pairing code"
 field's background service (`source/PhonePairing.mc`) redeems it at
 `/v1/watch/pairings/redeem` and stores the credential and masked email where the code on
 the watch would. An eight-character code goes to the full Coach. A Plugin code starts
-with `P-`; only its eight-character body goes to the Plugin. Each code is sent to one
+with `P-`; the phone may omit the hyphen. Only the eight-character body goes to the Plugin. Each code is sent to one
 configured origin. After a switch, the next run starts with a new upload session.
 It does so whether "Show pairing code on the watch" is on or not.
 
