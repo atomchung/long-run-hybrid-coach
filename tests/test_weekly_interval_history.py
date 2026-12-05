@@ -31,6 +31,49 @@ class WeeklyIntervalHistory(unittest.TestCase):
             self.assertFalse(any("/activities?" in url or url.endswith("/intervals")
                                  for _, url in client.fake.calls[len(before):]))
 
+    def test_date_focus_matches_only_retained_sessions_and_counts_activity_once(self):
+        with session("released") as (client, _):
+            # June 1 is both the peak and one of two repeated sessions.
+            _add_run(client.fake, "2026-05-17", "repeat", 210, 600)
+            ctx = client.tool("startCoachSession", {"read": ["week"]})["context"]
+            field = "historical_interval_runs"
+            pair = "longest_format_repeated_on_separate_dates"
+            complete = ctx[field]
+            index = client.tool("readCoachEvidence", {
+                "context_id": ctx["context_id"], "read": ["records"],
+            })["evidence_index"]
+            history_group = next(group for group in index["not_loaded"] if group["group"] == "history")
+            summary = next(entry for entry in history_group["holds"] if entry["field"] == field)
+            self.assertEqual(summary["rows"], 3)
+            self.assertEqual(summary["spans"], complete["window_start"] + "..2026-08-10")
+            calls = len(client.fake.calls)
+
+            def focus(day):
+                return client.tool("readCoachEvidence", {
+                    "context_id": ctx["context_id"], "read": ["history"],
+                    "focus": {"dates": [day]},
+                })
+
+            peak = focus("2026-06-01")
+            data = peak["evidence"][field]
+            self.assertEqual(data["longest_single_bout_session"], complete["longest_single_bout_session"])
+            self.assertEqual(data[pair], [complete["longest_single_bout_session"]])
+            self.assertNotIn("latest_observed", data)
+            self.assertNotIn("matched_nothing", peak["focused"])
+            self.assertEqual(peak["focused"]["kept"][field], {"rows": 1, "of": 3})
+
+            recent = focus("2026-08-10")["evidence"][field]
+            self.assertEqual(recent["latest_observed"], complete["latest_observed"])
+            self.assertNotIn("longest_single_bout_session", recent)
+            self.assertEqual(recent[pair], [])
+
+            absent = focus("2026-05-30")
+            self.assertNotIn(field, absent["evidence"])
+            self.assertIn("matched_nothing", absent["focused"])
+            self.assertEqual(absent["focused"]["kept"][field], {"rows": 0, "of": 3})
+            self.assertFalse(any("/activities?" in url or url.endswith("/intervals")
+                                 for _, url in client.fake.calls[calls:]))
+
     def test_archive_outage_preserves_current_actual_and_recovery_as_observed(self):
         with session("released") as (client, _):
             seed(client.fake)

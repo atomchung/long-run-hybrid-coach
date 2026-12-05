@@ -246,6 +246,16 @@ def fields_for(groups: tuple[str, ...]) -> tuple[str, ...]:
     return tuple(wanted)
 
 
+_REPEATED_INTERVALS = "longest_format_repeated_on_separate_dates"
+_SINGLE_INTERVALS = ("latest_observed", "longest_single_bout_session")
+
+
+def _interval_session_count(block: dict[str, Any]) -> int:
+    rows = [block.get(key) for key in _SINGLE_INTERVALS]
+    rows.extend(block[_REPEATED_INTERVALS])
+    return len({row["activity_id"] for row in rows if row})
+
+
 def _row_count(value: Any) -> int | None:
     """How many rows a withheld field holds, without knowing which field it is.
 
@@ -262,10 +272,8 @@ def _row_count(value: Any) -> int | None:
     if isinstance(value, list):
         return len(value)
     if isinstance(value, dict):
-        if "longest_single_bout_session" in value:
-            sessions = [value.get("latest_observed"), value["longest_single_bout_session"],
-                        *value["longest_format_repeated_on_separate_dates"]]
-            return len({row["activity_id"] for row in sessions if row})
+        if _REPEATED_INTERVALS in value:
+            return _interval_session_count(value)
         lists = [
             item
             for key, item in value.items()
@@ -281,6 +289,8 @@ def _span(value: Any) -> str | None:
     if isinstance(value, dict):
         start, end = value.get("window_start"), value.get("window_end")
         if isinstance(start, str) and isinstance(end, str):
+            if _REPEATED_INTERVALS in value:
+                end = max(end, value["latest_observed"]["date"])
             return f"{start}..{end}"
         months = value.get("months")
         if isinstance(months, list) and months:
@@ -457,6 +467,7 @@ _ROWS: dict[str, dict[str, Any]] = {
         "dates": ("date",),
         "movements": ("exercise",),
     },
+    "historical_interval_runs": {"dates": ("date",), "activities": True},
     "segment_execution": {"container": "activities", "dates": ("date",), "activities": True},
     "run_drift": {"container": "activities", "dates": ("date",), "activities": True},
     "set_structure": {"container": "activities", "dates": ("date",), "activities": True},
@@ -610,6 +621,19 @@ def _filter_rows(value: Any, spec: dict[str, Any], focus: dict[str, tuple[str, .
                  activity_ids: frozenset[str], session_dates: frozenset[str],
                  second: dict[str, Any] | None) -> tuple[Any, int, dict[str, Any]] | None:
     """One narrowed field, its match count, and coverage in each list's own unit."""
+    if isinstance(value, dict) and _REPEATED_INTERVALS in value:
+        # A session can occupy two roles. Narrow the roles independently while
+        # counting each activity once, just as the evidence index does.
+        narrowed = dict(value)
+        for key in _SINGLE_INTERVALS:
+            if not _matches(value[key], spec, focus, activity_ids, session_dates):
+                del narrowed[key]
+        narrowed[_REPEATED_INTERVALS] = [
+            row for row in value[_REPEATED_INTERVALS]
+            if _matches(row, spec, focus, activity_ids, session_dates)
+        ]
+        kept = _interval_session_count(narrowed)
+        return narrowed, kept, {"rows": kept, "of": _interval_session_count(value)}
     container = spec.get("container")
     if container is None:
         if not isinstance(value, list):
