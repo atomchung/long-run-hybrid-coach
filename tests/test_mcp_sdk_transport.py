@@ -25,7 +25,7 @@ import time
 import unittest
 from typing import Any
 
-from garmin_coach_loop import athlete_evidence, mcp_sdk_transport
+from garmin_coach_loop import athlete_evidence, gateway, mcp_sdk_transport
 from garmin_coach_loop.gateway import PRODUCT_VERSION
 from garmin_coach_loop.mcp_transport import (
     SERVER_NAME,
@@ -478,6 +478,35 @@ class AccessLogAcrossErasTests(EraTestCase):
                 self.fail(f"no access line was written: {self.log_handler.records}")
             time.sleep(0.01)
 
+    def test_a_refused_request_names_which_part_of_the_message_was_malformed(self):
+        """A bare `400` says nothing about what the client sent (issue #565).
+
+        One client had every request refused for a week and its line read only `400`,
+        so the shape it sends had to be guessed after the fact. The line now names the
+        JSON-RPC member that failed, from a set the gateway closes.
+        """
+        for shape, body in (
+            ("batch", json.dumps([{"jsonrpc": "2.0", "id": 1, "method": "tools/list"}])),
+            ("params_member", json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": []})),
+            ("jsonrpc_member", json.dumps({"id": 1, "method": "tools/list"})),
+            ("not_json", '{"jsonrpc":"2.0"'),
+        ):
+            with self.subTest(shape=shape):
+                self.log_handler.records.clear()
+                status, _, _ = self.post_mcp(
+                    raw=body.encode("utf-8"), headers={"MCP-Protocol-Version": PROTOCOL_VERSION}
+                )
+                self.assertEqual(400, status)
+                self.assertIn(f"refused={shape}", self._last_mcp_line())
+
+    def test_an_answered_request_carries_no_refusal(self):
+        """The false-positive control: a request that was served names no refusal."""
+        for era in ("legacy", "modern"):
+            with self.subTest(era=era):
+                self.log_handler.records.clear()
+                self.call(era, "getCoachState")
+                self.assertNotIn("refused=", self._last_mcp_line())
+
     def test_a_refusal_is_told_apart_from_a_success_on_the_same_line(self):
         for era in ("legacy", "modern"):
             with self.subTest(era=era):
@@ -518,6 +547,38 @@ class MalformedBodyHygieneTests(EraTestCase):
                 self.assertEqual(400, status)
                 self.assertNotIn(self.SECRET, answered.decode("utf-8"))
                 self.assertNotIn(self.SECRET, "\n".join(self.log_handler.records))
+
+
+class McpRefusalShapeTests(unittest.TestCase):
+    """The access line's `refused=` value, read straight off a request body."""
+
+    def test_each_malformed_member_is_named(self):
+        for expected, body in (
+            ("empty_body", b"  "),
+            ("not_json", b"\xff\xfe"),
+            ("not_json", b'{"jsonrpc":'),
+            ("batch", b"[]"),
+            ("not_an_object", b'"tools/list"'),
+            ("jsonrpc_member", b'{"jsonrpc": "1.0", "id": 1, "method": "ping"}'),
+            ("response_shape", b'{"jsonrpc": "2.0", "error": {"code": -1, "message": "x"}}'),
+            ("method_member", b'{"jsonrpc": "2.0", "id": 1, "method": null}'),
+            ("params_member", b'{"jsonrpc": "2.0", "method": "notifications/initialized", "params": []}'),
+            ("unclassified", b'{"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": null}'),
+        ):
+            with self.subTest(body=body):
+                self.assertEqual(expected, gateway.mcp_refusal_shape(body))
+
+    def test_the_answer_is_always_one_of_the_closed_set_and_never_the_body(self):
+        secret = "週二晚上跟同事跑-SECRET"
+        for body in (
+            secret.encode("utf-8"),
+            json.dumps({"jsonrpc": secret, "method": "ping"}).encode("utf-8"),
+            json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": [secret]}).encode("utf-8"),
+        ):
+            with self.subTest(body=body):
+                shape = gateway.mcp_refusal_shape(body)
+                self.assertIn(shape, gateway.MCP_REFUSAL_SHAPES)
+                self.assertNotIn("SECRET", shape)
 
 
 class CatalogueRoundTripTests(unittest.TestCase):

@@ -89,8 +89,12 @@ NOT_REMOVED: tuple[str, ...] = (
     "Your Intervals.icu authorization. Revoke it in Intervals.icu Settings under the "
     "applications you have authorized -- deleting data here does not withdraw a grant "
     "you gave there.",
-    "Operational logs, which carry request paths and refusal reasons and no plan, "
-    "health, or identity content at all (docs/ops/security-events.md).",
+    "Operational logs, and the full product's 90-day record of each tool call (time, "
+    "an opaque log reference, tool, outcome, the field a refusal named, whether the "
+    "client was an unverified one, protocol revision, Intervals call count, duration). "
+    "Both carry request paths and refusal reasons and no plan, health, or identity "
+    "content at all (docs/ops/security-events.md); the record expires on its own "
+    "after 90 days.",
 )
 
 
@@ -249,15 +253,19 @@ def deletion_preview(
             # not only the sessions -- otherwise a deletion preview reads as leaving the
             # record of what they handed over behind.
             "imported_uploads": len(evidence["imports"]),
+            # The standing days, the week statements, and the weekly-time and sports
+            # habit slots stored beside them.
             "reported_availability": evidence["availability"]["recurring"] is not None
-            or bool(evidence["availability"]["week_overrides"]),
+            or bool(evidence["availability"]["week_overrides"])
+            or bool(evidence["training_habits"]),
             "stored_profile": evidence["profile"] is not None,
             # Counted here rather than left to the store directory going away with
-            # everything else: these two are the longest-lived thing the athlete ever
-            # states -- what they are training for, and how -- and a preview that failed
-            # to name them would understate what confirming actually costs them.
+            # everything else: these are the longest-lived things the athlete ever
+            # states -- what they are training for, and what to plan around -- and a
+            # preview that failed to name them would understate what confirming actually
+            # costs them. Their habits ride `reported_availability` above.
             "long_term_goals": len(evidence["long_term_goals"]),
-            "training_preferences": len(evidence["training_preferences"]),
+            "training_notes": len(evidence["training_preferences"]),
             "identity_rows": {
                 table: count
                 for table, count in owner_identity_row_counts(identity_db, owner_id).items()

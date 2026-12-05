@@ -11,6 +11,7 @@ import http.client
 import importlib.metadata
 import json
 import logging
+import re
 import os
 import signal
 import socket
@@ -48,6 +49,7 @@ from garmin_coach_loop.gateway import (
     RELEASE_INSTRUCTIONS_SHA_ENV_VAR,
     RELEASE_SKILL_SHA_ENV_VAR,
     RELEASE_TOOL_CATALOGUE_SHA_ENV_VAR,
+    STATE_READ_UNKNOWNS,
     CoachGateway,
     PRODUCT_VERSION,
     CoachGatewayHandler,
@@ -62,7 +64,7 @@ from garmin_coach_loop.gateway import (
     run_gateway,
     run_preflight,
 )
-from garmin_coach_loop import athlete_evidence, context_core, context_view, orchestration, owner_data, security_log, token_envelope
+from garmin_coach_loop import athlete_evidence, context_core, context_view, orchestration, owner_data, plan_init, security_log, token_envelope
 from garmin_coach_loop import delivery as delivery_module
 from garmin_coach_loop import proposals
 from garmin_coach_loop import gateway as gateway_module
@@ -95,7 +97,7 @@ from garmin_coach_loop.identity import (
     token_fingerprint,
 )
 from garmin_coach_loop.plan_init import project_initialization_request
-from garmin_coach_loop.prescription import language_of, session_title
+from garmin_coach_loop.prescription import language_of, render_prescription, session_title
 from garmin_coach_loop.proposals import (
     PROPOSAL_TTL_SECONDS,
     binding,
@@ -363,6 +365,17 @@ class FakeIntervals:
         # and that is the shape most reads take. A test or scenario that wants the
         # per-segment read to actually return something assigns the rows here.
         self.segments_by_activity: dict[str, list[dict[str, Any]]] = {}
+        self.streams_by_activity: dict[str, list[dict[str, Any]]] = {}
+        # What `/pace-curves` answers. ``None`` derives a curve from this fake's own
+        # activity rows, each run at its whole-activity average pace, so a scenario that
+        # never thought about best efforts still gets a curve consistent with the runs
+        # it declared -- no best effort slower than the run it came from, none from a run
+        # that is not there. A scenario about best efforts assigns the curve itself.
+        self.pace_curves: dict[str, Any] | None = None
+        self.pace_curves_status: int | None = None
+        # An activity's original upload, for one this fake was taught a file for; every
+        # other answers with a file holding no records, which is neither a set nor a lap.
+        self.files_by_activity: dict[str, bytes] = {}
         if plan is not None:
             self.register_plan_steps(plan)
 
@@ -433,6 +446,12 @@ class FakeIntervals:
             return json.dumps(run).encode("utf-8")
         if "/activities?" in url:
             return json.dumps(self.activities).encode("utf-8")
+        if method == "GET" and "/pace-curves?" in url:
+            if self.pace_curves_status is not None:
+                raise _http_error(url, self.pace_curves_status)
+            if self.pace_curves is not None:
+                return json.dumps(self.pace_curves).encode("utf-8")
+            return json.dumps(self._derived_pace_curves(url)).encode("utf-8")
         if "/wellness?" in url:
             return json.dumps(self.wellness).encode("utf-8")
         if self.calendar_status is not None and "/events" in url:
@@ -471,11 +490,16 @@ class FakeIntervals:
             # rather than reporting two ends that share samples. The gateway scenarios
             # here are about session mechanics, not drift, so this keeps run_drift null
             # without teaching every one of them a per-sample fixture.
-            return json.dumps(fit_fixtures.STREAMS_TOO_SHORT_FOR_DRIFT).encode("utf-8")
+            activity_id = urllib.parse.urlsplit(url).path.split("/")[-2]
+            streams = self.streams_by_activity.get(activity_id, fit_fixtures.STREAMS_TOO_SHORT_FOR_DRIFT)
+            return json.dumps(streams).encode("utf-8")
         if method == "GET" and "/activity/" in url and url.endswith("/file"):
             # A strength session whose file carries no set messages -- what a session
             # started but never stepped through looks like. Not an error, and distinct
-            # from a file that could not be parsed.
+            # from a file that could not be parsed. A run taught a file answers with it.
+            activity_id = urllib.parse.urlsplit(url).path.split("/")[-2]
+            if activity_id in self.files_by_activity:
+                return self.files_by_activity[activity_id]
             return fit_fixtures.fit_file_without_sets()
         if method == "GET" and "/events/" in url:
             event_id = urllib.parse.urlsplit(url).path.rsplit("/", 1)[-1]
@@ -486,6 +510,59 @@ class FakeIntervals:
                 raise _http_error(url, 404)
             return json.dumps(self._readback(stored)).encode("utf-8")
         raise AssertionError(f"unexpected intervals URL in test: {method} {url}")
+
+    # The distances a derived curve reports. The live curve has 86 points from about 46 m
+    # upward; a reader looks up the distances it wants, so these are enough to stand in.
+    DERIVED_CURVE_DISTANCES = (400.0, 1000.0, 1609.34, 3000.0, 5000.0, 10000.0, 21097.5)
+
+    def _derived_pace_curves(self, url: str) -> dict[str, Any]:
+        """A pace curve consistent with this fake's activity rows.
+
+        Each run contributes every curve distance it covers, at its own average speed --
+        the slowest a best effort inside that run could honestly be. The fastest run at
+        each distance wins, which is how the provider builds a curve over many runs.
+        """
+        query = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)
+        curve_id = query.get("curves", ["42d"])[0]
+        best: dict[float, tuple[int, str]] = {}
+        named: dict[str, dict[str, Any]] = {}
+        for row in self.activities:
+            if row.get("type") not in {"Run", "VirtualRun", "TrailRun"}:
+                continue
+            distance = row.get("distance") or 0
+            speed = row.get("average_speed") or 0
+            if distance <= 0 or speed <= 0:
+                continue
+            activity_id = str(row["id"])
+            for target in self.DERIVED_CURVE_DISTANCES:
+                if target > distance:
+                    continue
+                seconds = round(target / speed)
+                if target not in best or seconds < best[target][0]:
+                    best[target] = (seconds, activity_id)
+                    named[activity_id] = {
+                        "id": activity_id,
+                        "start_date_local": row.get("start_date_local"),
+                        "distance": distance,
+                        "moving_time": row.get("moving_time"),
+                        "race": False,
+                    }
+        points = sorted(best.items())
+        return {
+            "list": [
+                {
+                    "id": curve_id,
+                    "type": "PACE",
+                    "distance": [distance for distance, _ in points],
+                    "values": [seconds for _, (seconds, _) in points],
+                    "activity_id": [activity_id for _, (_, activity_id) in points],
+                }
+            ],
+            "activities": {
+                activity_id: named[activity_id]
+                for activity_id in sorted({activity_id for _, (_, activity_id) in points})
+            },
+        }
 
     def _remember_profile(self, token_payload: dict[str, Any]) -> None:
         """Teach `/athlete/0` about a token the exchange just minted.
@@ -1139,7 +1216,7 @@ class GatewaySessionTests(GatewayTestCase):
             [
                 note
                 for note in next_session["unknowns"]
-                if "the connected account holds no recovery readings" in note
+                if note.startswith("recovery_signals:")
             ]
         )
 
@@ -1595,6 +1672,51 @@ class GatewayStateTests(GatewayTestCase):
         # Reading an account with no plan must not be the thing that creates one.
         self.assertFalse(self.owner_dir(owner_id).exists())
 
+    def test_a_status_read_with_no_plan_says_the_training_history_is_unread(self):
+        # The harmful case: a status check on a new account answered only "no plan", and
+        # the coach asked the athlete how far they run each week -- a figure Intervals
+        # already held and this read never looked at. The answer has to say which read
+        # holds it, so the first plan is authored from that history rather than from a
+        # questionnaire about it.
+        self.seed_owner(TOKEN_B, athlete_id="i2")
+
+        _, payload = self.route("state", token=TOKEN_B)
+
+        history = [entry for entry in payload["unknowns"] if "training history" in entry]
+        self.assertEqual(1, len(history), payload["unknowns"])
+        self.assertIn("made no Intervals request", history[0])
+        self.assertIn("startCoachSession reads it", history[0])
+        self.assertIn("first plan", history[0])
+        # There is no stored evidence on this branch whose freshness could be in doubt.
+        self.assertFalse(
+            [entry for entry in payload["unknowns"] if entry.startswith("freshness")],
+            payload["unknowns"],
+        )
+        # Today's status is still the session's to take.
+        self.assertIn(STATE_READ_UNKNOWNS[1], payload["unknowns"])
+        self.assertEqual([], self.fake.calls)
+
+    def test_a_status_read_with_a_plan_keeps_its_freshness_unknown(self):
+        # The false-positive control: a plan's summary still says its evidence may be
+        # stale, and does not claim the athlete's training history is unread. TOKEN_A's
+        # account holds a plan from setUp.
+        _, payload = self.route("state", token=TOKEN_A)
+
+        self.assertEqual("passed", payload["status"])
+        self.assertEqual(list(STATE_READ_UNKNOWNS), payload["unknowns"])
+        self.assertFalse(
+            [entry for entry in payload["unknowns"] if "training history" in entry],
+            payload["unknowns"],
+        )
+        # The first-plan offer exists only while there is no plan.
+        self.assertNotIn("first_plan", payload)
+        _, permissions = self.route("permissions", token=TOKEN_A)
+        self.assertEqual("passed", permissions["status"], permissions)
+        self.assertNotIn("first_plan", permissions)
+        _, session = self.route("session", body={"read": ["today"]}, token=TOKEN_A)
+        self.assertEqual("passed", session["status"], session)
+        self.assertNotIn("first_plan", session)
+
     def test_a_request_body_is_refused_rather_than_silently_ignored(self):
         status, payload = self.route(
             "state", body={"unexpected": True}, token=TOKEN_A
@@ -1704,6 +1826,54 @@ class GatewayPermissionDiagnosticTests(GatewayTestCase):
         self.assertEqual("invalid_or_expired", payload["settings_read"])
         self.assertEqual("invalid_or_expired", payload["calendar_read"])
         self._assert_redacted_diagnostic_log()
+
+    def test_a_429_on_either_probe_keeps_retry_after_and_says_why(self):
+        """The same provider failure answers the same way through every route.
+
+        The session route turns a 429 into `provider_error` with the provider's
+        `Retry-After` and a sentence saying the shared budget is dry; the probes used to
+        raise a bare `provider_error`, so the model could not tell the athlete to wait.
+        """
+        self._exchange_connected_token()
+        original = self.fake
+        for label, marker in (
+            ("settings probe", "/sport-settings"),
+            ("calendar probe", "/events"),
+        ):
+            with self.subTest(label):
+
+                def fetch(request: urllib.request.Request, marker=marker) -> ProviderResponse:
+                    if marker in request.full_url:
+                        raise urllib.error.HTTPError(
+                            request.full_url, 429, "too many", {"Retry-After": "9"}, None
+                        )
+                    return FakeIntervals.__call__(original, request)
+
+                self.gateway.fetch = fetch
+                status, payload = self.route("permissions", token=TOKEN_A)
+
+                self.assertEqual(502, status, payload)
+                self.assertEqual("provider_error", payload["error"])
+                self.assertEqual("9", payload.get("retry_after"))
+                self.assertIn("429", payload.get("detail", ""))
+        self.gateway.fetch = original
+
+    def test_a_401_on_the_probes_is_still_invalid_or_expired_beside_a_429_fix(self):
+        """Control for the 429 repair: 401 and 403 keep their own classification."""
+        self._exchange_connected_token()
+        original = self.fake
+
+        def fetch(request: urllib.request.Request) -> ProviderResponse:
+            raise urllib.error.HTTPError(request.full_url, 401, "no", {"Retry-After": "9"}, None)
+
+        self.gateway.fetch = fetch
+        status, payload = self.route("permissions", token=TOKEN_A)
+        self.gateway.fetch = original
+
+        self.assertEqual(200, status, payload)
+        self.assertEqual("invalid_or_expired", payload["settings_read"])
+        self.assertEqual("invalid_or_expired", payload["calendar_read"])
+        self.assertNotIn("retry_after", payload)
 
     def test_a_calendar_denied_to_a_token_recorded_with_calendar_write_is_reported(self):
         """The 2026-08-18 connection, which this diagnostic called healthy (issue #162).
@@ -2175,12 +2345,14 @@ class GatewayInitializationTests(GatewayTestCase):
     def prepare(
         self, request: dict[str, Any] | None = None, *, token: str | None = TOKEN_A
     ):
+        # These tests are about the plan write; a declined send keeps the calendar out.
         return self.route(
             "decision_prepare",
             body={
                 "change_request": as_change_request(
                     ONBOARDING if request is None else request
-                )
+                ),
+                "publish_new_workouts": False,
             },
             token=token,
         )
@@ -2565,6 +2737,128 @@ class GatewayInitializationTests(GatewayTestCase):
         self.assertIn("sessions[1]", detail)
         self.assertIn("measures", detail)
 
+    def test_a_first_plan_takes_the_goals_it_serves_as_a_later_change_does(self):
+        """Issue #611: the tool schema offers `goal.serves` and a first plan refused it, so
+        every first plan cost a refused call. An empty list and a named metric both pass,
+        and the named one is kept on the plan."""
+        prepared = {}
+        for serves in ([], ["半馬"]):
+            with self.subTest(serves=serves):
+                request = copy.deepcopy(ONBOARDING)
+                request["goal"]["serves"] = serves
+                status, prepared = self.prepare(request)
+                self.assertEqual(200, status, prepared)
+                self.assertEqual("passed", prepared["status"], prepared)
+        self.initialize(prepared["proposal"])
+        _, session = self.route("session", body={"read": "all"}, token=TOKEN_A)
+        self.assertEqual(["半馬"], session["context"]["goal_context"]["serves"])
+
+    def test_the_schema_names_what_a_first_plan_cycle_and_week_must_send(self):
+        """The first claude.ai run on 1.4.16 had its first plan refused twice: the cycle
+        description said "send only the fields that change", which a first plan cannot
+        do, and a first week was given a start that was not the cycle's. The schema now
+        names every cycle field a first plan requires, and that a first week has no start
+        of its own."""
+        from garmin_coach_loop import plan_init
+        from garmin_coach_loop.mcp_transport import _COACH_CHANGE_REQUEST
+
+        cycle = _COACH_CHANGE_REQUEST["properties"]["cycle"]["description"]
+        required = plan_init._CYCLE_REQUIRED
+        self.assertIn("send " + ", ".join(required[:-1]) + " and " + required[-1], cycle)
+        self.assertIn("A first plan leaves start out", _COACH_CHANGE_REQUEST["properties"]["week"]["description"])
+
+    def test_a_cycle_starts_on_any_day_and_its_weeks_count_from_that_day(self):
+        """The rule the schema states, held against the first-plan validator: a cycle that
+        starts on a Sunday has outlook weeks on the following Sundays, and Monday weeks --
+        the habit that cost a refused first plan -- are refused with the dates it wanted.
+        The same sentence counts from the current week's start, which is what a later
+        change is checked against (`test_a_roll_is_a_week_decision_and_takes_the_outlook_
+        with_it` in test_plan_change.py)."""
+        from garmin_coach_loop import plan_init
+        from garmin_coach_loop.mcp_transport import _COACH_CHANGE_REQUEST, _OUTLOOK_WEEK
+
+        cycle_text = _COACH_CHANGE_REQUEST["properties"]["cycle"]["description"]
+        self.assertIn(f"end is start plus {plan_init.CYCLE_DAYS - 1} days", cycle_text)
+        week_start = _OUTLOOK_WEEK["properties"]["week_start"]["description"]
+        self.assertIn("the current week's start plus 7, 14 and 21 days, in order, for the weeks left before the cycle's end", week_start)
+        self.assertIn("A first plan's current week starts on the cycle's start", week_start)
+
+        def with_outlook(starts):
+            request = copy.deepcopy(ONBOARDING)
+            request["cycle"]["start"] = "2026-08-16"  # a Sunday
+            for week, start in zip(request["cycle"]["outlook"], starts):
+                week["week_start"] = start
+            return request
+
+        status, payload = self.prepare(with_outlook(["2026-08-23", "2026-08-30", "2026-09-06"]))
+        self.assertEqual(200, status, payload)
+        status, payload = self.prepare(with_outlook(["2026-08-24", "2026-08-31", "2026-09-07"]))
+        self.assertEqual(400, payload.get("status_code", status), payload)
+        self.assertIn("2026-08-23, 2026-08-30, 2026-09-06", str(payload.get("detail")))
+
+    def test_a_first_plan_still_refuses_a_malformed_serves(self):
+        """The false-positive control: the list is checked as it is on a change."""
+        for serves, words in ((["半馬", "半馬"], "must not repeat"), ("半馬", "serves")):
+            with self.subTest(serves=serves):
+                request = copy.deepcopy(ONBOARDING)
+                request["goal"]["serves"] = serves
+                status, payload = self.prepare(request)
+                self.assertEqual(400, payload.get("status_code", status), payload)
+                self.assertIn(words, str(payload.get("detail")))
+
+    def test_a_first_plan_ignores_the_fields_that_describe_a_change(self):
+        """Models sent next_review_condition (and its siblings) on a first plan and were
+        refused for it: a retry for nothing, since a first plan has no earlier plan for
+        them to describe. They are ignored now, and the plan is the one without them."""
+        _, plain = self.prepare()
+        request = copy.deepcopy(ONBOARDING)
+        request["reason_codes"] = ["schedule_or_equipment_changed"]
+        request["goal_effect"] = {"week": "first week", "cycle": "first cycle"}
+        request["next_review_condition"] = "after the first week"
+        status, decorated = self.prepare(request)
+
+        self.assertEqual(200, status, decorated)
+        self.assertEqual("passed", decorated["status"])
+        self.assertEqual(plain["preview"], decorated["preview"])
+
+    def test_a_symptom_code_on_a_first_plan_is_sent_to_red_flags(self):
+        """Review finding: with the change-only fields ignored, a symptom the model put in
+        reason_codes alone would vanish. It is refused with where it belongs; stated in
+        red_flags too, the plan goes through to the same boundary as before."""
+        request = copy.deepcopy(ONBOARDING)
+        request["reason_codes"] = ["pain_or_illness_flag"]
+        status, refused = self.prepare(request)
+        self.assertEqual(400, refused.get("status_code", status), refused)
+        self.assertIn("red_flags", str(refused.get("detail")))
+        # The control: any other change-only value is ignored as before.
+        request["reason_codes"] = ["schedule_or_equipment_changed"]
+        status, payload = self.prepare(request)
+        self.assertEqual(200, status, payload)
+
+    def test_a_first_plan_still_refuses_a_context_and_a_session_id(self):
+        """The false-positive control: a context can carry a stated symptom, and a
+        session id names a plan that does not exist, so both are still refused."""
+        status, refused = self.route(
+            "decision_prepare",
+            body={
+                "change_request": as_change_request(ONBOARDING),
+                "context": {"context_id": "made-up"},
+                "publish_new_workouts": False,
+            },
+            token=TOKEN_A,
+        )
+        self.assertEqual(400, refused.get("status_code", status), refused)
+        self.assertIn("no context to pass back", str(refused.get("detail")))
+        request = as_change_request(copy.deepcopy(ONBOARDING))
+        request["sessions"][0]["session_id"] = "running-2026-08-19"
+        status, refused = self.route(
+            "decision_prepare",
+            body={"change_request": request, "publish_new_workouts": False},
+            token=TOKEN_A,
+        )
+        self.assertEqual(400, refused.get("status_code", status), refused)
+        self.assertIn("session_id", str(refused.get("detail")))
+
     def test_a_first_plan_refuses_goal_measurement_rather_than_accepting_it_for_parity(self):
         request = copy.deepcopy(ONBOARDING)
         request["goal"]["measurement"] = {
@@ -2652,7 +2946,7 @@ class GatewayInitializationTests(GatewayTestCase):
         # in the first message, and the plan is decided several messages later.
         status, _ = self.route(
             "availability_record",
-            body={"recurring": {"available_days": ["tue", "thu"]}},
+            body={"recurring": {"basis": "athlete_stated", "available_days": ["tue", "thu"]}},
             token=TOKEN_A,
         )
         self.assertEqual(200, status)
@@ -2751,9 +3045,10 @@ class GatewayInitializationTests(GatewayTestCase):
         ordinary transcription in this product's primary language, and so is
         "Monday evening" in English. Neither parses, and nothing the model reads says so.
 
-        At preview it costs nothing: the model re-sends with mon/wed/sat and keeps the
-        athlete's own words in the note. Still a warning and not a refusal -- a first plan
-        without its availability note is still a correct first plan.
+        At preview it costs nothing: the model re-sends with mon/wed/sat and puts the time
+        of day in the session's time_window. Still a warning and not a refusal. The warning
+        may only name fields a first plan accepts: a model that obeys it must not be
+        refused for doing so.
         """
         _, prepared = self.prepare()
 
@@ -2765,7 +3060,11 @@ class GatewayInitializationTests(GatewayTestCase):
         self.assertEqual(1, len(warned), prepared["warnings"])
         self.assertIn("週一晚上", warned[0])
         self.assertIn("mon, tue, wed, thu, fri, sat, sun", warned[0])
-        self.assertIn("availability.note", warned[0])
+        self.assertIn("time_window", warned[0])
+        self.assertNotIn("availability.note", warned[0])
+        named = set(re.findall(r"availability\.([a-z_]+)", warned[0]))
+        self.assertTrue(named, warned[0])
+        self.assertLessEqual(named, set(plan_init._AVAILABILITY_FIELDS), warned[0])
 
     def test_days_already_in_the_form_that_stores_are_not_warned_about(self):
         """The false-positive control: a request that will store cleanly says nothing."""
@@ -3331,7 +3630,9 @@ class GatewayInitializationTests(GatewayTestCase):
                 self.assertEqual(400, status)
                 self.assertIn("operation", payload["detail"])
 
-    def test_a_first_plan_cannot_describe_a_plan_it_is_replacing(self):
+    def test_a_first_plan_ignores_what_would_describe_a_plan_it_is_replacing(self):
+        # Ignored whole, shape included: a first plan has nothing before it to describe,
+        # and refusing the field only cost the model a retry.
         for field, value in (
             ("reason_codes", ["athlete_reported_constraint"]),
             ("goal_effect", {"direction": "unchanged", "note": "n"}),
@@ -3341,8 +3642,7 @@ class GatewayInitializationTests(GatewayTestCase):
                 status, payload = self.prepare_raw(
                     {"change_request": self.change_request(**{field: value})}
                 )
-                self.assertEqual(400, status)
-                self.assertIn(field, payload["detail"])
+                self.assertEqual(200, status, payload)
 
     def test_a_first_plan_cannot_name_a_plan_that_does_not_exist(self):
         for field, value in (("plan_id", "plan-made-up"), ("plan_version", 1)):
@@ -3875,6 +4175,96 @@ class FirstPlanSymptomBoundaryTests(GatewayTestCase):
                 self.assertEqual("invalid_request", payload["error"])
                 self.assertIn("red_flags", payload["detail"])
         self.assertEqual(before_files, self.snapshot(settled_dir))
+
+
+class RecoveryRunHeartRateTests(GatewayTestCase):
+    def setUp(self):
+        super().setUp()
+        self.now = NOW.replace(hour=12)
+        self.plan = publishable_plan()
+        session = next(s for s in self.plan["week"]["sessions"] if s["scheduled_date"] == "2026-08-13")
+        session["plan"] = {
+            "kind": "time_axis",
+            "steps": [{
+                "kind": "work",
+                "name": "Recovery run",
+                "duration": {"kind": "time", "seconds": 2400},
+                "target": {"kind": "hr_ceiling", "unit": "bpm", "ceiling_bpm": 138},
+            }],
+        }
+        session["planned_minutes"] = 40
+        session["prescription"] = render_prescription(session["plan"], "en")
+        session["execution"].update(external_id="303", delivery_state="intervals_accepted")
+        self.seed_owner(TOKEN_A, plan=self.plan)
+        self.activity = {
+            "id": "i1234", "type": "Run", "start_date_local": "2026-08-13T07:00:00",
+            "moving_time": 2400, "elapsed_time": 2400, "distance": 5000,
+            "average_heartrate": 128, "max_heartrate": 146, "paired_event_id": "303",
+            "stream_types": ["time", "heartrate"],
+        }
+        self.fake.activities = [self.activity]
+
+    def _set_streams(self, times, rates):
+        self.fake.streams_by_activity["i1234"] = [
+            {"type": "time", "data": times}, {"type": "heartrate", "data": rates},
+        ]
+
+    def _read_today(self):
+        status, result = self.call(
+            "POST", MCP_PATH,
+            body=self.tool_rpc("startCoachSession", {"read": ["today"]}),
+            token=self.mcp_bearer(TOKEN_A),
+        )
+        self.assertEqual(200, status, result)
+        payload = json.loads(result["result"]["content"][0]["text"])
+        self.assertEqual("passed", payload["status"], payload)
+        actual = next(row for row in payload["context"]["recent_actuals"] if row["date"] == "2026-08-13")
+        return payload, actual
+
+    def test_today_and_week_see_a_peak_above_the_ceiling_despite_a_lower_average(self):
+        times = list(range(12)) + list(range(16, 2401))
+        rates = (
+            [128, 138, 146, None] + [128] * 7 + [146] * 240 + [128] * (len(times) - 251)
+        )
+        self._set_streams(times, rates)
+        payload, actual = self._read_today()
+        self.assertEqual(128, actual["average_hr"])
+        self.assertEqual(146, actual["max_hr"])
+        ceiling = {"bpm": 138, "seconds_above": 240, "observed_seconds": 2394, "percent_above": 10.0}
+        self.assertEqual(ceiling, actual["hr_ceiling"])
+        self.assertNotIn("run_heart_rate_seconds", payload["context"])
+        self.assertLessEqual(client_result_characters(payload), MAX_CLIENT_RESULT_CHARACTERS)
+
+        self.now += dt.timedelta(days=1)
+        status, answer = self.route("session", body={"read": ["week"]}, token=TOKEN_A)
+        self.assertEqual(200, status, answer)
+        activity = next(row["activity"] for row in answer["context"]["cycle_sessions"] if row["date"] == "2026-08-13")
+        self.assertEqual(146, activity["max_hr"])
+        self.assertEqual(ceiling, activity["hr_ceiling"])
+        streams = [url for _, url in self.fake.calls if "/streams?" in url]
+        self.assertEqual(1, len(streams))
+        self.assertTrue(streams[0].endswith(",time"))
+
+    def test_missing_measurements_stay_unknown_and_equal_to_the_ceiling_is_observed(self):
+        self.activity["max_heartrate"] = 0
+        self._set_streams([0, 1], [None, None])
+        _, actual = self._read_today()
+        self.assertNotIn("max_hr", actual)
+        self.assertNotIn("hr_ceiling", actual)
+
+        self._set_streams([0, 1, 2], [128, 138, 128])
+        _, actual = self._read_today()
+        self.assertEqual(
+            {"bpm": 138, "seconds_above": 0, "observed_seconds": 2, "percent_above": 0.0},
+            actual["hr_ceiling"],
+        )
+
+    def test_a_same_day_run_without_a_confirmed_attachment_keeps_only_its_peak(self):
+        self.activity["paired_event_id"] = "999"
+        self._set_streams([0, 1, 2], [128, 146, 128])
+        _, actual = self._read_today()
+        self.assertEqual(146, actual["max_hr"])
+        self.assertNotIn("hr_ceiling", actual)
 
 
 class ReadingByPurposeTests(GatewayTestCase):
@@ -4684,14 +5074,24 @@ class OversizedReadRefusalTests(GatewayTestCase):
         """Under 66,000 at the projection, over it once envelope, as_of and plan_state
         are serialized into the client-facing result.
 
-        Compact JSON of the heavy `read: all` projection is 63,782 -- under the
-        ceiling, and the number the context-budget tests hold. The gateway result
-        for the same read is not that object: it carries the envelope, context_id,
-        as_of and the plan when this expansion is the first plan-bearing read.
-        If the ceiling compared the projection, this case would pass. It must not.
+        The heavy fixture's `read: all` projection is under the ceiling. The gateway result for the same read is
+        not that object: it carries the envelope, context_id, as_of and the plan when
+        this expansion is the first plan-bearing read. If the ceiling compared the
+        projection, this case would pass. It must not.
         """
         context = self._align_plan(copy.deepcopy(self.heavy))
-        view, _ = context_view.project_context(context, context_view.ALL_GROUPS)
+        # The case needs a projection just under the ceiling, and the intact heavy
+        # fixture's projection is now over it on its own (pinned below). So the oldest
+        # reported sessions are dropped one row at a time until it fits: every field
+        # stays, and what the case measures -- projection under, result over -- is
+        # unchanged.
+        rows = context["reported_activities"]["activities"]
+        while True:
+            view, _ = context_view.project_context(context, context_view.ALL_GROUPS)
+            if self._size(view) < MAX_CLIENT_RESULT_CHARACTERS:
+                break
+            rows.pop(0)
+        self.assertIn("weekly_training", view)
         self.assertLess(self._size(view), MAX_CLIENT_RESULT_CHARACTERS)
 
         context_id = self._retain(context, opened_read=["records"])
@@ -4701,6 +5101,24 @@ class OversizedReadRefusalTests(GatewayTestCase):
         self.assertEqual("result_too_large", payload["error"])
         self.assertGreater(payload["characters"], MAX_CLIENT_RESULT_CHARACTERS)
         self.assertEqual(payload["ceiling"], MAX_CLIENT_RESULT_CHARACTERS)
+
+    def test_read_all_on_the_intact_heavy_fixture_is_refused_with_a_narrower_read(self):
+        """What `read: all` on the heavy fixture returns, as it stands (issues #591, #575).
+
+        Its projection alone is past the client ceiling, so the answer is the refusal
+        that names narrower reads, never a truncated payload.
+        """
+        context = self._align_plan(copy.deepcopy(self.heavy))
+        view, _ = context_view.project_context(context, context_view.ALL_GROUPS)
+        self.assertGreater(self._size(view), MAX_CLIENT_RESULT_CHARACTERS)
+
+        context_id = self._retain(context, opened_read=["records"])
+        status, payload = self._read_all(context_id)
+
+        self.assertEqual(422, status, payload)
+        self.assertEqual("result_too_large", payload["error"])
+        self.assertNotIn("evidence", payload)
+        self.assertTrue(payload["try"]["read"])
 
     def test_the_refusal_names_a_group_the_model_can_pass(self):
         context_id = self._retain(copy.deepcopy(self.quality))
@@ -4936,6 +5354,99 @@ class GatewayDecisionTests(GatewayTestCase):
             session["execution"]["delivery_state"] == "not_published"
             for session in after["week"]["sessions"]
         ))
+
+    def _cycle_request(self, **goal_fields: Any) -> dict[str, Any]:
+        return {
+            **copy.deepcopy(WEEKLY_CHANGE),
+            "decision_scope": "cycle",
+            "goal": {**self.before["goal"], **goal_fields},
+        }
+
+    def _state_long_term_goal(self, metric: str) -> None:
+        """Stated first, then read: the context a change is reasoned from must carry it."""
+        athlete_evidence.record_long_term_goal(
+            self.state_dir, metric=metric, target="50", now=NOW
+        )
+        _, session = self.route("session", body={"read": "all", "all_clear": True}, token=TOKEN_A)
+        self.context = session["context"]
+
+    def _prepare_and_apply(self, request: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+        status, prepared = self.prepare(request)
+        self.assertEqual(200, status, prepared)
+        status, applied = self.apply(prepared["proposal"])
+        self.assertEqual(200, status, applied)
+        return prepared, applied
+
+    @staticmethod
+    def _serves_warnings(prepared: dict[str, Any]) -> list[str]:
+        """Only this field's warnings: the fixture week already carries unrelated ones."""
+        return [warning for warning in prepared["warnings"] if "serves" in warning]
+
+    def _goal_context_serves(self) -> Any:
+        _, session = self.route("session", body={"read": "all", "all_clear": True}, token=TOKEN_A)
+        return session["context"]["goal_context"]["serves"]
+
+    def test_a_cycle_goal_naming_a_listed_goal_survives_prepare_apply_and_a_reopen(self):
+        self._state_long_term_goal("VO2max")
+
+        prepared, _ = self._prepare_and_apply(self._cycle_request(serves=["VO2max"]))
+
+        self.assertEqual([], self._serves_warnings(prepared))
+        self.assertEqual(["VO2max"], prepared["preview"]["goal"]["after"]["serves"])
+        reopened = read_current_plan(self.state_dir)["current_plan"]
+        self.assertEqual(["VO2max"], reopened["goal"]["serves"])
+        self.assertEqual("passed", doctor_store(self.state_dir)["status"])
+        self.assertEqual(["VO2max"], self._goal_context_serves())
+
+    def test_a_plan_that_does_not_say_what_it_serves_reads_null_not_empty(self):
+        self.assertNotIn("serves", self.before["goal"])
+        self.assertIsNone(self.context["goal_context"]["serves"])
+
+        self._prepare_and_apply(self._cycle_request())
+
+        self.assertNotIn("serves", read_current_plan(self.state_dir)["current_plan"]["goal"])
+        self.assertIsNone(self._goal_context_serves())
+
+    def test_an_empty_serves_is_kept_as_an_empty_list_not_as_null(self):
+        prepared, _ = self._prepare_and_apply(self._cycle_request(serves=[]))
+
+        self.assertEqual([], self._serves_warnings(prepared))
+        self.assertEqual([], read_current_plan(self.state_dir)["current_plan"]["goal"]["serves"])
+        self.assertEqual([], self._goal_context_serves())
+
+    def test_a_serves_name_off_the_list_warns_and_the_decision_still_applies(self):
+        self._state_long_term_goal("VO2max")
+
+        prepared, _ = self._prepare_and_apply(self._cycle_request(serves=["VO2max", "半馬完賽"]))
+
+        self.assertEqual(1, len(self._serves_warnings(prepared)), prepared["warnings"])
+        self.assertIn("半馬完賽", self._serves_warnings(prepared)[0])
+        self.assertIn("when this session read it", self._serves_warnings(prepared)[0])
+        self.assertNotIn("VO2max", self._serves_warnings(prepared)[0])
+        self.assertEqual(
+            ["VO2max", "半馬完賽"], read_current_plan(self.state_dir)["current_plan"]["goal"]["serves"]
+        )
+
+    def test_a_serves_name_with_no_list_at_all_warns_the_same_way(self):
+        prepared, _ = self._prepare_and_apply(self._cycle_request(serves=["VO2max"]))
+
+        self.assertEqual(1, len(self._serves_warnings(prepared)), prepared["warnings"])
+        self.assertIn("VO2max", self._serves_warnings(prepared)[0])
+
+    def test_the_lists_own_identity_rule_decides_whether_a_name_is_on_it(self):
+        """False-positive control: case, punctuation and spacing do not make a goal unlinked."""
+        self._state_long_term_goal("VO2max")
+        for spelling in ("vo2 max", "VO2-Max", "  VO2MAX "):
+            with self.subTest(spelling=spelling):
+                status, prepared = self.prepare(self._cycle_request(serves=[spelling]))
+                self.assertEqual(200, status, prepared)
+                self.assertEqual([], self._serves_warnings(prepared))
+
+    def test_a_malformed_serves_is_refused_as_a_request_error(self):
+        for bad in ("VO2max", [3], ["VO2max", "VO2max"], [""]):
+            with self.subTest(serves=bad):
+                status, refused = self.prepare(self._cycle_request(serves=bad))
+                self.assertEqual(400, status, refused)
 
     def test_redeclaring_scope_after_preview_requires_confirmation_of_the_new_scope(self):
         request = {**copy.deepcopy(WEEKLY_CHANGE), "decision_scope": "week"}
@@ -8007,7 +8518,7 @@ class InfrastructureFailureBoundaryTests(GatewayTestCase):
     def test_an_unreadable_evidence_file_never_names_the_owner_it_belongs_to(self):
         status, _ = self.route(
             "availability_record",
-            body={"recurring": {"available_days": ["tue", "thu"]}},
+            body={"recurring": {"basis": "athlete_stated", "available_days": ["tue", "thu"]}},
             token=TOKEN_A,
         )
         self.assertEqual(200, status)
@@ -8041,7 +8552,7 @@ class InfrastructureFailureBoundaryTests(GatewayTestCase):
         with unwritable("athlete-evidence.json"):
             status, payload = self.route(
                 "availability_record",
-                body={"recurring": {"available_days": ["tue", "thu"]}},
+                body={"recurring": {"basis": "athlete_stated", "available_days": ["tue", "thu"]}},
                 token=TOKEN_A,
             )
 
@@ -8059,7 +8570,7 @@ class InfrastructureFailureBoundaryTests(GatewayTestCase):
 
         status, payload = self.route(
             "availability_record",
-            body={"recurring": {"available_days": ["tue"]}},
+            body={"recurring": {"basis": "athlete_stated", "available_days": ["tue"]}},
             token=TOKEN_A,
         )
 
@@ -8070,7 +8581,7 @@ class InfrastructureFailureBoundaryTests(GatewayTestCase):
         # The other control: athlete input the coach can fix by asking again.
         status, payload = self.route(
             "availability_record",
-            body={"recurring": {"available_days": ["someday"]}},
+            body={"recurring": {"basis": "athlete_stated", "available_days": ["someday"]}},
             token=TOKEN_A,
         )
 
@@ -8110,7 +8621,7 @@ class InfrastructureFailureBoundaryTests(GatewayTestCase):
         with unreadable(fence.name):
             status, payload = self.route(
                 "availability_record",
-                body={"recurring": {"available_days": ["tue", "thu"]}},
+                body={"recurring": {"basis": "athlete_stated", "available_days": ["tue", "thu"]}},
                 token=TOKEN_A,
             )
 
@@ -8138,7 +8649,7 @@ class InfrastructureFailureBoundaryTests(GatewayTestCase):
 
         status, payload = self.route(
             "availability_record",
-            body={"recurring": {"available_days": ["tue"]}},
+            body={"recurring": {"basis": "athlete_stated", "available_days": ["tue"]}},
             token=TOKEN_A,
         )
 
@@ -8170,7 +8681,7 @@ class InfrastructureFailureBoundaryTests(GatewayTestCase):
 
         status, payload = self.route(
             "availability_record",
-            body={"recurring": {"available_days": ["tue"]}},
+            body={"recurring": {"basis": "athlete_stated", "available_days": ["tue"]}},
             token=TOKEN_A,
         )
 
@@ -9625,7 +10136,7 @@ class NonChineseAthleteJourneyTests(GatewayTestCase):
     def _initialize(self) -> dict[str, Any]:
         status, prepared = self.route(
             "decision_prepare",
-            body={"change_request": as_change_request(ONBOARDING)},
+            body={"change_request": as_change_request(ONBOARDING), "publish_new_workouts": False},
             token=TOKEN_A,
         )
         self.assertEqual(200, status, prepared)
@@ -9881,7 +10392,7 @@ class AthleteEvidenceRouteTests(GatewayTestCase):
 
     def test_availability_is_stored_and_echoed_back_as_what_now_holds(self):
         status, payload = self.availability(
-            {"recurring": {"available_days": ["mon", "wed", "fri"], "unavailable_days": ["sun"]}}
+            {"recurring": {"basis": "athlete_stated", "available_days": ["mon", "wed", "fri"], "unavailable_days": ["sun"]}}
         )
 
         self.assertEqual(200, status)
@@ -9891,6 +10402,24 @@ class AthleteEvidenceRouteTests(GatewayTestCase):
         self.assertIsNone(payload["week"])
         self.assertEqual("recurring", payload["effective_this_week"]["basis"])
         self.assertEqual("2026-08-10", payload["effective_this_week"]["week_start"])
+
+    def test_cached_availability_schema_still_records_athlete_stated_days(self):
+        status, payload = self.availability(
+            {"recurring": {"available_days": ["mon", "wed"], "unavailable_days": ["sun"]}}
+        )
+
+        self.assertEqual(200, status, payload)
+        self.assertEqual(["mon", "wed"], payload["recurring"]["available_days"])
+        self.assertEqual(["sun"], payload["recurring"]["unavailable_days"])
+        self.assertEqual("athlete_stated", payload["training_habits"]["days"]["basis"])
+
+    def test_new_habit_slots_still_require_explicit_basis(self):
+        status, payload = self.availability(
+            {"recurring": {"available_days": ["mon"], "sports": ["running"]}}
+        )
+
+        self.assertEqual(400, status, payload)
+        self.assertIn("recurring.basis", payload["detail"])
 
     def test_a_strength_report_is_stored_once_however_many_times_it_arrives(self):
         body = {
@@ -9964,8 +10493,8 @@ class AthleteEvidenceRouteTests(GatewayTestCase):
     def test_a_malformed_statement_is_refused_and_stores_nothing(self):
         cases = (
             ("availability_record", {}),
-            ("availability_record", {"recurring": {"available_days": ["someday"]}}),
-            ("availability_record", {"recurring": {"available_days": []}}),
+            ("availability_record", {"recurring": {"basis": "athlete_stated", "available_days": ["someday"]}}),
+            ("availability_record", {"recurring": {"basis": "athlete_stated", "available_days": []}}),
             # A week that has already ended is not a week anyone can plan.
             (
                 "availability_record",
@@ -9973,7 +10502,7 @@ class AthleteEvidenceRouteTests(GatewayTestCase):
             ),
             # The two forms answer different questions; together they have no meaning.
             ("availability_record", {"week": {"only_days": ["tue"], "unavailable_days": ["wed"]}}),
-            ("availability_record", {"recurring": {"available_days": ["mon"]}, "recuring": {}}),
+            ("availability_record", {"recurring": {"basis": "athlete_stated", "available_days": ["mon"]}, "recuring": {}}),
             # A movement with no sets reports nothing that was not already known.
             ("strength_report", {"date": "2026-08-12", "exercise": "bench press"}),
             # A day the athlete has not reached yet.
@@ -10013,7 +10542,7 @@ class AthleteEvidenceRouteTests(GatewayTestCase):
         self.assertNotIn("available_days_not_confirmed", session["unknowns"])
 
     def test_a_single_week_statement_stops_answering_once_that_week_is_over(self):
-        self.availability({"recurring": {"available_days": ["mon", "wed", "fri"]}})
+        self.availability({"recurring": {"basis": "athlete_stated", "available_days": ["mon", "wed", "fri"]}})
         self.availability(
             {"week": {"week_start": "2026-08-10", "only_days": ["tue", "thu", "sat"]}}
         )
@@ -10052,7 +10581,7 @@ class AthleteEvidenceRouteTests(GatewayTestCase):
 
     def test_one_athletes_statements_never_appear_in_anothers_session(self):
         other_owner = self.seed_owner(TOKEN_B, athlete_id="i2", plan=publishable_plan())
-        self.availability({"recurring": {"available_days": ["mon", "wed", "fri"]}})
+        self.availability({"recurring": {"basis": "athlete_stated", "available_days": ["mon", "wed", "fri"]}})
         self.strength(
             {
                 "date": "2026-08-12",
@@ -10139,26 +10668,49 @@ class AthleteEvidenceRouteTests(GatewayTestCase):
         self.assertEqual([("VO2max", "50", "2027-06-30")],
                          [(g["metric"], g["target"], g["target_date"]) for g in goals])
 
-    def test_a_stated_habit_answers_a_later_conversation_and_constrains_nothing(self):
+    def test_a_stated_note_answers_a_later_conversation_and_constrains_nothing(self):
         status, payload = self.training_preference(
-            {"topic": "重訓頻率", "statement": "每週想重訓五次"}
+            {"topic": "減量", "statement": "這陣子少練一點", "review_on": "2026-02-01"}
         )
         self.assertEqual(200, status, payload)
+        self.assertEqual("2026-02-01", payload["note"]["review_on"])
+        # Today in the athlete's timezone when no start is given.
+        self.assertIsNotNone(payload["note"]["starts_on"])
 
         _, session = self.session()
 
         context = session["context"]
+        [note] = context["training_notes"]["notes"]
         self.assertEqual(
-            "每週想重訓五次", context["training_preferences"]["preferences"][0]["statement"]
+            ("這陣子少練一點", "2026-02-01"), (note["statement"], note["review_on"])
         )
-        # A habit is not availability and not a red flag: it reaches the coach as
-        # something to plan from, and nothing in constraints moved because of it.
+        # A note is not availability and not a red flag: it reaches the coach as
+        # something to plan around, and nothing in constraints moved because of it.
         self.assertEqual([], context["constraints"]["week_constraints"])
         self.assertIsNone(context["constraints"]["availability_source"])
 
+    def test_habit_slots_answer_a_later_conversation_one_slot_at_a_time(self):
+        status, payload = self.availability(
+            {"recurring": {"basis": "athlete_stated", "available_days": ["mon", "thu"], "sports": ["running"]}}
+        )
+        self.assertEqual(200, status, payload)
+        status, payload = self.availability(
+            {"recurring": {"weekly_hours": {"low": 5, "high": 6},
+                           "basis": "observed_from_training"}}
+        )
+        self.assertEqual(200, status, payload)
+        self.assertEqual(["mon", "thu"], payload["recurring"]["available_days"])
+
+        _, session = self.session()
+
+        habits = session["context"]["training_habits"]
+        self.assertEqual(["running"], habits["sports"]["value"])
+        self.assertEqual("observed_from_training", habits["weekly_hours"]["basis"])
+        self.assertEqual("athlete_stated", habits["days"]["basis"])
+
     def test_a_travel_week_constrains_this_week_and_leaves_the_habit_standing(self):
         self.training_preference({"topic": "長跑日", "statement": "習慣週日長跑"})
-        self.availability({"recurring": {"available_days": ["mon", "wed", "fri", "sun"]}})
+        self.availability({"recurring": {"basis": "athlete_stated", "available_days": ["mon", "wed", "fri", "sun"]}})
 
         status, payload = self.availability(
             {"week": {"unavailable_days": ["fri"], "note": "出差，只有飯店啞鈴"}}
@@ -10173,9 +10725,9 @@ class AthleteEvidenceRouteTests(GatewayTestCase):
 
         self.assertEqual(["出差，只有飯店啞鈴"], context["constraints"]["week_constraints"])
         self.assertNotIn("fri", context["constraints"]["available_days"])
-        # The week that could not honour the habit did not edit the habit.
+        # The week that could not honour the note did not edit the note.
         self.assertEqual(
-            "習慣週日長跑", context["training_preferences"]["preferences"][0]["statement"]
+            "習慣週日長跑", context["training_notes"]["notes"][0]["statement"]
         )
 
     def test_restating_either_replaces_it_and_names_what_it_displaced(self):
@@ -10187,7 +10739,7 @@ class AthleteEvidenceRouteTests(GatewayTestCase):
         self.training_preference({"topic": "長跑日", "statement": "習慣週日長跑"})
         _, preference = self.training_preference({"topic": "長跑日", "statement": "改週六"})
         self.assertEqual("習慣週日長跑", preference["replaced"]["statement"])
-        self.assertEqual(1, len(preference["training_preferences"]))
+        self.assertEqual(1, len(preference["training_notes"]["notes"]))
 
     def test_correcting_a_goal_through_the_route_keeps_what_the_correction_left_out(self):
         """Issue #383, end to end: the next conversation reads one corrected goal.
@@ -10279,7 +10831,7 @@ class AthleteEvidenceRouteTests(GatewayTestCase):
 
         _, session = self.session()
         self.assertIsNone(session["context"]["long_term_goals"])
-        self.assertIsNone(session["context"]["training_preferences"])
+        self.assertIsNone(session["context"]["training_notes"])
 
     def test_retracting_one_that_is_not_there_says_so_and_names_what_is(self):
         self.long_term_goal({"metric": "VO2max", "target": "50"})
@@ -10323,6 +10875,10 @@ class AthleteEvidenceRouteTests(GatewayTestCase):
             (
                 "training_preference_record",
                 {"topic": "重訓頻率", "statement": "五次", "sessions_per_week": 5},
+            ),
+            (
+                "training_preference_record",
+                {"topic": "減量", "statement": "少練一點", "review_on": "in two weeks"},
             ),
         )
         for kind, body in cases:
@@ -10551,13 +11107,15 @@ class AthleteEvidenceRouteTests(GatewayTestCase):
         # true when the athlete states them as when a device does, while
         # `recent_actuals` below still holds exactly one row. A group that counts a
         # session and a group that reconciles one are different questions, and only the
-        # second is what a report must stay out of.
+        # second is what a report must stay out of. weekly_training counts the same run
+        # in its week for the same reason (issue #575).
         self.assertEqual(
             {
                 "body_measurements",
                 "reported_activities",
                 "training_history",
                 "baseline_evidence",
+                "weekly_training",
                 "evidence_expectations",
                 "unknowns",
             },
@@ -10811,7 +11369,7 @@ class OneSentenceIsOneCallTests(GatewayTestCase):
         this, the week statement replaced the whole week: the athlete lost Wednesday and
         the coach lost Monday and Friday with it, then had to ask for both back.
         """
-        self.availability({"recurring": {"available_days": ["mon", "wed", "fri"]}})
+        self.availability({"recurring": {"basis": "athlete_stated", "available_days": ["mon", "wed", "fri"]}})
         answer = self.availability({"week": {"unavailable_days": ["wed"]}})
 
         self.assertEqual(2, self.calls)
@@ -10825,7 +11383,7 @@ class OneSentenceIsOneCallTests(GatewayTestCase):
 
     def test_saturday_is_free_too(self):
         """"週六也有空" adds a day without disturbing the standing week."""
-        self.availability({"recurring": {"available_days": ["mon", "wed", "fri"]}})
+        self.availability({"recurring": {"basis": "athlete_stated", "available_days": ["mon", "wed", "fri"]}})
         answer = self.availability({"week": {"available_days": ["sat"]}})
 
         self.assertEqual(
@@ -10835,7 +11393,7 @@ class OneSentenceIsOneCallTests(GatewayTestCase):
 
     def test_this_week_i_can_only_do_tuesday_and_thursday(self):
         """"這週只有二、四可以" -- the word "only" is what makes this the whole week."""
-        self.availability({"recurring": {"available_days": ["mon", "wed", "fri"]}})
+        self.availability({"recurring": {"basis": "athlete_stated", "available_days": ["mon", "wed", "fri"]}})
         answer = self.availability({"week": {"only_days": ["tue", "thu"]}})
 
         effective = answer["effective_this_week"]
@@ -10848,8 +11406,8 @@ class OneSentenceIsOneCallTests(GatewayTestCase):
 
     def test_from_now_on_i_train_tuesday_thursday_saturday(self):
         """"以後改成二四六" moves the standing week itself, not one week of it."""
-        self.availability({"recurring": {"available_days": ["mon", "wed", "fri"]}})
-        answer = self.availability({"recurring": {"available_days": ["tue", "thu", "sat"]}})
+        self.availability({"recurring": {"basis": "athlete_stated", "available_days": ["mon", "wed", "fri"]}})
+        answer = self.availability({"recurring": {"basis": "athlete_stated", "available_days": ["tue", "thu", "sat"]}})
 
         self.assertEqual(["tue", "thu", "sat"], answer["effective_this_week"]["available_days"])
         self.now = NOW + dt.timedelta(days=7)
@@ -10857,7 +11415,7 @@ class OneSentenceIsOneCallTests(GatewayTestCase):
 
     def test_two_things_came_up_in_two_turns(self):
         """Said one at a time, they compose. Said together, they would mean the same."""
-        self.availability({"recurring": {"available_days": ["mon", "wed", "fri"]}})
+        self.availability({"recurring": {"basis": "athlete_stated", "available_days": ["mon", "wed", "fri"]}})
         self.availability({"week": {"unavailable_days": ["wed"]}})
         answer = self.availability({"week": {"unavailable_days": ["fri"]}})
 
@@ -10866,7 +11424,7 @@ class OneSentenceIsOneCallTests(GatewayTestCase):
 
     def test_wednesday_is_back_on(self):
         """A day taken away and given back leaves no trace of having been taken."""
-        self.availability({"recurring": {"available_days": ["mon", "wed", "fri"]}})
+        self.availability({"recurring": {"basis": "athlete_stated", "available_days": ["mon", "wed", "fri"]}})
         self.availability({"week": {"unavailable_days": ["wed"]}})
         answer = self.availability({"week": {"available_days": ["wed"]}})
 
@@ -10970,6 +11528,10 @@ class PrePlanObservationTests(GatewayTestCase):
         # The upload alternative, named by the tool call it actually reaches.
         self.assertIn("importAthleteHistory", guidance)
         self.assertIn("CSV", guidance)
+        # Where the step-by-step page is, so the model can hand over a link rather than
+        # reconstruct Intervals' screens from memory.
+        self.assertIn("https://paceandstaystrong.com/#connect-device", guidance)
+        self.assertIn("Upload planned workouts", guidance)
 
     def test_self_reported_activity_evidence_also_counts_as_not_empty(self):
         """A session logged by hand is activity evidence too, Intervals empty or not."""
@@ -11007,6 +11569,182 @@ class PrePlanObservationTests(GatewayTestCase):
         self.assertEqual(200, status)
         self.assertIsNone(payload["pre_plan_observations"]["recent_training"])
         self.assertEqual(orchestration.training_judgment(), payload["coaching_guidance"])
+
+    def test_a_new_account_with_training_gets_a_first_plan_drafted_from_it(self):
+        """Issue #578: the first reply on a new account ended in two to five open
+        questions, and every external account without a first plan stopped there. Where
+        Intervals holds their training, the coach drafts the first plan from it as a
+        recommendation, and the one-line replies are how the athlete changes it."""
+        _, payload = self.route("session", body={"read": ["today"]}, token=TOKEN_A)
+
+        first_plan = payload["first_plan"]
+        self.assertEqual(["goal", "training_days"], first_plan["missing"])
+        self.assertEqual(
+            [
+                "Keep my current rhythm for now",
+                "I'm training for <race or distance> by <date>",
+                "I can train on <days>",
+            ],
+            first_plan["replies"],
+        )
+        self.assertIn("draft the first plan from their recent training", first_plan["use"])
+        # The questions lead; the draft beside them is a default to try now.
+        self.assertIn("Ask for what is missing as replies they can send", first_plan["use"])
+        self.assertIn("as a default they can try now: say that it is one", first_plan["use"])
+        # Confirming the drafted preview also sends this week; only a stated no drops it.
+        self.assertIn("puts this week's remaining sessions on their calendar", first_plan["use"])
+        self.assertIn("leave publish_new_workouts out unless they say not to send", first_plan["use"])
+        # Drafting is still a preview: nothing is written by reading.
+        self.assertFalse(self.state_dir.exists())
+
+    def test_the_offer_states_no_goal_or_days_on_the_athletes_behalf(self):
+        """The harmful case: a starter that names a goal, a distance or a weekday has
+        filled in what only the athlete may state. Every reply but the athlete's own
+        current rhythm is a template with a blank, and nothing outside the three keys
+        carries a value the plan could be written from."""
+        _, payload = self.route("session", body={"read": ["today"]}, token=TOKEN_A)
+
+        first_plan = payload["first_plan"]
+        self.assertEqual({"missing", "replies", "use"}, set(first_plan))
+        for reply in first_plan["replies"][1:]:
+            self.assertRegex(reply, r"<[a-z ]+>")
+        for day in ("mon", "tue", "wed", "thu", "fri", "sat", "sun"):
+            self.assertNotIn(day, first_plan["replies"][0].lower())
+        self.assertNotRegex(first_plan["replies"][0], r"\d")
+
+    def test_current_rhythm_is_not_offered_where_no_training_is_visible(self):
+        """An empty account, and a read that failed, have no rhythm to keep: offering it
+        would ask the athlete to confirm a plan written from nothing."""
+        self.fake.activities = []
+        _, empty = self.route("session", body={"read": ["today"]}, token=TOKEN_A)
+        self.fake.read_status = 500
+        _, failed = self.route("session", body={"read": ["today"]}, token=TOKEN_A)
+
+        for payload in (empty, failed):
+            self.assertNotIn("Keep my current rhythm for now", payload["first_plan"]["replies"])
+            self.assertEqual(["goal", "training_days"], payload["first_plan"]["missing"])
+        # A read that failed knows nothing either way (AGENTS.md 3): "could not read" is
+        # not "does not train", so the athlete's own answer is what the plan waits on.
+        self.assertNotIn("draft", failed["first_plan"]["use"])
+        self.assertNotIn("calendar", failed["first_plan"]["use"])
+        self.assertIn("until then neither is filled in", failed["first_plan"]["use"])
+        self.assertNotIn("New account, no activity evidence yet", failed["coaching_guidance"])
+        # A refused credential is the same unknown, not an empty account.
+        self.fake.read_status = 403
+        _, refused = self.route("session", body={"read": ["today"]}, token=TOKEN_A)
+        self.assertNotIn("draft", (refused.get("first_plan") or {}).get("use", ""))
+
+    def test_an_account_with_nothing_on_record_gets_a_conservative_draft(self):
+        """An account Intervals read successfully with no session in it, and nothing
+        self-reported, still gets a first plan on the first reply: a conservative draft
+        that says why, in the same reply as where to connect the watch."""
+        self.fake.activities = []
+        _, payload = self.route("session", body={"read": ["today"]}, token=TOKEN_A)
+
+        first_plan = payload["first_plan"]
+        self.assertEqual(["goal", "training_days"], first_plan["missing"])
+        self.assertEqual(
+            ["I'm training for <race or distance> by <date>", "I can train on <days>"],
+            first_plan["replies"],
+        )
+        self.assertIn("draft a conservative first plan", first_plan["use"])
+        self.assertIn("puts this week's remaining sessions on their calendar", first_plan["use"])
+        self.assertIn("because nothing is on record", first_plan["use"])
+        self.assertIn("where to connect their watch", first_plan["use"])
+        # The pointer it defers to arrives in this same answer.
+        self.assertIn("New account, no activity evidence yet", payload["coaching_guidance"])
+        # No template rides along: no distance, pace, count or weekday is stated for it.
+        self.assertNotRegex(first_plan["use"], r"\d")
+        for day in ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"):
+            self.assertNotIn(day, first_plan["use"].lower())
+        self.assertFalse(self.state_dir.exists())
+
+    def test_what_the_athlete_already_stated_is_not_offered_again(self):
+        """The false-positive control: an account that stated its goal and its days has
+        nothing left to ask, so no reply is offered and the first plan can be drafted."""
+        self.route(
+            "long_term_goal_record",
+            body={"metric": "半馬", "target": "2:00 in March"},
+            token=TOKEN_A,
+        )
+        _, goal_only = self.route("session", body={"read": ["today"]}, token=TOKEN_A)
+        # Days read off recent training are where the draft starts, not the athlete's
+        # answer: the line to state their own days is still offered.
+        status, _ = self.route(
+            "availability_record",
+            body={
+                "recurring": {
+                    "basis": "observed_from_training",
+                    "available_days": ["tue", "thu", "sat"],
+                }
+            },
+            token=TOKEN_A,
+        )
+        self.assertEqual(200, status)
+        _, observed = self.route("session", body={"read": ["today"]}, token=TOKEN_A)
+        status, _ = self.route(
+            "availability_record",
+            body={"recurring": {"basis": "athlete_stated", "available_days": ["tue", "thu", "sat"]}},
+            token=TOKEN_A,
+        )
+        self.assertEqual(200, status)
+        _, both = self.route("session", body={"read": ["today"]}, token=TOKEN_A)
+
+        for payload in (goal_only, observed):
+            self.assertEqual(["training_days"], payload["first_plan"]["missing"])
+            self.assertEqual(
+                ["Keep my current rhythm for now", "I can train on <days>"],
+                payload["first_plan"]["replies"],
+            )
+        self.assertEqual({"missing": []}, both["first_plan"])
+        # The status read has nothing to ask either, and still did not read the training:
+        # it sends the model to the read that drafts (review finding on PR #620).
+        _, state = self.route("state", token=TOKEN_A)
+        self.assertEqual([], state["first_plan"]["missing"])
+        self.assertIn("call startCoachSession", state["first_plan"]["use"])
+
+    def test_asking_whether_it_is_connected_offers_the_same_answers(self):
+        """"Am I connected?" on a new account is answered with the permission check, and
+        that answer ended at "connected" (issue #578). It carries the offer the status read
+        makes, reads no training to do it, and creates no store."""
+        _, state = self.route("state", token=TOKEN_A)
+        self.fake.calls.clear()
+
+        status, payload = self.route("permissions", token=TOKEN_A)
+
+        self.assertEqual(200, status, payload)
+        self.assertEqual(state["first_plan"], payload["first_plan"])
+        self.assertFalse(
+            [url for _, url in self.fake.calls if "/activities" in url or "/wellness" in url]
+        )
+        self.assertFalse(self.state_dir.exists())
+
+    def test_the_status_read_sends_the_model_to_the_read_that_drafts(self):
+        """A claude.ai run on 1.4.17 answered a plan request with this status read alone
+        and ended in questions with no plan beside them. The read still makes no provider
+        call and creates no store; its offer now sends the model to startCoachSession,
+        which reads the training and drafts the default plan the questions sit beside."""
+        _, payload = self.route("state", token=TOKEN_A)
+
+        self.assertEqual("no_plan_state", payload["status"])
+        self.assertEqual(["goal", "training_days"], payload["first_plan"]["missing"])
+        self.assertIn("Keep my current rhythm for now", payload["first_plan"]["replies"])
+        use = payload["first_plan"]["use"]
+        self.assertIn("If they asked for a plan or what to train, call startCoachSession", use)
+        self.assertIn("a default first plan they can try", use)
+        # Asking whether it is connected is not asking for a plan: the replies stay.
+        self.assertIn("Otherwise offer replies as one-line answers", use)
+        self.assertEqual([], self.fake.calls)
+        self.assertFalse(self.state_dir.exists())
+
+    def test_a_session_whose_read_failed_does_not_send_the_model_round_again(self):
+        """The false-positive control: startCoachSession's own failed read knows nothing
+        either way and must not tell the model to call startCoachSession again."""
+        self.fake.read_status = 500
+        _, payload = self.route("session", body={"read": ["today"]}, token=TOKEN_A)
+
+        self.assertNotIn("startCoachSession", payload["first_plan"]["use"])
+        self.assertIn("until then neither is filled in", payload["first_plan"]["use"])
 
     def test_a_permission_left_unticked_is_reported_on_the_first_conversation_too(self):
         """The first-use half of ``test_revoked_token_fails_explicitly...`` (issue #46).
@@ -11109,14 +11847,18 @@ class PrePlanObservationTests(GatewayTestCase):
         self.assertEqual("no_plan_state", payload["status"])
         evidence = payload["pre_plan_observations"]["athlete_evidence"]
         self.assertEqual("80 kg", evidence["long_term_goals"][0]["target"])
+        [note] = evidence["training_notes"]["notes"]
+        self.assertEqual("每週想重訓五次", note["statement"])
+        # No cycle exists yet, so a note with no review day is not due.
+        self.assertFalse(note["review_due"])
         self.assertEqual(
-            "每週想重訓五次", evidence["training_preferences"][0]["statement"]
+            {"days": None, "weekly_hours": None, "sports": None}, evidence["training_habits"]
         )
 
     def test_availability_reported_before_any_plan_is_read_back_before_asking(self):
         self.route(
             "availability_record",
-            body={"recurring": {"available_days": ["mon", "wed", "fri"]}},
+            body={"recurring": {"basis": "athlete_stated", "available_days": ["mon", "wed", "fri"]}},
             token=TOKEN_A,
         )
 
@@ -11321,6 +12063,8 @@ class EndToEndLoopTests(GatewayTestCase):
             "plan_version": current["plan_state"]["plan_version"],
             "context": current["context"],
             "change_request": change_request,
+            # This loop delivers in its own step, as an athlete who declined does.
+            "publish_new_workouts": False,
         }
         status, prepared = self.route(
             "decision_prepare", body=body, token=TOKEN_A
@@ -12551,6 +13295,8 @@ class TwoAthleteJourneyTests(GatewayTestCase):
             "plan_version": current["plan_state"]["plan_version"],
             "context": current["context"],
             "change_request": change_request,
+            # Each athlete delivers in a step of its own, as one who declined does.
+            "publish_new_workouts": False,
         }
         status, prepared = self.route(
             "decision_prepare", body=body, token=token
@@ -12633,7 +13379,10 @@ class TwoAthleteJourneyTests(GatewayTestCase):
         #    one open-effort running session -- the minimum the contract accepts.
         status, prepared_b = self.route(
             "decision_prepare",
-            body={"change_request": as_change_request(SECOND_ATHLETE_ONBOARDING)},
+            body={
+                "change_request": as_change_request(SECOND_ATHLETE_ONBOARDING),
+                "publish_new_workouts": False,
+            },
             token=TOKEN_B,
         )
         self.assertEqual(200, status, prepared_b)
@@ -12945,8 +13694,11 @@ class GatewayProviderRequestBudgetTests(GatewayTestCase):
         self.assertEqual(200, status, payload)
         self.assertEqual("passed", payload["status"])
         self.assertEqual([], payload["reconciliation"]["applied"])
+        # Sorted: a build sends its independent requests together (issue #575), so the
+        # order they reach the provider in is not part of the contract; the set is.
         self.assertEqual(
-            ["/activities", "/wellness", "/sport-settings"], self.provider_gets()
+            sorted(["/activities", "/wellness", "/pace-curves", "/sport-settings"]),
+            sorted(self.provider_gets()),
         )
 
     def test_a_plan_with_no_measured_max_hr_never_asks_for_sport_settings(self):
@@ -12965,7 +13717,40 @@ class GatewayProviderRequestBudgetTests(GatewayTestCase):
 
         self.assertEqual(200, status, payload)
         self.assertEqual("passed", payload["status"])
-        self.assertEqual(["/activities", "/wellness"], self.provider_gets())
+        self.assertEqual(
+            sorted(["/activities", "/wellness", "/pace-curves"]), sorted(self.provider_gets())
+        )
+
+    def test_a_second_session_does_not_download_the_structured_run_again(self):
+        """The gateway keeps what a structured run's file aligned to (issue #575): the
+        next session of the same owner reads the provider again, but not that file."""
+        plan = publishable_plan()
+        quality = next(s for s in plan["week"]["sessions"] if s["session_id"] == "run-quality-01")
+        quality["execution"] = {
+            "publish_supported": True, "external_id": "ev-quality-01", "delivery_state": "intervals_accepted",
+        }
+        self.seed_owner(TOKEN_A, plan=plan)
+        self.fake.sport_settings = copy.deepcopy(RUN_SPORT_SETTINGS)
+        self.fake.activities = [{
+            "id": "i9100", "type": "Run", "start_date_local": "2026-08-13T07:00:00",
+            "moving_time": 3000, "distance": 10000.0, "average_speed": 3.33,
+            "average_heartrate": 160, "paired_event_id": "ev-quality-01",
+        }]
+        # Laps under the plan's own steps: warm-up 0, the repeat's two children 1 and 2
+        # five times over, cool-down 4. Only an alignment that read is kept.
+        self.fake.files_by_activity["i9100"] = fit_fixtures.fit_file_with_laps(
+            [(0, 720, 1700, 135, 142)]
+            + [lap for _ in range(5) for lap in ((1, 360, 1000, 165, 172), (2, 120, 250, 150, 158))]
+            + [(4, 480, 1050, 140, 146)]
+        )
+
+        self.route("session", body={"read": "all"}, token=TOKEN_A)
+        first = self.provider_gets().count("/activity/i9100/file")
+        self.route("session", body={"read": "all"}, token=TOKEN_A)
+
+        self.assertEqual(1, first)
+        self.assertEqual(1, self.provider_gets().count("/activity/i9100/file"))
+        self.assertEqual(2, self.provider_gets().count("/activities"))
 
     def test_a_session_that_reconciles_still_reads_each_endpoint_once(self):
         """The rebuild reads the moved plan, not the provider, a second time."""
@@ -13004,17 +13789,23 @@ class GatewayProviderRequestBudgetTests(GatewayTestCase):
         )
         self.assertEqual(2, payload["plan_state"]["plan_version"])
         # The plan moved and the context was rebuilt against it, and none of that is
-        # visible from the provider's side: one of each endpoint, not two.
+        # visible from the provider's side: one of each endpoint, not two. The file is
+        # the structured run's original upload, read for its steps (issues #562, #575),
+        # and read last, so a pool that runs dry there has no read after it to fail. The
+        # rest go out together (issue #575), so only the set of them is the contract.
         self.assertEqual(
-            [
+            sorted([
                 "/activities",
                 "/wellness",
                 "/activity/i9100/intervals",
                 "/activity/i9100/streams",
+                "/pace-curves",
                 "/sport-settings",
-            ],
-            self.provider_gets(),
+                "/activity/i9100/file",
+            ]),
+            sorted(self.provider_gets()),
         )
+        self.assertEqual("/activity/i9100/file", self.provider_gets()[-1])
 
 
 class CarriedRecoverySignalsTests(unittest.TestCase):

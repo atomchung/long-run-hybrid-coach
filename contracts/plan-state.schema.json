@@ -50,6 +50,15 @@
           "minLength": 1,
           "description": "What this cycle will judge itself by, in the athlete's own terms. Prose, and it stays prose: the verdict is a coaching judgment. `measurement` beside it is the runnable part of the same sentence."
         },
+        "serves": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "The metric of each long-term goal this cycle serves, as the athlete's long-term goal list holds it (issue #575). Absent means the plan does not say; an empty list says the cycle serves none. A name not on that list is a warning when a change is prepared, not an error."
+        },
         "measurement": {
           "type": "object",
           "additionalProperties": false,
@@ -580,7 +589,7 @@
       ]
     },
     "sport": {
-      "description": "Which discipline a session belongs to. Only running and strength deliver today; every other sport plans, reports and reconciles with publish_supported false until its delivery representation is verified.",
+      "description": "Which discipline a session belongs to. Rest is the only sport that never delivers. A run delivers as an executable workout, every other sport as a titled calendar entry with no executable structure.",
       "enum": [
         "running",
         "strength",

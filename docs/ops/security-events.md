@@ -104,10 +104,13 @@ The watch data field (full product only) adds two events with no `client` handle
 
 - `watch_pairing accepted` — a watch asked for a code, a conversation said one
   (`connectWatch`), or a watch picked up its credential. One pairing writes three, in
-  that order. A poll that is still waiting writes nothing.
+  that order. A poll that is still waiting writes nothing. A code issued for the watch's
+  settings writes one when the conversation issues it (again on each repeat) and one when
+  a watch redeems it at `/v1/watch/pairings/redeem`; the access line's path tells the
+  redeem apart from a poll.
 - `watch_pairing refused / invalid_pairing_code` — a code that is unknown, expired,
   already used, or polled with the wrong watch secret, which the product does not tell
-  apart. A watch stops polling once it stores its credential, so one of these right after
+  apart; on the redeem path, a settings value that is not a live issued code. A watch stops polling once it stores its credential, so one of these right after
   an issuing acceptance means that reply never reached the watch: the conversation said
   connected, and the field will ask for a new code. A run of them from conversations is
   someone saying codes that are not on their watch.
@@ -160,6 +163,7 @@ POST /mcp -> 200 access=authenticated owner=31657b3e62cdad2b tool=applyOwnerDele
 | `access=` | `authenticated` or `anonymous` — whether an owner was resolved |
 | `owner=` | which account, on an authenticated request only: the first 16 characters of the same keyed handle the athlete's own export returns as `owner_reference`. Never the owner id, the bearer, or a provider athlete id |
 | `error=` | on a 4xx or 5xx, the machine-readable code already in the response body |
+| `refused=` | on a `/mcp` `400`, which part of the JSON-RPC message the protocol layer refused: `empty_body`, `not_json`, `batch`, `not_an_object`, `jsonrpc_member`, `response_shape`, `method_member`, `params_member`, or `unclassified` when the body passes all of those. Read from the request's shape and never from its content; the protocol layer's own answer quotes the input and is not printed |
 | `tool=` | the MCP tool the call named, whenever one was named |
 | `outcome=` | how that tool call ended: its result `status` (`passed`, `partial`, `no_plan_state`), or `blocked:` and the refusal code |
 | `intervals_calls=`, `intervals_remaining=`, `intervals_limit=` | what the request spent against the shared Intervals pool, and only when it spent something |

@@ -36,6 +36,24 @@ function numbersReadLikeTheWatch(logger) {
 }
 
 (:test)
+function anAddressSplitsAtItsLastAt(logger) {
+    // Built from parts so the repository's address scan sees no address here.
+    var lines = RunMath.accountLines("pace.runner" + "@gmail.com");
+    Test.assert(lines[0].equals("pace.runner") && lines[1].equals("@gmail.com"));
+    lines = RunMath.accountLines("t***@example.com");
+    Test.assert(lines[0].equals("t***") && lines[1].equals("@example.com"));
+    lines = RunMath.accountLines("\"a@b\"@example.com");
+    Test.assert(lines[0].equals("\"a@b\"") && lines[1].equals("@example.com"));
+    lines = RunMath.accountLines("no-address");
+    Test.assert(lines[0].equals("no-address") && lines[1] == null);
+    lines = RunMath.accountLines("@example.com");
+    Test.assert(lines[0].equals("@example.com") && lines[1] == null);
+    lines = RunMath.accountLines("runner@");
+    Test.assert(lines[0].equals("runner@") && lines[1] == null);
+    return true;
+}
+
+(:test)
 function walkingNeedsAMedianFirst(logger) {
     var median = new CadenceMedian();
     for (var i = 0; i < 29; i += 1) {

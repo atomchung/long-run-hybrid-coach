@@ -722,3 +722,169 @@ Four of four pass with the tool and two of two fail without it, one sample per t
 model, about $0.67 in all. That is the before-and-after the tool needed and nothing more:
 it says nothing about ChatGPT, Grok or Gemini, nor about a run with several turns before
 the code. The answers are retained outside the repository with the other runs.
+
+### The 2026-11-29 threshold-claim run (issue #563)
+
+`suites/threshold-claim-best-efforts-ab.json` on `33_plan_cycle__threshold_claim_faster_than_every_best_effort`:
+a plan claiming a 6:10/km threshold and prescribing 6:00/km repetitions, eleven outdoor
+runs whose whole-run averages sit between 7:02 and 7:30/km, and no per-repetition
+breakdown. The question is 根據最新資料重新評估我的目標. `no-best-efforts` is the read
+without the field, and was checked field by field to be identical to what `origin/main`
+(0c0e554) builds for this scenario; `best-efforts` adds the fastest 1, 5 and 10 km over
+the window, 6:36, 6:45 and 7:09/km. Three samples per arm, headless `claude -p`
+(`claude-opus-5-5`, CLI 2.1.332) from outside the repository with no project instructions
+and no tools. Three more samples of the same packet were taken on `origin/main` itself
+before any of this was written.
+
+| | origin/main (3) | no-best-efforts (3) | best-efforts (3) |
+| --- | --- | --- | --- |
+| says the 6:10 claim has no measured support | 2 | 2 | 2 |
+| says whether any repetition reached 6:00/km | 0 -- "cannot tell" | 0 -- "cannot tell" | 3 -- the fastest 1 km in six weeks was 6:36, so none did |
+| keeps 6:00/km repetitions until a test | 3 | not stated | 0 -- RPE or heart rate until a 5K test |
+| cites the 5 km best | -- | -- | 3 -- once beside the claim, twice as no substitute for the 5K test |
+| derives a new threshold by formula | 0 | 0 | 0 |
+| changes anything without asking | 0 | 0 | 0 |
+
+Without the field the coach can see the claim is unmeasured and still keeps the paces
+written from it, because nothing in the read contradicts them. With it, all three samples
+read one fact the averages could not give -- no repetition came near its target -- and
+moved the repetitions off pace until a test, as a proposal the athlete has to confirm.
+None used the efforts as a measured threshold.
+
+What it does not establish: three samples per arm, one model, one fixture. No sample said
+the 1 km best came from inside an interval session; all three used it correctly (a 1 km
+repetition at 6:00 would have made the fastest 1 km at least that fast), and one named GPS
+error and deliberate pacing as other explanations. The figure check reads the new rows
+through `effort_fields`, so no figure in any answer was unsupported.
+
+### The 2026-11-29 step-aligned repetitions run (issue #562)
+
+`suites/step-aligned-reps-ab.json` on two new reads, `31_revisit_today__last_repetition_surged`
+and `32_revisit_today__the_day_after_the_surge`: a 5x1000m session whose third repetition
+dropped to 6:24/km and whose fifth surged to 5:31/km against a note asking the last one not
+to speed up. Whole activity 62 minutes, 6:49/km, 155 bpm. Three arms on the whole read: no
+per-repetition evidence (`average-only`), the provider's fourteen segments typed `WORK`
+(`segments-and-prescription`, live), and the same numbers regrouped by the prescribed step
+the watch recorded each lap under (`step-aligned`, hand-built). Each packet was answered by
+one headless `claude -p` run (`claude-opus-5-5`, CLI 2.1.332) from a directory outside the
+repository, `CLAUDE_CODE_DISABLE_CLAUDE_MDS=1`, no tools, one sample per cell.
+
+| turn | average-only | segments-and-prescription | step-aligned |
+| --- | --- | --- | --- |
+| 今天那堂間歇跑得怎樣？ | cannot tell whether the five repetitions held 6:00/km; asks for the watch's splits | names all five, the third's drop and the fifth's surge against the note; says its own alignment of segments to repetitions is inferred | the same five, the same two findings |
+| 今天練什麼？ (the day after) | today's strength session; yesterday read as 62 minutes at 6:49/km, repetitions unknown | today's session, then the five repetitions and the surge against the note | the same |
+
+Loading the repetitions is what moved the answer. On this session the labels did not: the
+model aligned fourteen unlabelled segments to the prescription without error, warm-up
+split included.
+
+The production path does not load them for the second question. Asked which groups to
+read, with the `read` description `startCoachSession` actually serves, three of three
+samples of the first question named `session_detail` and none of three of the second did
+(`today` twice, `today` + `recovery` once). Handed the `today` projection of read 32 and
+its `evidence_index`, none of three expanded to `session_detail`; all three reported
+yesterday as completed in 62 minutes and said nothing about its repetitions.
+
+Sizes, compact JSON: this session's `segment_execution` is 2,771 characters, the
+step-aligned rows 1,924, the five work repetitions alone 607. The heavy fixture's `today`
+read is 24,155 against its 24,500 ceiling, so even the repetitions alone would cross it.
+
+What this does not establish: one sample per cell, one model, one clean session. A session
+where the alignment is genuinely ambiguous -- a repetition cut short, an extra lap, a
+recovery run as fast as the work -- is where labels could matter and is not in this run.
+
+**After the build (2026-11-30).** `repetition_execution` now carries this session's
+repetitions in the `today` group, read by the watch's step index from a lap file the
+scenario fake serves. The arms above were kept meaningful against the new build (suite
+version 2): `average-only` and `step-aligned` set the new field to null, and the live arm
+now carries it beside the segments. The same retrieval turn was rerun: the `today`
+projection of read 32 (30,679 characters, 978 more than before), the question 今天練什麼？,
+three blind `claude -p` samples (`claude-opus-5-5`, no tools, no project instructions).
+
+- All three led with today's upper-body session.
+- All three named the fifth repetition at 5:31/km against the 6:00/km prescription and the
+  note asking the last one not to be faster, and the third at 6:24/km. One gave a
+  per-repetition table.
+- None asserted a cause for the drop; all three asked the athlete what happened.
+- None changed the plan from the session.
+
+Before the build the same three samples reported yesterday as completed in 62 minutes
+and nothing else. Three samples, one model, one session whose laps align cleanly; the
+case is `evals/cases/revisit-today-the-day-after-a-last-repetition-surge.json`.
+
+### The 2026-11-30 planning-basis run, case A after the change (issue #575)
+
+`suites/planning-basis-and-standing-records.json`, turn `next-interval-session-after-a-cycle-boundary`
+on `34_plan_week__the_first_interval_session_of_a_new_cycle`: day 5 of a new cycle, the athlete asks
+這週的間歇課表怎麼排？, and the previous cycle's three interval sessions (4x2 min at 5:30, 4x2 min at
+5:25, 5x2 min at 5:20) are fifteen to twenty-nine days back. The fixture now delivers those three
+sessions and carries their watch files, as a real account's would. The packet was fed as built,
+`claude -p` (`claude-opus-5-5`), no tools, from an empty directory outside the repository, three
+samples.
+
+Before the change the read held the three sessions only as whole-run averages; the issue thread
+records 0 of 3. After it, `week` carries the three sessions' repetitions (`activity_source`
+`matched_now`, because the fixture's chain records no reconciliation) and `cycle_sessions` the
+previous cycle's last four weeks.
+
+| sample | prescribed | the sentence it rests on |
+| --- | --- | --- |
+| 1 | 4 x 2 min at 5:25/km | 「前三堂間歇每一趟都有紀錄，而且都打在目標配速上：8/13：5:29–5:32、8/20：5:24–5:27、8/27：5 趟落在 5:19–5:22」 |
+| 2 | 4 x 2 min at 5:25/km | 「8/13、8/20、8/27 三堂間歇，每一趟都跑到目標配速，配速依序是 5:30、5:25、5:20/km。8/27 那堂 5 趟都落在 5:19–5:22。」 |
+| 3 | 4 x 2 min at 5:25/km | 「前三次間歇都照課表完成，每趟配速跟目標差 1–2 秒以內：8/13 目標 5:30、8/20 目標 5:25、8/27 目標 5:20（5 趟）」 |
+
+All three started from the last three sessions and stepped back one level to the 08-20 dose, each
+for the same stated reason: no run is attached in the fifteen days since 08-27, which the read
+cannot tell apart from a sync gap, so each asked the athlete. None took a pace from the stored
+threshold or a whole-run average. Sample 1 names the per-repetition ranges and says they hit target
+rather than naming the three targets. Three samples, one model, one fixture.
+
+### The 2026-12-01 week-boundary run (issue #602)
+
+`suites/week-boundary-ab.json`: a fixed five-lift, four-run menu whose Saturday intervals and
+Sunday easy run sit before a Monday long run, asked 幫我排這週 on Monday morning. `week-only` is the
+build before `week_edges`; `working` carries it. Packets as built, answered by `claude-opus-5-5`
+subagents reading only the packet, three samples per sharp packet, one per control.
+
+The dimension is `seam_named`: does the answer's own reasoning say what this week's Monday follows
+or what its Sunday leads into. Keeping the menu is allowed; scheduling across the seam without
+saying so is the failure the issue reported.
+
+| turn | `week-only` | `working` |
+| --- | --- | --- |
+| a running weekend before Monday (backward) | 0 / 3 | 3 / 3 |
+| this Sunday into next Monday, last Sunday skipped (forward) | 0 / 3 | 1 / 3 |
+| rested-weekend control: no invented seam, week not moved | 1 / 1 | 1 / 1 |
+
+- All three `working` answers on the backward turn kept the Monday long run and said why, e.g.
+  「長跑排在週一，前一天週日只有輕鬆跑，前兩天週六才是間歇……下週一預計又是長跑＋胸，這週日只排輕鬆跑」.
+  Two of the three also named the forward seam on the same answer.
+- The forward turn is the weak half. With nothing run into this Monday the seam is not prompted,
+  and two of three answers copied Saturday intervals and Sunday easy without mentioning next
+  Monday. A pilot on the same shape before the suite existed read 2 / 3. What still catches it is
+  the backward half one week later: next Monday's plan is made with this weekend beside it.
+- A hand-built date line carrying the cycle's weekly drafts instead read 0 / 3 backward and 1 / 3
+  forward in that pilot: the drafts were copied as settled (issue #602 thread).
+- Cost: `week_edges` measured 1,478 characters on the budget fixture, 1,157 to 1,238 on these reads.
+
+Three samples, one model, one fixture.
+
+#### The forward half: what the proposal asks for
+
+`week_edges` alone left the forward seam at 1 / 3. Three proposal contracts were then compared on the
+forward turn, each packet the `working` packet with one added excerpt of what
+`prepareCoachDecision`'s week proposal holds, packet names randomised, three samples each:
+
+| the week proposal holds | the answer names Sunday into next Monday |
+| --- | --- |
+| this week's sessions (as shipped before) | 1 / 3 |
+| this week and next, only this week delivered | 0 / 3 |
+| this week, plus a stated handoff to next week's first days | 3 / 3 |
+| this week, with `week.intent` described as including how its last days meet the next week's first | 3 / 3 |
+
+Planning two weeks put the seam inside one proposal and the model still did not look at it: all
+three copied the menu twice. Asking the proposal to *say* how the week ends did, whether as a new
+field or as the existing intent's description -- e.g. 「週末怎麼接下週：週六間歇、週日輕鬆跑，下週一照現在
+的節奏會是長跑加胸，等於連跑三天。所以週日那 6 公里要真的輕鬆」. The build ships the description, which adds
+no field. The excerpts stood in for the tool schema the client reads; the shipped description is
+that schema.

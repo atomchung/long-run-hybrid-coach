@@ -509,6 +509,14 @@ read-back for deployment — see
 [`docs/ops/verify-production-status.md`](docs/ops/verify-production-status.md)
 before either trusting or doubting a deploy status secondhand.
 
+### Submissions and promotion are recorded in the GTM repository
+
+How to submit to a directory belongs here, in `docs/distribution/`. What was
+actually submitted, what reviewers sent back, where each listing stands, and the
+promotion work live in the owner's private GTM repository,
+`~/Side_project/garmin-coach-loop-venture`: `gtm/distribution-ledger.md` for the
+current status of every channel, and `applications/` for one record per submission.
+
 ## Verification
 
 Run:

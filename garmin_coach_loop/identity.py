@@ -1240,6 +1240,12 @@ def activity_report(db_path: Path | str, *, since: str | None = None) -> dict[st
 # conversation (which binds it to the owner of that conversation), and the watch, polling
 # with a secret only it knows, receives a write-only device credential. Only keyed
 # fingerprints of the code, the secret and the credential are stored.
+#
+# The other direction ends in the same credential: the conversation issues a code, the
+# athlete pastes it into the field's settings in the Connect IQ app, and the watch redeems
+# it in the background. Such a code is bound to its owner from the start and is redeemed by
+# the code alone, so it lives under fingerprints of its own domain ("phone-code"): the
+# watch's poll never finds it, and a conversation saying it back never finds it either.
 
 WATCH_CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTVWXYZ"
 WATCH_CODE_LENGTH = 8
@@ -1249,6 +1255,9 @@ WATCH_PAIRING_INVALID = "invalid"
 _WATCH_SECRET_MIN = 32
 _WATCH_SECRET_MAX = 256
 _WATCH_PAIRING_RETAIN = dt.timedelta(days=1)
+# What a code issued for the phone settings stores where a watch secret's fingerprint goes.
+# It is never a fingerprint, so no secret can match it.
+_PHONE_PAIRING = "phone-settings"
 
 
 @dataclass(frozen=True)
@@ -1444,25 +1453,195 @@ def redeem_watch_pairing(
             owner_id, account_label = row[2], row[3]
             if owner_id is None:
                 return WatchRedeemResult(WATCH_PAIRING_PENDING)
-            credential = secrets.token_urlsafe(32)
-            connection.execute("DELETE FROM watch_devices WHERE owner_id = ?", (owner_id,))
-            connection.execute(
-                "INSERT INTO watch_devices (credential_fingerprint, owner_id, created_at,"
-                " last_seen_at, account_label, pairing_fingerprint) VALUES (?, ?, ?, ?, ?, ?)",
-                (
-                    _domain_fingerprint("credential", credential, hmac_key=hmac_key),
-                    owner_id,
-                    stamp,
-                    stamp,
-                    account_label,
-                    code_fingerprint,
-                ),
+            return _issue_watch_credential(
+                connection, owner_id, account_label, code_fingerprint, stamp, hmac_key=hmac_key
             )
-            connection.execute(
-                "UPDATE watch_pairings SET consumed_at = ? WHERE code_fingerprint = ?",
-                (stamp, code_fingerprint),
+    except sqlite3.Error as exc:
+        raise IdentityError(f"identity registry write failed: {exc}") from exc
+
+
+def _issue_watch_credential(
+    connection: sqlite3.Connection,
+    owner_id: str,
+    account_label: str | None,
+    code_fingerprint: str,
+    stamp: str,
+    *,
+    hmac_key: bytes,
+) -> WatchRedeemResult:
+    """Mint the device credential for a pairing, inside the caller's write transaction.
+
+    It replaces any credential this owner's earlier watch held (one watch per owner) and
+    consumes the pairing, so the same pairing never yields a second credential.
+    """
+    credential = secrets.token_urlsafe(32)
+    connection.execute("DELETE FROM watch_devices WHERE owner_id = ?", (owner_id,))
+    connection.execute(
+        "INSERT INTO watch_devices (credential_fingerprint, owner_id, created_at,"
+        " last_seen_at, account_label, pairing_fingerprint) VALUES (?, ?, ?, ?, ?, ?)",
+        (
+            _domain_fingerprint("credential", credential, hmac_key=hmac_key),
+            owner_id,
+            stamp,
+            stamp,
+            account_label,
+            code_fingerprint,
+        ),
+    )
+    connection.execute(
+        "UPDATE watch_pairings SET consumed_at = ? WHERE code_fingerprint = ?",
+        (stamp, code_fingerprint),
+    )
+    return WatchRedeemResult(WATCH_PAIRING_ISSUED, credential, account_label)
+
+
+def _phone_code(owner_id: str, created: str, *, hmac_key: bytes) -> str:
+    """The code a phone-settings pairing issued at ``created`` carries.
+
+    Derived rather than stored, so the registry keeps only its fingerprint and the same
+    pairing still answers with the same code when it is asked for again. Uniform over the
+    alphabet: bytes past the largest multiple of its size are skipped.
+    """
+    limit = 256 - 256 % len(WATCH_CODE_ALPHABET)
+    code = ""
+    counter = 0
+    while len(code) < WATCH_CODE_LENGTH:
+        digest = hmac.new(
+            bytes(hmac_key),
+            f"watch-pairing:phone-code-seed:{counter}:{owner_id}:{created}".encode("utf-8"),
+            hashlib.sha256,
+        ).digest()
+        for byte in digest:
+            if byte < limit and len(code) < WATCH_CODE_LENGTH:
+                code += WATCH_CODE_ALPHABET[byte % len(WATCH_CODE_ALPHABET)]
+        counter += 1
+    return code
+
+
+def issue_phone_pairing(
+    db_path: Path | str,
+    owner_id: str,
+    *,
+    hmac_key: bytes,
+    account_label: str | None = None,
+    now: dt.datetime | None = None,
+    ttl_seconds: int = 86_400,
+) -> str | None:
+    """The code this owner pastes into the watch field's settings, or ``None`` for an
+    owner that does not exist.
+
+    One such code is live per owner at a time: asked again while it is unexpired and no
+    watch has redeemed it, this answers the same code, with ``account_label`` brought up to
+    date. Once it is redeemed or expired, the next ask issues a new one. Only the code's
+    fingerprint is stored; the code is derived again from the owner and the moment it was
+    issued. Pairings that expired more than a day ago are deleted here, as on a watch's
+    code request.
+    """
+    if not isinstance(owner_id, str) or not owner_id:
+        return None
+    if account_label is not None and not isinstance(account_label, str):
+        raise IdentityError("account_label must be a string")
+    if not isinstance(ttl_seconds, int) or isinstance(ttl_seconds, bool) or ttl_seconds <= 0:
+        raise IdentityError("ttl_seconds must be a positive integer")
+    if not isinstance(hmac_key, (bytes, bytearray)) or not bytes(hmac_key):
+        raise IdentityError("token fingerprint key must be non-empty bytes")
+    moment = _watch_time(now)
+    stamp = _watch_stamp(moment)
+    cutoff = _watch_stamp(moment - _WATCH_PAIRING_RETAIN)
+    try:
+        with _write_transaction(db_path) as connection:
+            # The same sweep a watch's code request runs, so an account that only ever
+            # pairs from the phone does not leave expired codes and labels behind.
+            connection.execute("DELETE FROM watch_pairings WHERE expires_at < ?", (cutoff,))
+            if connection.execute(
+                "SELECT 1 FROM owners WHERE owner_id = ?", (owner_id,)
+            ).fetchone() is None:
+                return None
+            live = connection.execute(
+                "SELECT code_fingerprint, created_at FROM watch_pairings"
+                " WHERE owner_id = ? AND secret_fingerprint = ? AND consumed_at IS NULL"
+                " AND expires_at > ? ORDER BY created_at DESC LIMIT 1",
+                (owner_id, _PHONE_PAIRING, stamp),
+            ).fetchone()
+            if live is not None:
+                code = _phone_code(owner_id, str(live[1]), hmac_key=hmac_key)
+                if hmac.compare_digest(
+                    str(live[0]), _domain_fingerprint("phone-code", code, hmac_key=hmac_key)
+                ):
+                    connection.execute(
+                        "UPDATE watch_pairings SET account_label = ? WHERE code_fingerprint = ?",
+                        (account_label, live[0]),
+                    )
+                    return code
+                # Issued under another key: it can no longer be told, so it is retired.
+                connection.execute(
+                    "UPDATE watch_pairings SET consumed_at = ? WHERE code_fingerprint = ?",
+                    (stamp, live[0]),
+                )
+            expires = _watch_stamp(moment + dt.timedelta(seconds=ttl_seconds))
+            for offset in range(8):
+                created = _watch_stamp(moment + dt.timedelta(microseconds=offset))
+                code = _phone_code(owner_id, created, hmac_key=hmac_key)
+                cursor = connection.execute(
+                    "INSERT OR IGNORE INTO watch_pairings (code_fingerprint, secret_fingerprint,"
+                    " created_at, expires_at, owner_id, claimed_at, account_label)"
+                    " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        _domain_fingerprint("phone-code", code, hmac_key=hmac_key),
+                        _PHONE_PAIRING,
+                        created,
+                        expires,
+                        owner_id,
+                        created,
+                        account_label,
+                    ),
+                )
+                if cursor.rowcount == 1:
+                    return code
+            raise IdentityError("could not allocate a pairing code")
+    except sqlite3.Error as exc:
+        raise IdentityError(f"identity registry write failed: {exc}") from exc
+
+
+def redeem_phone_pairing(
+    db_path: Path | str,
+    code: str,
+    *,
+    hmac_key: bytes,
+    now: dt.datetime | None = None,
+) -> WatchRedeemResult:
+    """What a watch redeeming a code from its settings is told: ``issued`` or ``invalid``.
+
+    ``issued`` mints the same device credential a polled pairing does, with the same
+    replacement of this owner's earlier watch. Unknown, expired and already-redeemed codes,
+    and a code a watch showed rather than one the conversation issued, are the same
+    ``invalid``.
+    """
+    invalid = WatchRedeemResult(WATCH_PAIRING_INVALID)
+    normalized = _normalize_watch_code(code)
+    if normalized is None:
+        return invalid
+    moment = _watch_time(now)
+    stamp = _watch_stamp(moment)
+    code_fingerprint = _domain_fingerprint("phone-code", normalized, hmac_key=hmac_key)
+    try:
+        with _write_transaction(db_path) as connection:
+            row = connection.execute(
+                "SELECT secret_fingerprint, expires_at, owner_id, account_label, consumed_at"
+                " FROM watch_pairings WHERE code_fingerprint = ?",
+                (code_fingerprint,),
+            ).fetchone()
+            if (
+                row is None
+                or row[0] != _PHONE_PAIRING
+                or str(row[1]) <= stamp
+                or row[2] is None
+                or row[4] is not None
+            ):
+                return invalid
+            return _issue_watch_credential(
+                connection, str(row[2]), row[3], code_fingerprint, stamp, hmac_key=hmac_key
             )
-            return WatchRedeemResult(WATCH_PAIRING_ISSUED, credential, account_label)
     except sqlite3.Error as exc:
         raise IdentityError(f"identity registry write failed: {exc}") from exc
 

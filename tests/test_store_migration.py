@@ -304,7 +304,7 @@ class HandoffSealTests(MigrationTestCase):
         with self.assertRaises(StateStoreError):
             athlete_evidence.record_availability(
                 state_dir,
-                recurring={"available_days": ["mon"], "unavailable_days": []},
+                recurring={"basis": "athlete_stated", "available_days": ["mon"], "unavailable_days": []},
                 week=None,
                 timezone_name="Asia/Taipei",
             )

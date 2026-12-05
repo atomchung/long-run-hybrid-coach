@@ -1,3 +1,10 @@
 <resources>
-    <string id="AppName">Long Run Hybrid Coach</string>
+    <string id="AppName">PacePal Run</string>
+    <string id="SignUpTitle">No Intervals.icu account yet? Sign up, then connect Garmin in its settings</string>
+    <string id="ConnectorTitle">Connector URL to add in Claude</string>
+    <string id="SetupTitle">Full setup steps</string>
+    <string id="PairingCodeTitle">Pairing code</string>
+    <string id="PairingCodePrompt">Fastest: turn on "Show pairing code on the watch", open Run and tell Coach the code the watch shows. Or paste here the code Coach gives you in the conversation.</string>
+    <string id="ShowCodeTitle">Show pairing code on the watch</string>
+    <string id="VersionTitle">Version on the watch</string>
 </resources>

@@ -11,9 +11,11 @@ from garmin_coach_loop.identity import (
     claim_watch_pairing,
     delete_owner_identity,
     forget_watch_devices,
+    issue_phone_pairing,
     lookup_or_create_owner,
     owner_for_watch_credential,
     owner_identity_row_counts,
+    redeem_phone_pairing,
     redeem_watch_pairing,
     start_watch_pairing,
     token_fingerprint,
@@ -271,6 +273,122 @@ class WatchPairingTests(unittest.TestCase):
         self.assertEqual("t***@gmail.com", device["account_label"])
         forget_watch_devices(self.db_path, self.owner)
         self.assertIsNone(watch_device(self.db_path, self.owner))
+
+
+class PhonePairingTests(unittest.TestCase):
+    """A code the conversation issues and the watch redeems from its settings."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.db_path = Path(self._tmp.name) / "identity.db"
+        self.owner = lookup_or_create_owner(self.db_path, "intervals", "i1")
+        self.other = lookup_or_create_owner(self.db_path, "intervals", "i2")
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def issue(self, owner=None, now=T0, label="t***@gmail.com", ttl=86_400):
+        return issue_phone_pairing(self.db_path, owner or self.owner, hmac_key=HMAC_KEY,
+                                   account_label=label, now=now, ttl_seconds=ttl)
+
+    def redeem(self, code, now=at(60)):
+        return redeem_phone_pairing(self.db_path, code, hmac_key=HMAC_KEY, now=now)
+
+    def rows(self, table):
+        with sqlite3.connect(self.db_path) as connection:
+            return connection.execute(f"SELECT * FROM {table}").fetchall()
+
+    def test_an_issued_code_redeems_to_this_owners_credential_once(self):
+        code = self.issue()
+        self.assertEqual(8, len(code))
+        self.assertTrue(all(ch in "23456789ABCDEFGHJKMNPQRSTVWXYZ" for ch in code))
+        result = self.redeem(code.lower()[:4] + " " + code[4:])
+        self.assertEqual(("issued", "t***@gmail.com"), (result.status, result.account_label))
+        self.assertEqual(self.owner, owner_for_watch_credential(
+            self.db_path, result.credential, hmac_key=HMAC_KEY, now=at(70)))
+        self.assertEqual("invalid", self.redeem(code, now=at(80)).status)
+        self.assertEqual("t***@gmail.com", watch_device(self.db_path, self.owner)["account_label"])
+
+    def test_asked_again_before_it_is_redeemed_it_is_the_same_code(self):
+        code = self.issue()
+        self.assertEqual(code, self.issue(now=at(600), label="x***@example.com"))
+        # The label is the one from the latest ask; the code is still one row.
+        self.assertEqual(1, len(self.rows("watch_pairings")))
+        self.assertEqual("x***@example.com", self.redeem(code, now=at(700)).account_label)
+        # Redeemed, the next ask is a new code.
+        self.assertNotEqual(code, self.issue(now=at(800)))
+        # Two owners never share one.
+        self.assertNotEqual(self.issue(now=at(800)), self.issue(owner=self.other, now=at(800)))
+
+    def test_an_expired_code_is_invalid_and_the_next_ask_is_new(self):
+        code = self.issue(ttl=600)
+        self.assertEqual("invalid", self.redeem(code, now=at(600)).status)
+        fresh = self.issue(now=at(601), ttl=600)
+        self.assertNotEqual(code, fresh)
+        self.assertEqual("issued", self.redeem(fresh, now=at(700)).status)
+
+    def test_the_two_directions_never_take_each_others_codes(self):
+        phone = self.issue()
+        # A watch polling with a secret, or a conversation saying it back, finds nothing.
+        self.assertEqual("invalid", redeem_watch_pairing(
+            self.db_path, phone, SECRET, hmac_key=HMAC_KEY, now=at(10)).status)
+        self.assertFalse(claim_watch_pairing(self.db_path, phone, self.owner, hmac_key=HMAC_KEY, now=at(10)))
+        shown = start_watch_pairing(self.db_path, SECRET, hmac_key=HMAC_KEY, now=T0)
+        self.assertTrue(claim_watch_pairing(self.db_path, shown, self.owner, hmac_key=HMAC_KEY, now=at(10)))
+        # A code a watch showed is not one the phone path redeems, claimed or not.
+        self.assertEqual("invalid", self.redeem(shown, now=at(20)).status)
+        self.assertEqual("issued", self.redeem(phone, now=at(30)).status)
+
+    def test_redeeming_retires_the_watch_this_owner_paired_before(self):
+        shown = start_watch_pairing(self.db_path, SECRET, hmac_key=HMAC_KEY, now=T0)
+        claim_watch_pairing(self.db_path, shown, self.owner, hmac_key=HMAC_KEY, now=at(10))
+        first = redeem_watch_pairing(self.db_path, shown, SECRET, hmac_key=HMAC_KEY, now=at(20)).credential
+        second = self.redeem(self.issue(now=at(30)), now=at(40)).credential
+        self.assertIsNone(owner_for_watch_credential(self.db_path, first, hmac_key=HMAC_KEY, now=at(50)))
+        self.assertEqual(self.owner, owner_for_watch_credential(
+            self.db_path, second, hmac_key=HMAC_KEY, now=at(50)))
+        self.assertEqual(1, len(self.rows("watch_devices")))
+
+    def test_nothing_raw_is_stored(self):
+        code = self.issue()
+        credential = self.redeem(code).credential
+        stored = repr(self.rows("watch_pairings") + self.rows("watch_devices"))
+        for raw in (code, credential):
+            self.assertNotIn(raw, stored)
+
+    def test_what_is_not_a_live_code_is_invalid_alike(self):
+        self.issue()
+        for value in (None, "", "TEST1234", "ZZZZ2222", "not a code", 12345678, "K7P4QX9A" * 5):
+            with self.subTest(value=value):
+                self.assertEqual("invalid", self.redeem(value).status)
+        self.assertEqual([], self.rows("watch_devices"))
+
+    def test_an_owner_that_does_not_exist_gets_no_code(self):
+        self.assertIsNone(self.issue(owner="no-such-owner"))
+        self.assertEqual([], self.rows("watch_pairings"))
+
+    def test_a_key_rotation_retires_the_code_it_can_no_longer_tell(self):
+        code = self.issue()
+        fresh = issue_phone_pairing(self.db_path, self.owner, hmac_key=b"another-fingerprint-key-11111111",
+                                    now=at(60))
+        self.assertNotEqual(code, fresh)
+        self.assertEqual(2, len(self.rows("watch_pairings")))
+        self.assertEqual("invalid", self.redeem(code, now=at(70)).status)
+
+    def test_asking_sweeps_codes_that_expired_more_than_a_day_ago(self):
+        self.issue(ttl=600)
+        self.issue(owner=self.other, now=at(3600), ttl=600)
+        self.assertEqual(2, len(self.rows("watch_pairings")))
+        # A day after the first expired, an ask from either account clears it with its label.
+        self.issue(owner=self.other, now=at(600 + 86_400 + 1), ttl=600)
+        remaining = self.rows("watch_pairings")
+        self.assertEqual(2, len(remaining))
+        self.assertNotIn(self.owner, [row[4] for row in remaining])
+
+    def test_forgetting_the_watch_forgets_an_unredeemed_code(self):
+        code = self.issue()
+        forget_watch_devices(self.db_path, self.owner)
+        self.assertEqual("invalid", self.redeem(code).status)
 
 
 if __name__ == "__main__":

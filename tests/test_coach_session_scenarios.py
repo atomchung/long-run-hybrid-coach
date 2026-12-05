@@ -148,10 +148,10 @@ def _resolve(value: Any, segments: list[str]) -> bool:
 def _evidence_root(response: dict[str, Any] | None) -> dict[str, Any] | None:
     """The object an eval case's ``evidence_fields`` are read against.
 
-    A case path is a context path, a ``plan.``-prefixed PlanState path, or a
-    ``pre_plan_observations.``-prefixed one -- the same three-way split ``test_evals.py``
-    resolves against three schemas -- so they are joined here into the one object a coach
-    actually has in hand after the read.
+    A case path is a context path, a ``plan.``-prefixed PlanState path, a
+    ``pre_plan_observations.``-prefixed one, or a ``watch_run.``-prefixed one -- the same
+    split ``test_evals.py`` resolves against one schema each -- so they are joined here
+    into the one object a coach actually has in hand after the read.
 
     A ``no_plan_state`` read has no context and no plan, and is still a read a case can be
     answered from: it is the only one the first plan is authored from. Its observations go
@@ -168,6 +168,8 @@ def _evidence_root(response: dict[str, Any] | None) -> dict[str, Any] | None:
     root["plan"] = (response.get("plan_state") or {}).get("current_plan")
     if observations is not None:
         root["pre_plan_observations"] = observations
+    if "watch_run" in response:
+        root["watch_run"] = response["watch_run"]
     return root
 
 
@@ -247,7 +249,8 @@ class CoachSessionScenarioTests(unittest.TestCase):
                 self.assertEqual(
                     sorted(before), sorted(after),
                     f"{scenario.name}: the context gained or lost a field. A new field is "
-                    f"paid for out of the budget in test_context_budget.py. {FIX}",
+                    f"budgeted in test_context_budget.py and fits the reads it lands in "
+                    f"(test_context_view.READ_CEILINGS). {FIX}",
                 )
 
     def test_the_decision_the_read_made_is_unchanged(self):

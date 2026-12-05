@@ -38,9 +38,9 @@ SKILL = ROOT / ".agents" / "skills" / "garmin-coach-loop"
 # The release candidate this repository currently carries.
 FULL_PROFILE = product_profiles.get_profile("hybrid")
 TRAINING_PROFILE = product_profiles.get_profile("training")
-RELEASE_CANDIDATE_VERSION = "1.4.11"
+RELEASE_CANDIDATE_VERSION = "1.4.20"
 # The Plugin entry's candidate, numbered on its own (AGENTS.md "Version numbers").
-PLUGIN_RELEASE_CANDIDATE_VERSION = "1.4.11"
+PLUGIN_RELEASE_CANDIDATE_VERSION = "1.4.20"
 
 # What the catalogue is, at that version.
 RELEASE_CANDIDATE_TOOL_COUNT = FULL_PROFILE.tool_count
@@ -54,7 +54,7 @@ RELEASE_CANDIDATE_TOOL_CATALOGUE_SHA256 = FULL_PROFILE.tool_catalogue_sha256
 # a reviewer approved are no longer the bytes being served.
 RELEASE_CANDIDATE_INSTRUCTIONS_SHA256 = FULL_PROFILE.instructions_sha256
 RELEASE_CANDIDATE_SKILL_SHA256 = (
-    "3aa07f88d621629e0d49f8e01c357395c6b4b09bd6127d3c2a94d5d1b7ae9261"
+    "f2b16b1a3b8fd530cd10991b5d46e3279f49348a8b538653a2e15342b1885cce"
 )
 
 # The Plugin entry: the surface a deployment with health data off serves, which is

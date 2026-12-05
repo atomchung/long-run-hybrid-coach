@@ -5,8 +5,9 @@
   "now": "2026-08-13T00:00:00+00:00",
   "provider_requests": [
     "GET /activities?oldest=2026-07-03&newest=2026-08-13",
-    "GET /wellness?oldest=2026-07-03&newest=2026-08-13",
-    "GET /sport-settings"
+    "GET /pace-curves?type=Run&curves=r.2026-07-03.2026-08-13",
+    "GET /sport-settings",
+    "GET /wellness?oldest=2026-07-03&newest=2026-08-13"
   ],
   "raised": null,
   "response": {
@@ -181,6 +182,19 @@
           "window_start": "2026-07-03"
         }
       ],
+      "best_efforts": {
+        "effort_fields": [
+          "distance_m",
+          "pace_sec_per_km",
+          "date",
+          "activity_id",
+          "recorded_indoors"
+        ],
+        "efforts": [],
+        "source": "intervals-icu-api",
+        "window_end": "2026-08-13",
+        "window_start": "2026-07-03"
+      },
       "body_measurements": null,
       "constraints": {
         "availability_source": null,
@@ -277,6 +291,7 @@
           "activity": null,
           "activity_evidence": "none_found",
           "cost": "moderate",
+          "cycle_start": "2026-08-10",
           "date": "2026-08-10",
           "match_status": "completed",
           "planned_minutes": 55,
@@ -289,6 +304,7 @@
           "activity": null,
           "activity_evidence": "none_found",
           "cost": "easy",
+          "cycle_start": "2026-08-10",
           "date": "2026-08-11",
           "match_status": "completed",
           "planned_minutes": 56,
@@ -301,6 +317,7 @@
           "activity": null,
           "activity_evidence": "none_found",
           "cost": "easy",
+          "cycle_start": "2026-08-10",
           "date": "2026-08-12",
           "match_status": "completed",
           "planned_minutes": 20,
@@ -333,7 +350,8 @@
         "measurement_protocol": "Repeat the same controlled 5K route in comparable conditions at Day 0 and Day 28",
         "plan_id": "fixture-plan-001",
         "plan_version": 1,
-        "primary_goal": "threshold — improve repeatable 5K performance while maintaining lower-body strength"
+        "primary_goal": "threshold — improve repeatable 5K performance while maintaining lower-body strength",
+        "serves": null
       },
       "long_term_goals": null,
       "measurement_evidence": null,
@@ -395,6 +413,7 @@
         "window_end": "2026-08-13",
         "window_start": "2026-07-03"
       },
+      "other_activities": null,
       "privacy": {
         "contains_connection_state": false,
         "contains_credentials": false,
@@ -455,6 +474,21 @@
           "source": "coach-loop-state-store"
         }
       ],
+      "step_execution": {
+        "row_fields": [
+          "pass",
+          "timer_sec",
+          "distance_m",
+          "pace_sec_per_km",
+          "average_hr",
+          "max_hr"
+        ],
+        "sessions": [],
+        "source": "intervals-icu-api",
+        "unreadable": [],
+        "window_end": "2026-08-13",
+        "window_start": "2026-07-03"
+      },
       "strength_execution": {
         "sessions": [
           {
@@ -525,6 +559,11 @@
       "subjective_states": null,
       "timezone": "Asia/Taipei",
       "training_breaks": null,
+      "training_habits": {
+        "days": null,
+        "sports": null,
+        "weekly_hours": null
+      },
       "training_history": {
         "earliest_observed_month": "2026-08",
         "months": [
@@ -563,7 +602,7 @@
         "source": "athlete_reported",
         "truncated": false
       },
-      "training_preferences": null,
+      "training_notes": null,
       "unknowns": [
         "available_days_not_confirmed",
         "session_minutes_not_confirmed",
@@ -571,9 +610,94 @@
         "sleep_data_unavailable",
         "hrv_data_unavailable",
         "resting_hr_unavailable",
-        "recovery_signals: the connected account holds no recovery readings for this window and none were supplied; recent recovery state unverified",
+        "recovery_signals: no device recovery readings from the connected account or the athlete for this window",
         "segment_execution: no per-segment execution available; recent quality sessions readable only as whole-session averages"
-      ]
+      ],
+      "week_edges": {
+        "after": [
+          {
+            "date": "2026-08-17",
+            "latest_same_weekday": {
+              "date": "2026-08-10",
+              "prescribed": [
+                {
+                  "body_stress": "full",
+                  "cost": "moderate",
+                  "session_id": "strength-full-01",
+                  "sport": "strength"
+                }
+              ]
+            },
+            "prescribed": null,
+            "weekday": "mon"
+          },
+          {
+            "date": "2026-08-18",
+            "latest_same_weekday": {
+              "date": "2026-08-11",
+              "prescribed": [
+                {
+                  "body_stress": "lower",
+                  "cost": "easy",
+                  "session_id": "run-easy-01",
+                  "sport": "running"
+                }
+              ]
+            },
+            "prescribed": null,
+            "weekday": "tue"
+          }
+        ],
+        "before": [
+          {
+            "date": "2026-08-07",
+            "prescribed": null,
+            "recorded": [],
+            "weekday": "fri"
+          },
+          {
+            "date": "2026-08-08",
+            "prescribed": null,
+            "recorded": [],
+            "weekday": "sat"
+          },
+          {
+            "date": "2026-08-09",
+            "prescribed": null,
+            "recorded": [],
+            "weekday": "sun"
+          }
+        ]
+      },
+      "weekly_training": {
+        "provider_weeks_from": "2026-07-06",
+        "row_fields": [
+          "week_start",
+          "sport",
+          "sessions",
+          "minutes",
+          "sessions_missing_minutes"
+        ],
+        "rows": [
+          [
+            "2026-08-10",
+            "strength",
+            1,
+            null,
+            1
+          ],
+          [
+            "2026-08-03",
+            "strength",
+            1,
+            null,
+            1
+          ]
+        ],
+        "unmapped_rows": [],
+        "window_end": "2026-08-13",
+        "window_start": "2026-07-06"
+      }
     },
     "context_id": "ctx-20260813-080000",
     "delivery": {
@@ -1106,7 +1230,7 @@
       "sleep_data_unavailable",
       "hrv_data_unavailable",
       "resting_hr_unavailable",
-      "recovery_signals: the connected account holds no recovery readings for this window and none were supplied; recent recovery state unverified",
+      "recovery_signals: no device recovery readings from the connected account or the athlete for this window",
       "segment_execution: no per-segment execution available; recent quality sessions readable only as whole-session averages"
     ],
     "validation": {

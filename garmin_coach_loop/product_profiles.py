@@ -27,6 +27,7 @@ class ProductProfile:
     tool_count: int
     tool_catalogue_sha256: str
     instructions_sha256: str
+    training_judgment_sha256: str
 
     def effective_health_data(self, override: bool | None = None) -> bool:
         return self.health_data if override is None else override
@@ -50,4 +51,5 @@ def get_profile(product: str) -> ProductProfile:
         submission_packet=config.SUBMISSION_PACKET, tool_count=config.TOOL_COUNT,
         tool_catalogue_sha256=config.TOOL_CATALOGUE_SHA256,
         instructions_sha256=config.INSTRUCTIONS_SHA256,
+        training_judgment_sha256=config.TRAINING_JUDGMENT_SHA256,
     )

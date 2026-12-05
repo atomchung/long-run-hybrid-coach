@@ -58,7 +58,8 @@ class IndependentCoachTests(unittest.TestCase):
         for product, gateway in self.gateways.items():
             owner = self.owners[product]
             prepared = gateway.prepare_initialization(
-                owner, TOKEN_A, {"initialization_request": initialization_request()}
+                owner, TOKEN_A,
+                {"initialization_request": initialization_request(), "publish_new_workouts": False},
             )
             other = self.gateways["training" if product == "hybrid" else "hybrid"]
             other_owner = self.owners[other.config.product]

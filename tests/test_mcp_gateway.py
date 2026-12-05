@@ -33,6 +33,8 @@ from garmin_coach_loop import (
     mcp_transport,
     orchestration,
     owner_data,
+    product_identity,
+    request_events,
     security_log,
     token_envelope,
 )
@@ -59,6 +61,7 @@ from garmin_coach_loop.identity import (
     lookup_or_create_owner,
     owner_for_fingerprint,
     owner_for_provider_athlete,
+    record_token_fingerprint,
     token_fingerprint,
 )
 from garmin_coach_loop.mcp_transport import (
@@ -102,6 +105,9 @@ from test_gateway import (
     UNKNOWN_TOKEN,
     WEEKLY_CHANGE,
     GatewayTestCase,
+    as_change_request,
+    athlete_profile,
+    onboarding,
     load,
     publishable_plan,
     recovery_signals_upload,
@@ -457,6 +463,47 @@ class McpAuthenticationTests(McpTestCase):
         status, payload = self.call("GET", "/mcp", token=TOKEN_A)
         self.assertEqual(405, status)
         self.assertEqual("method_not_allowed", payload["error"])
+
+    def test_a_get_without_a_token_names_the_setup_guide(self):
+        """The address pasted into a browser or a fetch tool says where setup starts.
+
+        Still a 405 -- an MCP client opening a stream reads only the status -- and still
+        no challenge, since nothing here asked to be authenticated.
+        """
+        request = urllib.request.Request(self.base_url + "/mcp", method="GET")
+        with self.assertRaises(urllib.error.HTTPError) as caught:
+            urllib.request.urlopen(request, timeout=10)
+        with caught.exception as exc:
+            self.assertEqual(405, exc.code)
+            self.assertNotIn("WWW-Authenticate", dict(exc.headers))
+            payload = json.loads(exc.read())
+        self.assertEqual("method_not_allowed", payload["error"])
+        self.assertEqual("https://paceandstaystrong.com/#setup", payload["setup_guide"])
+        self.assertEqual("https://paceandstaystrong.com/llms.txt", payload["llms_txt"])
+
+    def test_another_wrong_method_carries_no_setup_pointer(self):
+        request = urllib.request.Request(self.base_url + "/healthz", data=b"{}", method="POST")
+        request.add_header("Content-Type", "application/json")
+        with self.assertRaises(urllib.error.HTTPError) as caught:
+            urllib.request.urlopen(request, timeout=10)
+        with caught.exception as exc:
+            self.assertEqual(405, exc.code)
+            payload = json.loads(exc.read())
+        self.assertEqual({"status": "blocked", "error": "method_not_allowed"}, payload)
+
+    def test_the_root_says_what_this_is_and_where_setup_starts(self):
+        """A GET on the root is anonymous, owner-free and reaches no provider."""
+        with urllib.request.urlopen(self.base_url + "/", timeout=10) as response:
+            self.assertEqual(200, response.status)
+            payload = json.loads(response.read())
+        self.assertEqual("Long Run Hybrid Coach", payload["name"])
+        self.assertEqual(f"{self.base_url}/mcp", payload["mcp_endpoint"])
+        self.assertEqual("https://paceandstaystrong.com/#setup", payload["setup_guide"])
+        self.assertEqual(
+            "https://paceandstaystrong.com/zh/#setup", payload["setup_guide_zh_hant"]
+        )
+        self.assertIn("Intervals.icu", payload["about"])
+        self.assertFalse((self.state_root / "owners").exists())
 
 
 # --------------------------------------------------------------------------------------
@@ -1275,6 +1322,61 @@ class McpToolTests(McpTestCase):
         self.assertEqual([], stored["body_measurements"])
         self.assertEqual([], stored["reported_activities"])
 
+    def test_a_spoken_session_beside_an_imported_one_retracts_by_naming_a_null_start(self):
+        """Issue #461 over the wire: omitted, null and a string are three different asks.
+
+        A spoken summary has no start time, so once an upload holds a swim on the same
+        day the only name it has is the `null` the input schema already declares.
+        """
+        self.tool_payload(
+            self.tool_result(
+                "importAthleteHistory",
+                {
+                    "format": "records",
+                    "records": [
+                        {
+                            "date": "2026-08-11",
+                            "sport": "swimming",
+                            "duration_minutes": 40,
+                            "distance_km": 1.2,
+                            "started_at": "2026-08-11 07:00:00",
+                        }
+                    ],
+                },
+            )
+        )
+        self.tool_payload(
+            self.tool_result(
+                "recordActivitySummary",
+                {"sport": "swimming", "duration_minutes": 20, "date": "2026-08-11"},
+            )
+        )
+        key = {"kind": "activity_summary", "sport": "swimming", "date": "2026-08-11"}
+
+        omitted = self.tool_payload(self.tool_result("retractAthleteRecord", key))
+        self.assertFalse(omitted["retracted"], omitted)
+        self.assertEqual(
+            [None, "2026-08-11 07:00:00"],
+            sorted((c["started_at"] for c in omitted["candidates"]), key=lambda v: v or ""),
+        )
+        self.assertEqual(2, omitted["record_count"])
+
+        cleared = self.tool_payload(
+            self.tool_result("retractAthleteRecord", {**key, "started_at": None})
+        )
+        self.assertTrue(cleared["retracted"], cleared)
+        self.assertEqual(20, cleared["removed"]["duration_minutes"])
+        self.assertEqual(1, cleared["record_count"])
+
+        imported = self.tool_payload(
+            self.tool_result(
+                "retractAthleteRecord", {**key, "started_at": "2026-08-11 07:00:00"}
+            )
+        )
+        self.assertTrue(imported["retracted"], imported)
+        self.assertEqual(40, imported["removed"]["duration_minutes"])
+        self.assertEqual(0, imported["record_count"])
+
     def test_a_subjective_state_is_stored_and_echoed_verbatim(self):
         """Issue #188: the athlete's sentence, over the transport, unread by anything."""
         payload = self.tool_payload(
@@ -1730,8 +1832,8 @@ class McpToolAnnotationTests(McpTestCase):
                 "profile",
             ),
             "recordAthleteAvailability": (
-                {"recurring": {"available_days": ["mon", "wed"]}},
-                {"recurring": {"available_days": ["tue"]}},
+                {"recurring": {"basis": "athlete_stated", "available_days": ["mon", "wed"]}},
+                {"recurring": {"basis": "athlete_stated", "available_days": ["tue"]}},
                 "availability",
             ),
             "recordLongTermGoal": (
@@ -2026,6 +2128,9 @@ class McpDiscoveryTests(McpTestCase):
         self.assertEqual(
             {
                 "resource": f"{self.base_url}/mcp",
+                # RFC 9728's human-readable pair: what this is, and where setup starts.
+                "resource_name": "Long Run Hybrid Coach",
+                "resource_documentation": "https://paceandstaystrong.com/#setup",
                 "authorization_servers": [self.base_url],
                 "bearer_methods_supported": ["header"],
                 # The same four names the authorization server advertises, so a client
@@ -2062,6 +2167,7 @@ class McpDiscoveryTests(McpTestCase):
         self.assertEqual(
             {
                 "issuer": self.base_url,
+                "service_documentation": "https://paceandstaystrong.com/#setup",
                 "authorization_endpoint": f"{self.base_url}/oauth/authorize",
                 "token_endpoint": f"{self.base_url}/oauth/token",
                 "registration_endpoint": f"{self.base_url}/oauth/register",
@@ -2435,6 +2541,24 @@ class McpRegistrationAdmissionTests(McpTestCase):
                 )
                 self.assertEqual(400, status)
                 self.assertEqual({"error": "unauthorized_client"}, json.loads(body))
+        self.assertEqual([], self.fake.calls)
+
+    def test_a_client_metadata_document_url_is_not_a_registration(self):
+        """What the README and the setup guide tell Claude users not to pick.
+
+        Claude's "Use Claude's published identity" presents a URL as the client id
+        instead of registering. This gateway seals its registrations into the id, so a URL
+        opens as nothing -- the reason "Register automatically" is the option that works.
+        """
+        status, _, body = self.request(
+            "GET",
+            self.authorize_url(
+                "https://claude.ai/oauth/mcp-oauth-client-metadata",
+                "https://claude.ai/api/mcp/auth_callback",
+            ),
+        )
+        self.assertEqual(400, status)
+        self.assertEqual({"error": "unauthorized_client"}, json.loads(body))
         self.assertEqual([], self.fake.calls)
 
 
@@ -5337,6 +5461,7 @@ class McpJourneyTests(McpTestCase):
             "plan_id": current["plan_state"]["plan_id"],
             "plan_version": current["plan_state"]["plan_version"],
             "context": {"context_id": current["context"]["context_id"]},
+            "publish_new_workouts": False,
             "change_request": {
                 "summary": "改成完全休息",
                 "reason_codes": ["multi_signal_recovery_down"],
@@ -5537,6 +5662,173 @@ class OversizedReadRefusalMcpTests(McpTestCase):
         )
         self.assertIn("tool=readCoachEvidence", line)
         self.assertIn("outcome=blocked:result_too_large", line)
+
+
+class RequestEventRecordMcpTests(McpTestCase):
+    """The full product's 90-day tool-call record (issue #556), written by the transport."""
+
+    def setUp(self):
+        super().setUp()
+        self.owner_id = self.seed_owner(TOKEN_A, plan=publishable_plan())
+        self.events_path = self.gateway.config.request_events_path
+
+    def call_and_wait(self, name: str, arguments: dict[str, Any] | None = None, **kwargs) -> Any:
+        before = self.log_handler.emitted
+        result = self.tool_result(name, arguments, **kwargs)
+        self.log_handler.wait_for_last("POST /mcp -> 200", after=before)
+        return result
+
+    def test_a_tool_call_is_recorded_under_the_handle_its_access_line_prints(self):
+        self.call_and_wait("getCoachState")
+
+        (row,) = request_events.read_rows(self.events_path)
+        handle = self.gateway.owner_log_handle(self.owner_id)
+        self.assertEqual(handle, row["account"])
+        self.assertEqual("getCoachState", row["tool"])
+        self.assertEqual("passed", row["outcome"])
+        self.assertIsNone(row["field"])
+        # These requests carry no `MCP-Protocol-Version`, which the line prints as absent.
+        self.assertEqual("absent", row["protocol"])
+        self.assertIsInstance(row["duration_ms"], int)
+        line = self.log_handler.records[-1]
+        self.assertIn(f"owner={handle}", line)
+        self.assertIn("tool=getCoachState", line)
+
+    def test_a_refusal_records_the_field_path_and_never_its_sentence(self):
+        # Issue #543's shape: a first plan carrying the athlete's own words in
+        # `availability.note`, which a first plan does not accept. The record has to say
+        # which field, and must not carry the words.
+        self.seed_owner(TOKEN_B, athlete_id="i2")
+        change = as_change_request(onboarding())
+        change["availability"] = {**change["availability"], "note": "週二晚上跟同事跑"}
+
+        result = self.call_and_wait("prepareCoachDecision", {"change_request": change}, token=TOKEN_B)
+
+        self.assertTrue(result.get("isError"), result)
+        (row,) = request_events.read_rows(self.events_path)
+        self.assertEqual("blocked:invalid_request", row["outcome"])
+        self.assertEqual("initialization_request.availability", row["field"])
+        self.assertNotIn("週二", json.dumps(row, ensure_ascii=False))
+        self.assertRegex(row["field"], r"^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*|\[\d+\])+$")
+        detail = self.tool_payload(result)["detail"]
+        self.assertNotEqual(detail, row["field"])
+        self.assertIn(row["field"], detail)
+
+    def test_a_provider_failure_records_no_field(self):
+        # The access line's provider failures open with the provider's hostname, which
+        # reads as a dotted lowercase path; the column must stay null for them.
+        self.fake.read_status = 500
+
+        result = self.call_and_wait("startCoachSession", {"all_clear": True})
+
+        self.assertTrue(result.get("isError"), result)
+        payload = self.tool_payload(result)
+        self.assertEqual("provider_error", payload["error"])
+        (row,) = request_events.read_rows(self.events_path)
+        self.assertEqual("blocked:provider_error", row["outcome"])
+        self.assertIsNone(row["field"])
+
+    def test_a_call_carrying_a_protocol_revision_records_that_revision(self):
+        revision = mcp_sdk_transport.HANDSHAKE_PROTOCOL_VERSIONS[-1]
+
+        self.call_and_wait(
+            "getCoachState", headers={"MCP-Protocol-Version": revision}
+        )
+
+        (row,) = request_events.read_rows(self.events_path)
+        self.assertEqual(revision, row["protocol"])
+
+    def test_a_call_that_spends_intervals_quota_records_the_count_and_one_that_spends_none_records_null(self):
+        before = len(self.fake.calls)
+        self.call_and_wait("startCoachSession", {"all_clear": True})
+        spent = len(self.fake.calls) - before
+        self.call_and_wait("exportOwnerData")
+
+        spending, free = request_events.read_rows(self.events_path)
+        self.assertEqual("startCoachSession", spending["tool"])
+        self.assertGreaterEqual(spent, 2)
+        self.assertEqual(spent, spending["intervals_calls"])
+        self.assertEqual("exportOwnerData", free["tool"])
+        self.assertIsNone(free["intervals_calls"])
+
+    def test_the_client_column_holds_a_bounded_value_and_never_a_registrant_chosen_origin(self):
+        registrant_origin = "https://new-agent.example"
+        unverified = token_envelope.seal(
+            {
+                "intervals_token": TOKEN_A,
+                "aud": self.base_url + "/mcp",
+                "scope": ",".join(self.config.intervals_oauth_scopes),
+                "iat": int(self.now.timestamp()),
+                "client_origin": registrant_origin,
+            },
+            kind=token_envelope.ACCESS_TOKEN,
+            key=HMAC_KEY,
+        )
+
+        self.call_and_wait("getCoachState", bearer=unverified)
+        # The control: the ordinary bearer carries no origin claim, as one issued for a
+        # verified platform or a loopback client does not, and is not called unverified.
+        self.call_and_wait("getCoachState")
+
+        flagged, ordinary = request_events.read_rows(self.events_path)
+        self.assertEqual("unverified", flagged["client"])
+        self.assertIsNone(ordinary["client"])
+        self.assertNotIn(
+            "new-agent", json.dumps(request_events.read_rows(self.events_path))
+        )
+
+    def test_a_request_that_calls_no_tool_records_nothing(self):
+        before = self.log_handler.emitted
+        self.rpc("tools/list", {})
+        self.log_handler.wait_for_last("POST /mcp -> 200", after=before)
+
+        self.assertEqual([], request_events.read_rows(self.events_path))
+
+    def test_an_unauthenticated_request_records_nothing(self):
+        status, _, _ = self.post_mcp(
+            {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+             "params": {"name": "getCoachState", "arguments": {}}},
+            token=None,
+        )
+
+        self.assertEqual(401, status)
+        self.assertFalse(self.events_path.exists())
+
+    def test_the_plugin_product_records_nothing(self):
+        # The false-positive control for #408's boundary: the entry held to a reviewer's
+        # read-only reading of its tools never opens the file, on any call.
+        config = replace(self.config, product="training", health_data=False)
+        plugin = CoachGateway(config, fetch=self.fake, now=lambda: self.now)
+        self.server.gateway = plugin
+        owner = lookup_or_create_owner(config.identity_db_path, "intervals", "i9")
+        record_token_fingerprint(
+            config.identity_db_path, token_fingerprint(TOKEN_B, hmac_key=HMAC_KEY), owner, "intervals"
+        )
+        self.fake.profile_by_token[TOKEN_B] = athlete_profile("i9")
+        bearer = token_envelope.seal(
+            product_identity.product_claims(
+                {
+                    "intervals_token": TOKEN_B,
+                    "aud": self.base_url + "/mcp",
+                    "scope": ",".join(config.intervals_oauth_scopes),
+                    "iat": int(self.now.timestamp()),
+                },
+                "training",
+            ),
+            kind=token_envelope.ACCESS_TOKEN,
+            key=HMAC_KEY,
+        )
+
+        answered = self.call_and_wait("getCoachState", bearer=bearer)
+        refused = self.call_and_wait("prepareCoachDecision", {}, bearer=bearer)
+
+        self.assertNotEqual(True, answered.get("isError"), answered)
+        self.assertTrue(refused.get("isError"), refused)
+
+        self.assertIsNone(plugin.request_events)
+        self.assertFalse(config.request_events_path.exists())
+        self.assertFalse(self.events_path.exists())
+
 
 
 if __name__ == "__main__":  # pragma: no cover

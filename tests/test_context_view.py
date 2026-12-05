@@ -2,7 +2,7 @@
 
 The projection in `garmin_coach_loop/context_view.py` is the one place in this product
 where evidence the build assembled does not reach the coach. That is worth having --
-a heavy account builds 63,782 characters and a question about a stored goal reads almost
+a heavy account builds 64,909 characters and a question about a stored goal reads almost
 none of it -- and it is also exactly the mechanism that turns into "the coach never saw
 the interval session" if nobody holds it to anything.
 
@@ -48,7 +48,7 @@ def _size(value: object) -> int:
 
 
 # What each read costs on the heavy fixture, in characters of compact JSON. The whole
-# context is 63,782 there, which is the number every line below is a saving against.
+# context is 64,909 there, which is the number every line below is a saving against.
 #
 # Ceilings rather than measurements, set just above what the projection produces today,
 # for the reason the per-field budgets are: a read that grows has to say what it bought.
@@ -58,13 +58,45 @@ def _size(value: object) -> int:
 # These bound the projection, which is not a payload any client receives. The runtime
 # owner of the client-facing 66,000-character ceiling is ``MAX_CLIENT_RESULT_CHARACTERS``
 # in ``mcp_transport.py``.
+#
+# `week`, `cycle` and the default read were raised by 400 for `best_efforts` (issue #563),
+# which measures 336 on this fixture with every distance reached -- the most rows the
+# field holds. It rides beside `baseline_evidence` in every group that carries the
+# threshold claim, because the claim and the efforts it is read against are one
+# comparison. What it buys is a reassessment that can see the claim is faster than
+# anything the athlete has run lately, which a whole-run average cannot show.
 READ_CEILINGS: dict[tuple[str, ...], int] = {
-    DEFAULT_READ: 36_000,
-    ("today",): 24_500,
-    ("week",): 17_500,
-    ("cycle",): 22_000,
+    # `today` and the default read raised by 700 for `step_execution` (issue #562),
+    # measured at 1,002 on this fixture's twenty-segment session: the latest structured
+    # run's repetitions, read on the day after it -- when the question is "what today" and
+    # nothing prompts a session_detail read -- and paid on every turn of that day. The
+    # owner accepted that cost before the field was built.
+    #
+    # Raised again for issue #575, measured on this fixture: `week` and `cycle` carry every
+    # step of the three most recent structured runs (3,812), `today` the newest of them,
+    # and every cycle_sessions row names its cycle. The default read pays the three once.
+    #
+    # Raised again for the second stage of issue #575, measured on this fixture: `week`
+    # and `cycle` carry `weekly_training` (1,079 -- eight weeks of sessions and minutes
+    # per sport as positional rows, what a habit is read against), and the core carries
+    # the three habit slots and the notes for a period in place of the preferences
+    # (+442). Default read 40,467 -> 42,020; today 25,701 -> 26,156; week 22,152 ->
+    # 23,705; cycle 26,545 -> 28,098.
+    #
+    # Raised for issue #602, measured on this fixture: `week` and `cycle` carry
+    # `week_edges` (1,478 -- the three days before the athlete's week and the two after
+    # it, what the week is checked against at its seams). Not in `today` or the core: a
+    # today answer does not lay out a week. Default read 42,020 -> 43,526; week 23,705 ->
+    # 25,211; cycle 28,098 -> 29,604.
+    DEFAULT_READ: 43_700,
+    ("today",): 26_400,
+    ("week",): 25_400,
+    ("cycle",): 29_800,
     ("strength",): 15_000,
-    ("session_detail",): 11_500,
+    # The same field. Lower than before it: the sessions read by step are no longer
+    # repeated in segment_execution beside it (measured 9,994). Raised by the core's
+    # habits and notes (issue #575), measured 10,572.
+    ("session_detail",): 10_700,
     ("recovery",): 11_000,
     # Raised from 20,000 by issue #372's undeclared-measurement line: it lands in
     # `unknowns`, which is core, so it is paid by every read -- and the two widest reads
@@ -73,8 +105,9 @@ READ_CEILINGS: dict[tuple[str, ...], int] = {
     # The read a stored-record correction makes: the core alone, which already carries
     # what the athlete has stated they want and how they like to train. Raised with the
     # core's own ceiling when issue #372's undeclared-measurement line landed in
-    # `unknowns`.
-    (): 4_500,
+    # `unknowns`. Raised to 4,800 when the three habit slots and the notes for a period
+    # replaced the preferences in the core (4,039 -> 4,494 on this fixture, issue #575).
+    (): 4_800,
 }
 
 
@@ -115,13 +148,15 @@ class EveryFieldHasAHomeTests(unittest.TestCase):
 
         Raised from 4,000 to 4,500 when issue #372's undeclared-measurement line landed
         in `unknowns`, which is core: the line is the point of that issue, and the core
-        is where a fact every coaching turn needs belongs. The ceiling still bounds the
-        shape -- a field large enough to matter belongs to a group, not here.
+        is where a fact every coaching turn needs belongs. Raised to 4,800 when the three
+        habit slots and the notes for a period replaced the preferences (issue #575):
+        planning starts from them, so every turn carries them. The ceiling still bounds
+        the shape -- a field large enough to matter belongs to a group, not here.
         """
         core, _ = project_context(self.context, ())
 
         self.assertLessEqual(
-            _size(core), 4_500,
+            _size(core), 4_800,
             "the always-loaded core has grown; a field that big belongs to a group",
         )
 
@@ -196,6 +231,58 @@ class TheIndexSaysWhatIsMissingTests(unittest.TestCase):
 
     def test_a_read_of_everything_has_no_index_at_all(self):
         self.assertIsNone(evidence_index(self.context, ALL_GROUPS))
+
+    def _counted(self, field: str, value: dict) -> set:
+        """The `rows` every withheld group reports for one field."""
+        context = {key: item for key, item in self.context.items()}
+        context[field] = value
+        index = evidence_index(context, ("records",))
+        return {
+            entry["rows"]
+            for group in index["not_loaded"]
+            for entry in group["holds"]
+            if entry["field"] == field
+        }
+
+    def test_the_column_names_beside_the_rows_are_not_counted_as_rows(self):
+        """Issue #596: a field's `*_fields` list names its columns and is not a row.
+
+        Each field below carries fewer rows than it has column names, which is the case
+        the longest-list rule got wrong: the index then said the field held as many rows
+        as it has columns.
+        """
+        cases = {
+            "step_execution": {
+                "row_fields": ["pass", "timer_sec", "distance_m", "pace_sec_per_km",
+                               "average_hr", "max_hr"],
+                "sessions": [{"activity_id": f"a{n}"} for n in range(3)],
+            },
+            "best_efforts": {
+                "effort_fields": ["distance_m", "pace_sec_per_km", "date", "activity_id",
+                                  "recorded_indoors"],
+                "efforts": [{"distance_m": 1000}, {"distance_m": 5000}, {"distance_m": 10000}],
+            },
+            "weekly_training": {
+                "row_fields": ["week_start", "sport", "sessions", "minutes",
+                               "sessions_missing_minutes"],
+                "rows": [["2026-08-03", "run", 3, 120, 0], ["2026-08-10", "run", 3, 130, 0],
+                         ["2026-08-17", "run", 2, 90, 0]],
+                "unmapped_rows": [],
+            },
+        }
+        for field, value in cases.items():
+            with self.subTest(field=field):
+                self.assertEqual({3}, self._counted(field, value))
+
+    def test_a_field_with_two_row_lists_is_still_counted_by_its_longest(self):
+        """False-positive control: only column-name lists leave the count."""
+        value = {
+            "row_fields": ["a", "b"],
+            "rows": [[1, 2]] * 2,
+            "unmapped_rows": [[1, 2]] * 4,
+        }
+
+        self.assertEqual({4}, self._counted("weekly_training", value))
 
 
 class ExpandingReturnsTheSameEvidenceTests(unittest.TestCase):
@@ -794,8 +881,11 @@ class WhichSurfaceAQualityCadenceLandsOnTests(unittest.TestCase):
                 self.assertEqual(
                     _without_segment_rows(one_index), _without_segment_rows(many_index)
                 )
-                self.assertEqual(5, _segment_rows_reported(one_index))
-                self.assertEqual(8, _segment_rows_reported(many_index))
+                # The heavy fixture's newest sessions are read by step and so are not
+                # in its segments (issue #575): two compact sessions, against the six
+                # the cadence fixture adds four unread full-detail ones to.
+                self.assertEqual(2, _segment_rows_reported(one_index))
+                self.assertEqual(6, _segment_rows_reported(many_index))
 
     def test_one_sessions_detail_narrows_to_the_same_rows_however_many_there_are(self):
         """The property that decides #441. A focused expansion returns the session asked
@@ -807,8 +897,9 @@ class WhichSurfaceAQualityCadenceLandsOnTests(unittest.TestCase):
         rows. What that response then costs a client, envelope and plan included, is a
         gateway measurement (`tests/test_gateway.py`).
         """
+        # A session both fixtures hold: one of the compact rows behind the full-detail
+        # window, since the heavy fixture's newest sessions are read by step (#575).
         shared = self.one["segment_execution"]["activities"][0]["date"]
-        self.assertIn(shared, self._quality_days())
 
         self.assertEqual(
             self._focused(self.one, shared)["evidence"],

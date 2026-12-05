@@ -45,7 +45,7 @@ goal is "stop this from touching my Intervals account right now", including temp
 **An export is in the conversation.** Ask the coach; your own connection is the identity
 check, and it is immediate.
 
-**A deletion is by email**, to `tingcctwai@gmail.com`, and it is the only route. Asking
+**A deletion is by email**, to `ting@paceandstaystrong.com`, and it is the only route. Asking
 the coach to delete everything returns the support page —
 [paceandstaystrong.com/support.html#data-by-email][support] — and nothing else: no
 preview, no confirmation, no message sent on your behalf. Nothing is submitted and nothing
@@ -119,7 +119,7 @@ and the decisions behind it, the evidence you reported yourself, any snapshot of
 history taken beside it, and the identity rows that map your Intervals.icu athlete id and
 token to your account.
 
-Write to `tingcctwai@gmail.com`. The operator sends you the exact scope — what would go
+Write to `ting@paceandstaystrong.com`. The operator sends you the exact scope — what would go
 and what deletion cannot reach — you confirm that scope, and the erasure runs against it.
 If the account moved between the two, you are sent the new scope and asked again. The
 reply afterwards carries the deletion receipt and the counts proving the account is gone —
@@ -136,8 +136,9 @@ support page and says so.
   want them gone too.
 - **Your Intervals.icu authorization.** Deleting data here does not withdraw a grant you
   gave there; revoke it in Intervals.icu Settings.
-- **Operational logs**, which carry request paths and refusal reasons and no plan, health,
-  or identity content at all.
+- **Operational logs, and the full product's 90-day tool-call record**, which carry request
+  paths, tool names, outcomes and refusal reasons and no plan, health, or identity content
+  at all. The record expires on its own after 90 days.
 - **An email thread, if you used the email route.** It holds your address, your athlete id,
   anything you attached, and — for an export — the archive that was sent back. It is in a
   mailbox, not in the store, so deleting your data here does not reach it. Ask and it will
@@ -172,6 +173,12 @@ delivery first is the fix.
   none has been measured.
 - **Logs** rotate with the platform that collects them and hold no plan, health, or
   identity content (`docs/ops/security-events.md`).
+- **The tool-call record** (full product only) keeps one row per tool call for 90 days on
+  the deployment's own volume, then deletes it: time, your opaque log reference, tool,
+  outcome, the field a request or plan validation refusal named, whether the client was an
+  unverified one (never its address), the protocol revision, how many Intervals calls it
+  spent and how long it took. Never an argument, a result or anything you said
+  (`docs/ops/read-usage-stats.md`).
 
 ## The difference in one line each
 

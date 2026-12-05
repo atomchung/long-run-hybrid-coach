@@ -46,11 +46,24 @@ from typing import Any
 DEFAULT_LANGUAGE = "zh-Hant"
 LANGUAGES = ("zh-Hant", "en")
 
+# Every sport a session can be delivered as, each with its own word in the tables below.
+# Rest is the one sport missing: it is never sent, because an empty day is the rest day.
+DELIVERED_SPORTS = (
+    "running",
+    "strength",
+    "cycling",
+    "swimming",
+    "hiking",
+    "rowing",
+    "mobility",
+    "recovery",
+)
+
 # What kind of session this is, as one fixed key per sport. A delivered calendar title
 # starts with this key's word from the table below -- or with the sport's own word when a
 # session carries none -- so the same kind of session carries the same title every week
-# and in the athlete's own language. Only the two sports that deliver carry one; the order
-# is the order an error lists them in.
+# and in the athlete's own language. Only running and strength carry one; every other
+# sport is titled with its own word. The order is the order an error lists them in.
 SESSION_LABELS: dict[str, tuple[str, ...]] = {
     "running": (
         "easy_run",
@@ -117,10 +130,16 @@ _WORDS: dict[str, dict[str, str]] = {
         "title_distance_km": "{value}km",
         "title_distance_m": "{value}m",
         "title_planned_minutes": "{minutes}分",
-        # The first word of a title whose session carries no label, one per SESSION_LABELS
-        # sport.
+        # The first word of a title whose session carries no label, one per
+        # DELIVERED_SPORTS sport.
         "running": "跑步",
         "strength": "重訓",
+        "cycling": "騎車",
+        "swimming": "游泳",
+        "hiking": "健行",
+        "rowing": "划船",
+        "mobility": "伸展",
+        "recovery": "恢復",
         # One word per SESSION_LABELS key.
         "easy_run": "輕鬆跑",
         "long_run": "長跑",
@@ -168,6 +187,12 @@ _WORDS: dict[str, dict[str, str]] = {
         "title_planned_minutes": "{minutes} min",
         "running": "Run",
         "strength": "Strength",
+        "cycling": "Ride",
+        "swimming": "Swim",
+        "hiking": "Hike",
+        "rowing": "Row",
+        "mobility": "Mobility",
+        "recovery": "Recovery",
         "easy_run": "Easy run",
         "long_run": "Long run",
         "recovery_run": "Recovery run",
@@ -391,28 +416,28 @@ def session_title(session: Any, language: str = DEFAULT_LANGUAGE) -> str | None:
     """The name a delivered calendar entry carries, composed from the session.
 
     The first word is the ``label``'s word in the athlete's language, or the sport's own
-    word when the session carries no label. Then come numbers the plan already holds, one
-    space between each: for a run, the first repeat's count and rep duration and the
-    session's ``planned_minutes``; for strength, the first movement and its measured load
-    (``strength_title_suffix``). The same kind of session reads the same way every week,
-    and a run's stored ``plan.name`` never reaches the calendar.
+    word when the session carries none; only running and strength sessions carry a label.
+    Then come numbers the plan already holds, one space between each: for
+    strength, the first movement and its measured load (``strength_title_suffix``); for
+    every other sport, the first repeated set and the session's
+    ``planned_minutes``. The same kind of session reads the same way every week, and a
+    stored ``plan.name`` never reaches the calendar.
 
     The one exception is a strength session with no movement list. Its plan holds nothing
     to compose, so its ``purpose`` -- the coach's own sentence naming what the day trains
     and its movements -- is the whole title, whatever its label; the label's or sport's
     word stands in only when that sentence is blank.
 
-    ``None`` for a sport that does not deliver.
+    ``None`` for rest, the one sport that does not deliver.
     """
     if not isinstance(session, dict):
         return None
     sport = session.get("sport")
-    labels = SESSION_LABELS.get(sport) if isinstance(sport, str) else None
-    if labels is None:
+    if sport not in DELIVERED_SPORTS:
         return None
     words = _WORDS[normalize_language(language)]
     label, plan = session.get("label"), session.get("plan")
-    first_word = words[label] if label in labels else words[sport]
+    first_word = words[label] if label in SESSION_LABELS.get(sport, ()) else words[sport]
     if sport == "strength":
         purpose = session.get("purpose")
         if (
@@ -453,20 +478,42 @@ def _title_duration_text(duration: Any, words: dict[str, str]) -> str:
     return words["title_duration_sec"].format(seconds=seconds)
 
 
+def _same_step_settings(step: Any, child: Any) -> bool:
+    """The same watch settings can describe a hard interval or a recovery jog."""
+    return (isinstance(step, dict) and isinstance(child, dict)
+            and step.get("kind") == child.get("kind") == "work"
+            and step.get("duration") == child.get("duration")
+            and step.get("target") == child.get("target"))
+
+
 def _repeat_title_text(plan: Any, words: dict[str, str]) -> str:
-    """``4x2分``: the first top-level repeat's count and its first step's duration."""
+    """Keep the first set compact. Show a split alternating set in execution order."""
     steps = plan.get("steps") if isinstance(plan, dict) else None
-    for step in steps if isinstance(steps, list) else []:
+    if not isinstance(steps, list):
+        return ""
+    for index, step in enumerate(steps):
         if not isinstance(step, dict) or step.get("kind") != "repeat":
             continue
         children = step.get("steps")
-        first = children[0] if isinstance(children, list) and children else None
-        duration = _title_duration_text(
-            first.get("duration") if isinstance(first, dict) else None, words
-        )
+        if not isinstance(children, list) or not children:
+            return ""
+        first = children[0]
+        duration = _title_duration_text(first.get("duration"), words) if isinstance(first, dict) else ""
         if not duration:
             return ""
-        return words["title_repeat"].format(count=step.get("repetitions"), duration=duration)
+        count = step.get("repetitions")
+        if len(children) == 2 and isinstance(children[1], dict):
+            second = children[1]
+            before = index > 0 and _same_step_settings(steps[index - 1], second)
+            after = index + 1 < len(steps) and _same_step_settings(steps[index + 1], first)
+            if before or after:
+                # B (A B)xN and A (B A)xN are the same shape. Neither the matching
+                # settings nor a free-text step name establishes which leg is hard.
+                other = _title_duration_text(second.get("duration"), words)
+                block = words["title_repeat"].format(count=count, duration=f"({duration}+{other})")
+                parts = ([other] if before else []) + [block] + ([duration] if after else [])
+                return "+".join(parts)
+        return words["title_repeat"].format(count=count, duration=duration)
     return ""
 
 

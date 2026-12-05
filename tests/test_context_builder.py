@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import dataclasses
 import datetime as dt
 import json
 import os
@@ -479,6 +480,7 @@ class ContextBuilderTests(unittest.TestCase):
                     # This fixture's cycle declares its protocol in prose only, which is
                     # the state every cycle written before #13 is in. Null says so.
                     "measurement": None,
+                    "serves": None,
                 },
                 context["goal_context"],
             )
@@ -1025,6 +1027,61 @@ class ContextCoreAssemblyTests(unittest.TestCase):
         self.assertEqual(context_core.ATHLETE_BASELINE_UNKNOWN, report["context"]["athlete_baseline"])
         self.assertIn("athlete_baseline_unavailable", report["context"]["unknowns"])
 
+    def test_other_activities_says_none_only_for_a_source_that_looked(self):
+        # Issue #558. A source that cannot report activities of an unplanned type leaves
+        # the field out; null is reserved for "read, and there were none" (AGENTS.md 3).
+        row = {
+            "date": "2026-01-07",
+            "provider_type": "Walk",
+            "name": "Walking",
+            "duration_minutes": 24,
+            "average_hr": 90,
+        }
+        cases = (
+            (None, "absent"),
+            ([], None),
+            ([row], [row]),
+            # Before the review horizon is history, which leaves a source that looked
+            # with nothing to report rather than with nothing it could see.
+            ([dict(row, date="2025-11-01")], None),
+        )
+        for value, expected in cases:
+            with self.subTest(value=value):
+                domain = dataclasses.replace(self._empty_domain(), other_activities=value)
+                report = context_core.assemble_context(
+                    self._request(), _make_plan(), self._window(), domain
+                )
+                self.assertEqual("passed", report["status"], report)
+                if expected == "absent":
+                    self.assertNotIn("other_activities", report["context"])
+                else:
+                    self.assertEqual(expected, report["context"]["other_activities"])
+
+    def test_a_health_db_context_does_not_claim_there_were_no_other_activities(self):
+        # The local database skips a type it cannot place without a note, so it cannot
+        # say whether there were any; the field stays out rather than reading as none.
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            state_dir = tmp_path / "state"
+            init_store(state_dir, _make_plan())
+            db_path = tmp_path / "health.db"
+            _create_health_db(
+                db_path,
+                workouts=[
+                    {
+                        "id": "fx-walk-01",
+                        "start_time": "2026-01-07T08:00:00",
+                        "activity_type": "Walking",
+                        "duration_sec": 1500,
+                        "avg_speed_mps": 1.1,
+                        "ingested_at": (NOW - dt.timedelta(hours=1)).isoformat(),
+                    }
+                ],
+            )
+            report = _build(db_path=db_path, state_dir=state_dir)
+        self.assertEqual("passed", report["status"], report)
+        self.assertNotIn("other_activities", report["context"])
+
     def _request(self) -> context_core.ContextRequest:
         return context_core.ContextRequest(
             as_of_raw=AS_OF_RAW,
@@ -1118,6 +1175,8 @@ class ContextCoreAssemblyTests(unittest.TestCase):
                         "session_label": None,
                     },
                     "activity_evidence": "attached",
+                    # The cycle that prescribed it: this one, so a statement may act on it.
+                    "cycle_start": _make_plan()["cycle"]["start"],
                 }
             ],
             report["context"]["cycle_sessions"],
@@ -2069,8 +2128,8 @@ class StrengthExecutionEvidenceGroupTests(unittest.TestCase):
                 "execution unverified"
             )
             expected_recovery_unknown = (
-                "recovery_signals: no local health db configured; recent recovery "
-                "state unverified"
+                "recovery_signals: no local health db configured and no device recovery "
+                "readings available for this window"
             )
             self.assertIn(expected_strength_unknown, new_unknowns)
             self.assertIn(expected_recovery_unknown, new_unknowns)
@@ -2826,7 +2885,7 @@ class AthleteEvidenceInContextTests(unittest.TestCase):
 
     def test_a_stored_week_answers_a_request_that_states_no_days(self):
         self._record_availability(
-            recurring={"available_days": ["mon", "wed", "fri"]},
+            recurring={"basis": "athlete_stated", "available_days": ["mon", "wed", "fri"]},
             week={"week_start": "2026-01-05", "only_days": ["tue", "thu", "sat"]},
         )
 
@@ -2848,7 +2907,7 @@ class AthleteEvidenceInContextTests(unittest.TestCase):
         With Mon/Wed/Fri standing, it has to reach the coach as Mon/Fri -- not as an
         empty week that sends the coach back to ask about days the athlete never raised.
         """
-        self._record_availability(recurring={"available_days": ["mon", "wed", "fri"]})
+        self._record_availability(recurring={"basis": "athlete_stated", "available_days": ["mon", "wed", "fri"]})
         self._record_availability(week={"unavailable_days": ["wed"]})
 
         report = self._build_without_local_health_db(available_days=[])
@@ -2860,7 +2919,7 @@ class AthleteEvidenceInContextTests(unittest.TestCase):
         self.assertNotIn("available_days_not_confirmed", report["context"]["unknowns"])
 
     def test_this_turns_request_outranks_the_stored_statement(self):
-        self._record_availability(recurring={"available_days": ["mon", "wed", "fri"]})
+        self._record_availability(recurring={"basis": "athlete_stated", "available_days": ["mon", "wed", "fri"]})
 
         report = self._build_without_local_health_db(available_days=["tue", "sat"])
 
@@ -3417,10 +3476,13 @@ class StandingStatementContextTests(unittest.TestCase):
         # An athlete who has said nothing is the ordinary starting state, and the one to
         # ask -- which an empty group beside a source would read as having been answered.
         self.assertIsNone(context["long_term_goals"])
-        self.assertIsNone(context["training_preferences"])
+        self.assertEqual(
+            {"days": None, "weekly_hours": None, "sports": None}, context["training_habits"]
+        )
+        self.assertIsNone(context["training_notes"])
         self.assertEqual([], context["constraints"]["week_constraints"])
 
-    def test_a_stated_goal_and_habit_reach_the_coach_verbatim(self):
+    def test_a_stated_goal_and_note_reach_the_coach_verbatim(self):
         athlete_evidence.record_long_term_goal(
             self.state_dir, metric="VO2max", target="50", target_date="2027-06-30", now=NOW
         )
@@ -3428,7 +3490,7 @@ class StandingStatementContextTests(unittest.TestCase):
             self.state_dir, metric="體重", target="80 kg", now=NOW
         )
         athlete_evidence.record_training_preference(
-            self.state_dir, topic="重訓頻率", statement="每週想重訓五次", now=NOW
+            self.state_dir, topic="減量", statement="這陣子少練一點，跑量慢慢加", now=NOW
         )
 
         context = self._context()
@@ -3438,32 +3500,112 @@ class StandingStatementContextTests(unittest.TestCase):
             {goal["metric"]: goal["target"] for goal in context["long_term_goals"]["goals"]},
         )
         self.assertEqual(
-            [{"topic": "重訓頻率", "statement": "每週想重訓五次",
-              "recorded_at": context["training_preferences"]["preferences"][0]["recorded_at"]}],
-            context["training_preferences"]["preferences"],
+            [{"topic": "減量", "statement": "這陣子少練一點，跑量慢慢加",
+              "starts_on": "2026-01-08", "review_on": None,
+              "recorded_at": context["training_notes"]["notes"][0]["recorded_at"],
+              "review_due": False}],
+            context["training_notes"]["notes"],
         )
 
-    def test_the_cycle_goal_and_the_long_term_goal_are_two_separate_fields(self):
-        """A milestone and the thing it is a milestone toward, never one field twice."""
-        athlete_evidence.record_long_term_goal(
-            self.state_dir, metric="VO2max", target="50", now=NOW
-        )
-
-        context = self._context()
-
-        # goal_context is this cycle's; long_term_goals outlive it. Neither is derived
-        # from the other, and nothing here copies one into the other.
-        self.assertIn("primary_goal", context["goal_context"])
-        self.assertNotIn("primary_goal", context["long_term_goals"])
-        self.assertEqual("50", context["long_term_goals"]["goals"][0]["target"])
-
-    def test_this_weeks_constraint_reaches_constraints_and_not_the_habits(self):
-        athlete_evidence.record_training_preference(
-            self.state_dir, topic="長跑日", statement="習慣週日長跑", now=NOW
+    def test_the_habit_slots_reach_the_coach_with_their_basis(self):
+        athlete_evidence.record_availability(
+            self.state_dir,
+            recurring={"basis": "athlete_stated", "available_days": ["mon", "wed", "fri", "sat"], "sports": ["running", "strength"]},
+            now=NOW,
         )
         athlete_evidence.record_availability(
             self.state_dir,
-            recurring={"available_days": ["mon", "wed", "fri", "sun"]},
+            recurring={"weekly_hours": {"low": 5, "high": 6}, "basis": "observed_from_training"},
+            now=NOW,
+        )
+
+        habits = self._context()["training_habits"]
+
+        self.assertEqual(
+            {"available_days": ["mon", "wed", "fri", "sat"], "unavailable_days": []},
+            habits["days"]["value"],
+        )
+        self.assertEqual("athlete_stated", habits["days"]["basis"])
+        self.assertEqual(["running", "strength"], habits["sports"]["value"])
+        self.assertEqual({"low": 5, "high": 6}, habits["weekly_hours"]["value"])
+        self.assertEqual("observed_from_training", habits["weekly_hours"]["basis"])
+
+    def test_days_read_from_training_are_not_shown_as_the_athletes_word(self):
+        athlete_evidence.record_availability(
+            self.state_dir,
+            recurring={"basis": "observed_from_training", "available_days": ["tue", "sat"]},
+            now=NOW,
+        )
+
+        context = _build(
+            db_path=self.db_path, state_dir=self.state_dir, available_days=[]
+        )["context"]
+
+        self.assertEqual(["tue", "sat"], context["constraints"]["available_days"])
+        self.assertEqual(
+            "observed_from_training", context["constraints"]["availability_source"]
+        )
+        self.assertEqual(
+            "observed_from_training", context["training_habits"]["days"]["basis"]
+        )
+
+    def test_a_note_is_due_for_review_on_its_own_day_only(self):
+        """A review day reached, a review day ahead, and no review day at all.
+
+        The cycle in this fixture started 2026-01-05 and the read is 2026-01-08. A note
+        with no review day is never due, however long ago it was recorded: it stands
+        until restated or removed and is read whenever a cycle is planned.
+        """
+        before_cycle = dt.datetime(2026, 1, 1, 12, 0, tzinfo=dt.timezone.utc)
+        athlete_evidence.record_training_preference(
+            self.state_dir, topic="出差", statement="一月中出差一週",
+            review_on="2026-01-08", now=NOW,
+        )
+        athlete_evidence.record_training_preference(
+            self.state_dir, topic="減量", statement="這陣子少練一點",
+            review_on="2026-01-20", now=NOW,
+        )
+        athlete_evidence.record_training_preference(
+            self.state_dir, topic="紀錄方式", statement="重訓只記部位，不記重量",
+            now=before_cycle,
+        )
+        athlete_evidence.record_training_preference(
+            self.state_dir, topic="工作", statement="這陣子加班", now=NOW,
+        )
+
+        due = {
+            note["topic"]: note["review_due"]
+            for note in self._context()["training_notes"]["notes"]
+        }
+
+        self.assertEqual(
+            {"出差": True, "減量": False, "紀錄方式": False, "工作": False}, due
+        )
+
+    def test_a_note_stored_before_notes_had_dates_reads_with_no_review_day(self):
+        """A record from before this change carries only topic, statement and the instant."""
+        evidence = athlete_evidence.load_evidence(self.state_dir)
+        evidence["training_preferences"] = [
+            {"topic": "長跑日", "statement": "習慣週日長跑",
+             "recorded_at": "2025-12-20T21:00:00Z", "source": "athlete_reported"}
+        ]
+        evidence_path = athlete_evidence.evidence_path(self.state_dir)
+        evidence_path.write_text(json.dumps(evidence, ensure_ascii=False), encoding="utf-8")
+
+        [note] = self._context()["training_notes"]["notes"]
+
+        # Taipei is eight hours ahead: the evening of the 20th UTC is the 21st there.
+        self.assertEqual("2025-12-21", note["starts_on"])
+        self.assertIsNone(note["review_on"])
+        self.assertFalse(note["review_due"])
+
+    def test_this_weeks_constraint_reaches_constraints_and_not_the_notes(self):
+        athlete_evidence.record_training_preference(
+            self.state_dir, topic="減量", statement="這陣子少練一點，跑量慢慢加", now=NOW
+        )
+        athlete_evidence.record_availability(
+            self.state_dir,
+            recurring={"basis": "athlete_stated", "available_days": ["mon", "wed", "fri", "sun"]},
             now=NOW,
         )
         athlete_evidence.record_availability(
@@ -3475,18 +3617,20 @@ class StandingStatementContextTests(unittest.TestCase):
         context = self._context()
 
         self.assertEqual(["出差，只有飯店啞鈴"], context["constraints"]["week_constraints"])
-        # The standing habit is untouched by the week that could not honour it.
+        # The standing note and the standing days are untouched by the week.
         self.assertEqual(
-            "習慣週日長跑", context["training_preferences"]["preferences"][0]["statement"]
+            "這陣子少練一點，跑量慢慢加", context["training_notes"]["notes"][0]["statement"]
+        )
+        self.assertEqual(
+            ["mon", "wed", "fri", "sun"],
+            context["training_habits"]["days"]["value"]["available_days"],
         )
 
-    def test_training_history_never_becomes_a_stored_habit(self):
-        """The boundary #163 draws, applied to habits: a reading is not a record.
+    def test_building_a_context_writes_no_habit_and_no_note(self):
+        """A read is not a write: a refresh from training is the coach's call, said aloud.
 
-        A week of Sunday long runs is exactly the pattern a coach might describe as a
-        habit. Building the context reads all of it -- and writes none of it, so the
-        next conversation is still looking at history rather than at something that
-        arrived looking like the athlete's own word.
+        A week of Sunday long runs is exactly the pattern a coach might record as a
+        habit. Building the context reads all of it and writes none of it.
         """
         self._health_db(
             [
@@ -3504,20 +3648,16 @@ class StandingStatementContextTests(unittest.TestCase):
 
         context = self._context()
 
-        self.assertIsNone(context["training_preferences"])
+        self.assertIsNone(context["training_notes"])
+        self.assertIsNone(context["training_habits"]["sports"])
         self.assertEqual([], load_evidence(self.state_dir)["training_preferences"])
+        self.assertIsNone(load_evidence(self.state_dir)["availability"]["recurring"])
         self.assertEqual([], load_evidence(self.state_dir)["long_term_goals"])
 
-    def test_a_stated_habit_survives_training_that_diverged_from_it(self):
-        """Three weeks of three against a stated five: the five is still the five.
-
-        The divergence is visible -- the habit is in one field and what was trained is
-        in the evidence beside it -- and no field anywhere states a verdict on it. That
-        is deliberate: which side is right is the conversation the coach has with the
-        athlete, not one this layer settles by rewriting what they said.
-        """
-        athlete_evidence.record_training_preference(
-            self.state_dir, topic="重訓頻率", statement="每週想重訓五次", now=NOW
+    def test_a_habit_and_the_weeks_beside_it_carry_no_verdict(self):
+        """Weekly sessions sit beside the habit; which side is right is the coach's."""
+        athlete_evidence.record_availability(
+            self.state_dir, recurring={"basis": "athlete_stated", "weekly_hours": {"low": 6}}, now=NOW
         )
         self._health_db(
             [
@@ -3535,9 +3675,8 @@ class StandingStatementContextTests(unittest.TestCase):
 
         context = self._context()
 
-        self.assertEqual(
-            "每週想重訓五次", context["training_preferences"]["preferences"][0]["statement"]
-        )
+        self.assertEqual({"low": 6, "high": None}, context["training_habits"]["weekly_hours"]["value"])
+        self.assertIsNotNone(context["weekly_training"])
         rendered = json.dumps(context, ensure_ascii=False)
         for verdict in ("divergence", "adherence", "compliance", "preference_met"):
             with self.subTest(verdict=verdict):

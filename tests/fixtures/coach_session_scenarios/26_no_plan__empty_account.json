@@ -12,6 +12,17 @@
     "context": null,
     "context_id": null,
     "delivery": null,
+    "first_plan": {
+      "missing": [
+        "goal",
+        "training_days"
+      ],
+      "replies": [
+        "I'm training for <race or distance> by <date>",
+        "I can train on <days>"
+      ],
+      "use": "Answer their question first. Nothing is on record yet, so in the same reply as where to connect their watch, ask for what is missing as replies they can send, and draft a conservative first plan as a default they can try now -- say it is conservative because nothing is on record -- and show its preview. Confirming that preview also puts this week's remaining sessions on their calendar: leave publish_new_workouts out unless they say not to send."
+    },
     "generated_at": "2026-08-13T00:00:00Z",
     "plan_state": {
       "current_plan": null,

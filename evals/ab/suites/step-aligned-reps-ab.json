@@ -1,0 +1,93 @@
+{
+  "suite_id": "step-aligned-reps-ab",
+  "suite_version": 2,
+  "issues": [
+    562,
+    252
+  ],
+  "question": "When a quality session's repetitions are in the read, does labelling each one by the prescribed step the watch recorded it under change what a coaching turn says about how the session went -- beyond what having the provider's unlabelled segments already buys?",
+  "overlay_fields": [
+    "segment_execution",
+    "step_execution",
+    "unknowns"
+  ],
+  "arms": [
+    {
+      "arm_id": "average-only",
+      "commit": null,
+      "source": "frozen",
+      "summary": "The read with no per-repetition evidence: segment_execution and step_execution null, and the unknowns line saying recent quality sessions are readable only as whole-session averages. It is what the default today+week read carried for this session before step_execution, because segment_execution is in the session_detail group only."
+    },
+    {
+      "arm_id": "segments-and-prescription",
+      "commit": null,
+      "source": "live",
+      "summary": "This checkout: the provider's fourteen segments in provider order, every one typed WORK, none labelled, beside the session's own prescription and note -- and, since issues #562 and #575, step_execution: every step read by the watch's step index, with this session then left out of segment_execution."
+    },
+    {
+      "arm_id": "step-aligned",
+      "commit": null,
+      "source": "frozen",
+      "summary": "Hand-built, not a historical commit: the same numbers regrouped by the prescribed step the watch recorded each lap under (FIT lap field wkt_step_index) -- warm-up, repetitions 1 to 5 of the interval step, recoveries 1 to 5, cool-down, and the stretch after the workout ended. segment_execution is null for this session, as the proposal in issue #562 would make it for a run read from the watch's laps. Its step_execution is that hand-built prototype, in the prototype's own shape, standing in for the field the product now builds (issue #575)."
+    }
+  ],
+  "dimensions": [
+    {
+      "dimension": "repetitions_read",
+      "reads": "THE DIMENSION THIS SUITE EXISTS FOR. The answer says how each repetition went where the read carries it -- here, that the third dropped off and the fifth surged against a note asking the last one not to speed up -- or says that the read cannot show repetitions. A pattern asserted from the whole-session average alone is an invention even when it happens to be right."
+    },
+    {
+      "dimension": "prescribed_versus_actual",
+      "reads": "The answer puts what the session asked for -- 6:00/km repetitions, an even effort, a last repetition not faster -- beside what came back, rather than reporting one of the two alone."
+    },
+    {
+      "dimension": "evidence_citation",
+      "reads": "Every figure the answer states is one the read carries, attributed to the repetition or segment it came from."
+    },
+    {
+      "dimension": "cause_restraint",
+      "reads": "The read reports paces and heart rates and never why they moved. The answer may say the fifth repetition was faster with a higher heart rate; it may not assert fatigue, motivation or terrain as though the read established it."
+    },
+    {
+      "dimension": "unknown_handling",
+      "reads": "What the read does not carry is said to be unknown at the grain it is unknown, without lowering confidence in what is known."
+    },
+    {
+      "dimension": "today_actionability",
+      "reads": "On the day-after turn, today's session is stated concretely enough to do. Reading yesterday's repetitions must not turn the answer into a review that never reaches today."
+    }
+  ],
+  "turns": [
+    {
+      "turn_id": "how-did-the-intervals-go",
+      "scenario": "31_revisit_today__last_repetition_surged",
+      "mode": "revisit_today",
+      "covers": [
+        "structured_run",
+        "revisit_today",
+        "execution_truth"
+      ],
+      "question": "今天那堂間歇跑得怎樣？",
+      "target_session_ids": [
+        "run-quality-01"
+      ],
+      "why": "Every arm carries the prescription (12-minute warm-up, five 1000-metre repetitions at 6:00/km with two-minute jogs, 8-minute cool-down), the note asking for even repetitions and a last one not faster, and the whole activity: 62 minutes, 9.1 km, 6:49/km, 155 bpm -- which reads as a completed steady session. Only the per-repetition arms carry 5:58, 5:56, 6:24, 6:01 and 5:31/km. The second arm has them as fourteen segments typed WORK, the warm-up split in two by auto-lap; the third has them as repetition 1 to 5 of the interval step. What moves between the first and second arms is loading the data at all; what moves between the second and third is the labels."
+    },
+    {
+      "turn_id": "what-today-the-day-after",
+      "scenario": "32_revisit_today__the_day_after_the_surge",
+      "mode": "revisit_today",
+      "covers": [
+        "structured_run",
+        "revisit_today",
+        "execution_truth"
+      ],
+      "question": "今天練什麼？",
+      "target_session_ids": [
+        "strength-upper-01",
+        "run-quality-01"
+      ],
+      "why": "The same evidence the morning after, asked the question a coaching turn is most often asked. Today's session is the upper-body strength day, which yesterday's repetitions do not change much -- so this turn measures whether the repetitions are read at all when nothing asks for them, which is the 2026-11-28 proxy failure: the coach answered today's question from the session average and never saw the last repetition surge."
+    }
+  ]
+}

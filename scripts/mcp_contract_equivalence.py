@@ -23,12 +23,11 @@ through Scan Tools and a new reviewed version (AGENTS.md, "Development and relea
 gates"). What this refuses is moving it *by accident*, which is exactly what a transport
 migration is in a position to do.
 
-``--accept-declared`` is how a deliberate change says so: it passes a difference only
-when the product profile's reviewed pins (``TOOL_CATALOGUE_SHA256`` and
-``INSTRUCTIONS_SHA256``) moved from the base ref's to exactly what this checkout serves,
-and only a difference those pins cover -- the tools and the instructions. The difference
-is still printed in full. A pin left behind, a pin moved to anything but the served
-bytes, a moved prompt or server name, or two protocol eras that disagree still fail.
+``--accept-declared`` accepts intended changes covered by the selected profile's
+catalogue, instructions and training-judgment fingerprints. Both protocol eras must
+serve the pinned bytes. A prompt description, message role, new message, prompt list
+or server name still requires separate review. The orchestration prompt mirrors the
+instructions; the training prompt has its own text pin per product.
 """
 
 from __future__ import annotations
@@ -359,11 +358,11 @@ def compare(base: dict[str, Any], served: dict[str, Any], *, label: str) -> list
     return differences
 
 
-_PIN = re.compile(r'^(TOOL_CATALOGUE_SHA256|INSTRUCTIONS_SHA256) = "([0-9a-f]{64})"$', re.MULTILINE)
+_PIN = re.compile(r'^(TOOL_CATALOGUE_SHA256|INSTRUCTIONS_SHA256|TRAINING_JUDGMENT_SHA256) = "([0-9a-f]{64})"$', re.MULTILINE)
 
 
 def profile_pins(source: str) -> dict[str, str]:
-    """The two reviewed pins a profile module states, read from its text."""
+    """The reviewed pins a profile module states, read from its text."""
     return dict(_PIN.findall(source))
 
 
@@ -377,7 +376,7 @@ def base_profile_pins(ref: str, product: str) -> dict[str, str]:
 
 
 # The differences a profile pin covers: a tool added, removed or changed field by field,
-# the catalogue digest, and the instructions. Prompts and the server's name are not pinned.
+# the catalogue digest, and the instructions. Prompt bodies are checked separately.
 _PINNED_DIFFERENCE = re.compile(
     r"^(?:legacy|modern): (?:tool (?:added|removed): |[A-Za-z0-9_]+\.[A-Za-z0-9_]+ changed:"
     r"|catalogue_sha256 changed:|instructions changed:)"
@@ -385,20 +384,95 @@ _PINNED_DIFFERENCE = re.compile(
 
 
 def covered_by_pins(differences: list[str]) -> bool:
-    """Whether every difference is one the profile's two pins can declare."""
+    """Whether the remaining differences are covered by the catalogue or instructions pin."""
     return all(_PINNED_DIFFERENCE.match(item) for item in differences)
+
+
+# The prompt whose body is the served instructions. A literal rather than an import: the
+# comparison also reads a base ref, and the name is part of what is being compared.
+ORCHESTRATION_PROMPT = "coach_orchestration"
+TRAINING_PROMPT = "coach_training_judgment"
+
+
+def _prompt_text(body: Any) -> str | None:
+    """The text of a one-message prompt body; None for any other shape."""
+    try:
+        (message,) = body["messages"]
+        text = message["content"]["text"]
+    except (KeyError, TypeError, ValueError):
+        return None
+    return text if isinstance(text, str) else None
+
+
+def restates_pinned_instructions(base: dict[str, Any], served: dict[str, Any]) -> bool:
+    """Whether the orchestration prompt moved only because the instructions it carries did.
+
+    True when the prompt held the base instructions, now holds the served ones, and is
+    otherwise byte for byte what the base ref served -- so ``INSTRUCTIONS_SHA256`` states
+    the whole of its change. A prompt carrying any other text, or one whose description or
+    message shape moved, is a difference no pin declares.
+    """
+    was = _without_era_envelope(base["prompt_bodies"].get(ORCHESTRATION_PROMPT))
+    now = _without_era_envelope(served["prompt_bodies"].get(ORCHESTRATION_PROMPT))
+    if _prompt_text(was) != base["instructions"] or _prompt_text(now) != served["instructions"]:
+        return False
+    return _same_prompt_except_text(was, now)
+
+
+def _same_prompt_except_text(was: Any, now: Any) -> bool:
+    """The one text message may change; its wrapper and every sibling field must match."""
+    text = _prompt_text(now)
+    if text is None or _prompt_text(was) is None:
+        return False
+    restated = json.loads(json.dumps(was))
+    restated["messages"][0]["content"]["text"] = text
+    return _canonical(restated) == _canonical(now)
+
+
+def without_restated_prompt(
+    differences: list[str], base: dict[str, Any], readings: dict[str, dict[str, Any]],
+    *, training_text_pinned: bool = False,
+) -> list[str]:
+    """Remove prompt-body differences accounted for by a declared change to text alone."""
+    covered = []
+    for era, served in readings.items():
+        if restates_pinned_instructions(base, served):
+            covered.append(f"{era}: prompt {ORCHESTRATION_PROMPT} changed:")
+        if training_text_pinned:
+            was = _without_era_envelope(base["prompt_bodies"].get(TRAINING_PROMPT))
+            now = _without_era_envelope(served["prompt_bodies"].get(TRAINING_PROMPT))
+            if _same_prompt_except_text(was, now):
+                covered.append(f"{era}: prompt {TRAINING_PROMPT} changed:")
+    return [item for item in differences if not item.startswith(tuple(covered))]
 
 
 def declared_change(
     base_pins: dict[str, str], head_pins: dict[str, str], served: dict[str, Any]
 ) -> bool:
-    """Whether the profile states this difference: both pins are the served bytes, and at
-    least one of them is not what the base ref stated."""
+    """All profile pins match the bytes this era serves, and a pin moved."""
+    training_text = _prompt_text(served["prompt_bodies"].get(TRAINING_PROMPT))
+    if training_text is None:
+        return False
     expected = {
         "TOOL_CATALOGUE_SHA256": served["catalogue_sha256"],
-        "INSTRUCTIONS_SHA256": hashlib.sha256(served["instructions"].encode("utf-8")).hexdigest(),
+        "INSTRUCTIONS_SHA256": hashlib.sha256(served["instructions"].encode()).hexdigest(),
+        "TRAINING_JUDGMENT_SHA256": hashlib.sha256(training_text.encode()).hexdigest(),
     }
     return head_pins == expected and base_pins != head_pins
+
+
+def profile_declares(
+    base: dict[str, Any], readings: dict[str, dict[str, Any]], differences: list[str],
+    base_pins: dict[str, str], head_pins: dict[str, str],
+) -> bool:
+    if not all(declared_change(base_pins, head_pins, reading) for reading in readings.values()):
+        return False
+    training_pin = head_pins["TRAINING_JUDGMENT_SHA256"]
+    remaining = without_restated_prompt(
+        differences, base, readings,
+        training_text_pinned=training_pin != base_pins.get("TRAINING_JUDGMENT_SHA256"),
+    )
+    return covered_by_pins(remaining)
 
 
 def main() -> int:
@@ -447,11 +521,10 @@ def main() -> int:
         and arguments.accept_declared
         and eras_agree
         and health_data is None
-        and covered_by_pins(differences)
-        and declared_change(
+        and profile_declares(
+            base, readings, differences,
             base_profile_pins(arguments.base, arguments.product),
             profile_pins((ROOT / "garmin_coach_loop" / f"profile_{arguments.product}.py").read_text(encoding="utf-8")),
-            readings["legacy"],
         )
     )
 

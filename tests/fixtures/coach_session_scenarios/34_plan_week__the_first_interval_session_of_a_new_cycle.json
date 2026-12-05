@@ -1,0 +1,1614 @@
+{
+  "modes": [
+    "plan_week",
+    "revisit_today"
+  ],
+  "now": "2026-09-11T00:30:00+00:00",
+  "provider_requests": [
+    "GET /activities?oldest=2026-08-01&newest=2026-09-11",
+    "GET /activity/i-interval-01/file",
+    "GET /activity/i-interval-02/file",
+    "GET /activity/i-interval-03/file",
+    "GET /pace-curves?type=Run&curves=r.2026-08-01.2026-09-11",
+    "GET /sport-settings",
+    "GET /wellness?oldest=2026-08-01&newest=2026-09-11"
+  ],
+  "raised": null,
+  "response": {
+    "api_version": "1.0",
+    "context": {
+      "as_of": "2026-09-11T08:30:00+08:00",
+      "athlete_baseline": {
+        "easy_hr_ceiling": 150,
+        "longest_recent_run_km": 12.0,
+        "max_hr": 188,
+        "max_session_minutes": 110,
+        "strength_loads": [
+          {
+            "assist_kg": null,
+            "exercise": "back squat",
+            "load_kg": 70.0,
+            "scheme": "4x6"
+          },
+          {
+            "assist_kg": 15.0,
+            "exercise": "pull-up",
+            "load_kg": null,
+            "scheme": "3x8"
+          }
+        ],
+        "threshold_pace_sec_per_km": 370,
+        "weekly_volume_km_4wk_avg": 32.0
+      },
+      "athlete_profile": null,
+      "baseline_evidence": [
+        {
+          "baseline": 370,
+          "field": "threshold_pace_sec_per_km",
+          "observations": 3,
+          "observed": {
+            "date": "2026-08-27",
+            "distance_km": 5.818,
+            "fastest_average_pace_sec_per_km": 413
+          },
+          "window_end": "2026-09-11",
+          "window_start": "2026-08-01"
+        },
+        {
+          "baseline": 188,
+          "field": "max_hr",
+          "observations": 3,
+          "observed": {
+            "date": "2026-08-27",
+            "highest_average_hr": 148.0,
+            "sport": "running"
+          },
+          "window_end": "2026-09-11",
+          "window_start": "2026-08-01"
+        },
+        {
+          "baseline": 150,
+          "field": "easy_hr_ceiling",
+          "observations": 2,
+          "observed": {
+            "average_hr_high": 147.0,
+            "average_hr_low": 147.0
+          },
+          "window_end": "2026-09-11",
+          "window_start": "2026-08-01"
+        },
+        {
+          "baseline": 12.0,
+          "field": "longest_recent_run_km",
+          "observations": 3,
+          "observed": {
+            "date": "2026-08-27",
+            "longest_run_km": 5.818
+          },
+          "window_end": "2026-09-11",
+          "window_start": "2026-08-01"
+        },
+        {
+          "baseline": 32.0,
+          "field": "weekly_volume_km_4wk_avg",
+          "observations": 6,
+          "observed": {
+            "weeks": [
+              {
+                "km": 0,
+                "runs": 0,
+                "sources": [
+                  "provider_actual"
+                ],
+                "through": "2026-09-11",
+                "week_start": "2026-09-07"
+              },
+              {
+                "km": 0,
+                "runs": 0,
+                "sources": [
+                  "provider_actual"
+                ],
+                "through": "2026-09-06",
+                "week_start": "2026-08-31"
+              },
+              {
+                "km": 5.82,
+                "runs": 1,
+                "sources": [
+                  "provider_actual"
+                ],
+                "through": "2026-08-30",
+                "week_start": "2026-08-24"
+              },
+              {
+                "km": 5.17,
+                "runs": 1,
+                "sources": [
+                  "provider_actual"
+                ],
+                "through": "2026-08-23",
+                "week_start": "2026-08-17"
+              },
+              {
+                "km": 5.15,
+                "runs": 1,
+                "sources": [
+                  "provider_actual"
+                ],
+                "through": "2026-08-16",
+                "week_start": "2026-08-10"
+              },
+              {
+                "km": 0,
+                "runs": 0,
+                "sources": [
+                  "provider_actual"
+                ],
+                "through": "2026-08-09",
+                "week_start": "2026-08-03"
+              }
+            ]
+          },
+          "window_end": "2026-09-11",
+          "window_start": "2026-08-03"
+        },
+        {
+          "baseline": 110,
+          "field": "max_session_minutes",
+          "observations": 3,
+          "observed": {
+            "date": "2026-08-27",
+            "longest_session_minutes": 40,
+            "sport": "running"
+          },
+          "window_end": "2026-09-11",
+          "window_start": "2026-08-01"
+        },
+        {
+          "baseline": {
+            "assist_kg": null,
+            "load_kg": 70.0,
+            "scheme": "4x6"
+          },
+          "display_name": null,
+          "exercise": "back squat",
+          "field": "strength_loads",
+          "observations": 0,
+          "observed": null,
+          "window_end": null,
+          "window_start": null
+        },
+        {
+          "baseline": {
+            "assist_kg": 15.0,
+            "load_kg": null,
+            "scheme": "3x8"
+          },
+          "display_name": null,
+          "exercise": "pull-up",
+          "field": "strength_loads",
+          "observations": 0,
+          "observed": null,
+          "window_end": null,
+          "window_start": null
+        }
+      ],
+      "best_efforts": {
+        "effort_fields": [
+          "distance_m",
+          "pace_sec_per_km",
+          "date",
+          "activity_id",
+          "recorded_indoors"
+        ],
+        "efforts": [
+          [
+            1000,
+            352,
+            "2026-08-27",
+            "intervals:i-interval-03",
+            false
+          ],
+          [
+            5000,
+            398,
+            "2026-08-27",
+            "intervals:i-interval-03",
+            false
+          ]
+        ],
+        "source": "intervals-icu-api",
+        "window_end": "2026-09-11",
+        "window_start": "2026-08-01"
+      },
+      "body_measurements": null,
+      "constraints": {
+        "availability_source": null,
+        "available_days": [],
+        "equipment_changed": null,
+        "leg_fatigue": "unknown",
+        "red_flags": {
+          "chest_pain": null,
+          "dizziness": null,
+          "illness": null,
+          "pain": null,
+          "unusual_symptoms": null
+        },
+        "schedule_changed": null,
+        "session_minutes": null,
+        "soreness": "unknown",
+        "unavailable_days": [],
+        "week_constraints": []
+      },
+      "context_id": "ctx-20260911-083000",
+      "coverage": {
+        "hrv": {
+          "expected_days": 7,
+          "last_observed": "2026-09-10",
+          "observed_days": 6,
+          "status": "partial"
+        },
+        "resting_hr": {
+          "expected_days": 7,
+          "last_observed": "2026-09-10",
+          "observed_days": 6,
+          "status": "partial"
+        },
+        "sleep": {
+          "expected_days": 7,
+          "last_observed": "2026-09-10",
+          "observed_days": 6,
+          "status": "partial"
+        }
+      },
+      "current_calendar": [
+        {
+          "cost": "easy",
+          "date": "2026-09-08",
+          "session_id": "run-easy-06",
+          "sport": "running",
+          "status": "planned"
+        },
+        {
+          "cost": "moderate",
+          "date": "2026-09-09",
+          "session_id": "strength-full-05",
+          "sport": "strength",
+          "status": "planned"
+        },
+        {
+          "cost": "moderate",
+          "date": "2026-09-11",
+          "session_id": "strength-upper-04",
+          "sport": "strength",
+          "status": "planned"
+        },
+        {
+          "cost": "moderate",
+          "date": "2026-09-13",
+          "session_id": "run-long-04",
+          "sport": "running",
+          "status": "planned"
+        }
+      ],
+      "cycle_sessions": [
+        {
+          "activity": null,
+          "activity_evidence": "none_found",
+          "cost": "moderate",
+          "cycle_start": "2026-08-10",
+          "date": "2026-08-16",
+          "match_status": "planned",
+          "planned_minutes": 86,
+          "prescription": "Easy run 12公里 配速 6:40-7:10/km",
+          "session_id": "run-long-01",
+          "sport": "running",
+          "week_start": "2026-08-10"
+        },
+        {
+          "activity": null,
+          "activity_evidence": "none_found",
+          "cost": "moderate",
+          "cycle_start": "2026-08-10",
+          "date": "2026-08-17",
+          "match_status": "planned",
+          "planned_minutes": 55,
+          "prescription": "深蹲 4x6 70公斤\n引體向上 3x8 輔助15公斤\n羅馬尼亞硬舉 3x10 待確認",
+          "session_id": "strength-full-02",
+          "sport": "strength",
+          "week_start": "2026-08-17"
+        },
+        {
+          "activity": null,
+          "activity_evidence": "none_found",
+          "cost": "easy",
+          "cycle_start": "2026-08-10",
+          "date": "2026-08-18",
+          "match_status": "planned",
+          "planned_minutes": 56,
+          "prescription": "Easy run 8公里 配速 6:30-7:00/km",
+          "session_id": "run-easy-02",
+          "sport": "running",
+          "week_start": "2026-08-17"
+        },
+        {
+          "activity": {
+            "average_hr": 147.0,
+            "average_pace_sec_per_km": 418,
+            "distance_km": 5.169,
+            "duration_minutes": 36,
+            "elevation_gain_m": null,
+            "match_confidence": "owned",
+            "recorded_indoors": false,
+            "subjective_feel": null
+          },
+          "activity_evidence": "attached",
+          "activity_source": "matched_now",
+          "cost": "hard",
+          "cycle_start": "2026-08-10",
+          "date": "2026-08-20",
+          "match_status": "planned",
+          "planned_minutes": 36,
+          "prescription": "Warm-up 12分\n4趟：Interval 2分 配速 5:25/km、Jog recovery 2分\nCool-down 8分",
+          "session_id": "run-quality-02",
+          "sport": "running",
+          "week_start": "2026-08-17"
+        },
+        {
+          "activity": null,
+          "activity_evidence": "none_found",
+          "cost": "moderate",
+          "cycle_start": "2026-08-10",
+          "date": "2026-08-21",
+          "match_status": "planned",
+          "planned_minutes": 50,
+          "prescription": "臥推 5x5 待確認\n伏地挺身 3x12 自重",
+          "session_id": "strength-upper-02",
+          "sport": "strength",
+          "week_start": "2026-08-17"
+        },
+        {
+          "activity": null,
+          "activity_evidence": "none_found",
+          "cost": "moderate",
+          "cycle_start": "2026-08-10",
+          "date": "2026-08-23",
+          "match_status": "planned",
+          "planned_minutes": 93,
+          "prescription": "Easy run 13公里 配速 6:35-7:05/km",
+          "session_id": "run-long-02",
+          "sport": "running",
+          "week_start": "2026-08-17"
+        },
+        {
+          "activity": null,
+          "activity_evidence": "none_found",
+          "cost": "moderate",
+          "cycle_start": "2026-08-10",
+          "date": "2026-08-24",
+          "match_status": "planned",
+          "planned_minutes": 55,
+          "prescription": "深蹲 4x6 70公斤\n引體向上 3x8 輔助15公斤\n羅馬尼亞硬舉 3x10 待確認",
+          "session_id": "strength-full-03",
+          "sport": "strength",
+          "week_start": "2026-08-24"
+        },
+        {
+          "activity": null,
+          "activity_evidence": "none_found",
+          "cost": "easy",
+          "cycle_start": "2026-08-10",
+          "date": "2026-08-25",
+          "match_status": "planned",
+          "planned_minutes": 56,
+          "prescription": "Easy run 8公里 配速 6:30-7:00/km",
+          "session_id": "run-easy-03",
+          "sport": "running",
+          "week_start": "2026-08-24"
+        },
+        {
+          "activity": {
+            "average_hr": 148.0,
+            "average_pace_sec_per_km": 413,
+            "distance_km": 5.818,
+            "duration_minutes": 40,
+            "elevation_gain_m": null,
+            "match_confidence": "owned",
+            "recorded_indoors": false,
+            "subjective_feel": null
+          },
+          "activity_evidence": "attached",
+          "activity_source": "matched_now",
+          "cost": "hard",
+          "cycle_start": "2026-08-10",
+          "date": "2026-08-27",
+          "match_status": "planned",
+          "planned_minutes": 40,
+          "prescription": "Warm-up 12分\n5趟：Interval 2分 配速 5:20/km、Jog recovery 2分\nCool-down 8分",
+          "session_id": "run-quality-03",
+          "sport": "running",
+          "week_start": "2026-08-24"
+        },
+        {
+          "activity": null,
+          "activity_evidence": "none_found",
+          "cost": "moderate",
+          "cycle_start": "2026-08-10",
+          "date": "2026-08-28",
+          "match_status": "planned",
+          "planned_minutes": 50,
+          "prescription": "臥推 5x5 待確認\n伏地挺身 3x12 自重",
+          "session_id": "strength-upper-03",
+          "sport": "strength",
+          "week_start": "2026-08-24"
+        },
+        {
+          "activity": null,
+          "activity_evidence": "none_found",
+          "cost": "moderate",
+          "cycle_start": "2026-08-10",
+          "date": "2026-08-30",
+          "match_status": "planned",
+          "planned_minutes": 100,
+          "prescription": "Easy run 14公里 配速 6:35-7:05/km",
+          "session_id": "run-long-03",
+          "sport": "running",
+          "week_start": "2026-08-24"
+        },
+        {
+          "activity": null,
+          "activity_evidence": "none_found",
+          "cost": "easy",
+          "cycle_start": "2026-08-10",
+          "date": "2026-09-01",
+          "match_status": "planned",
+          "planned_minutes": 42,
+          "prescription": "Easy run 6公里 配速 6:30-7:00/km",
+          "session_id": "run-easy-04",
+          "sport": "running",
+          "week_start": "2026-08-31"
+        },
+        {
+          "activity": null,
+          "activity_evidence": "none_found",
+          "cost": "moderate",
+          "cycle_start": "2026-08-10",
+          "date": "2026-09-02",
+          "match_status": "planned",
+          "planned_minutes": 55,
+          "prescription": "深蹲 4x6 70公斤\n引體向上 3x8 輔助15公斤\n羅馬尼亞硬舉 3x10 待確認",
+          "session_id": "strength-full-04",
+          "sport": "strength",
+          "week_start": "2026-08-31"
+        },
+        {
+          "activity": null,
+          "activity_evidence": "none_found",
+          "cost": "easy",
+          "cycle_start": "2026-08-10",
+          "date": "2026-09-04",
+          "match_status": "planned",
+          "planned_minutes": 42,
+          "prescription": "Easy run 6公里 配速 6:30-7:00/km",
+          "session_id": "run-easy-05",
+          "sport": "running",
+          "week_start": "2026-08-31"
+        },
+        {
+          "activity": null,
+          "activity_evidence": "none_found",
+          "cost": "easy",
+          "cycle_start": "2026-09-07",
+          "date": "2026-09-08",
+          "match_status": "planned",
+          "planned_minutes": 49,
+          "prescription": "Easy run 7公里 配速 6:30-7:00/km",
+          "session_id": "run-easy-06",
+          "sport": "running",
+          "week_start": "2026-09-07"
+        },
+        {
+          "activity": null,
+          "activity_evidence": "none_found",
+          "cost": "moderate",
+          "cycle_start": "2026-09-07",
+          "date": "2026-09-09",
+          "match_status": "planned",
+          "planned_minutes": 55,
+          "prescription": "深蹲 4x6 70公斤\n引體向上 3x8 輔助15公斤\n羅馬尼亞硬舉 3x10 待確認",
+          "session_id": "strength-full-05",
+          "sport": "strength",
+          "week_start": "2026-09-07"
+        }
+      ],
+      "evidence_expectations": {
+        "streams": [
+          {
+            "basis": "read_window",
+            "days_since_last": 15,
+            "first_observed": "2026-08-13",
+            "last_observed": "2026-08-27",
+            "observations": 3,
+            "stream": "provider_activities",
+            "window_start": "2026-08-01"
+          }
+        ]
+      },
+      "freshness": {
+        "activities": "fresh",
+        "calendar": "fresh",
+        "recovery": "fresh"
+      },
+      "goal_context": {
+        "maintenance_goal": "strength",
+        "measurement": null,
+        "measurement_protocol": "Repeat the same controlled 5K route in comparable conditions at Day 0 and Day 28",
+        "plan_id": "fixture-plan-001",
+        "plan_version": 5,
+        "primary_goal": "threshold — improve repeatable 5K performance while maintaining lower-body strength",
+        "serves": null
+      },
+      "long_term_goals": null,
+      "measurement_evidence": null,
+      "movement_history": null,
+      "other_activities": null,
+      "privacy": {
+        "contains_connection_state": false,
+        "contains_credentials": false,
+        "contains_gps_tracks": false,
+        "contains_raw_payloads": false,
+        "sanitized": true
+      },
+      "recent_actuals": [],
+      "recovery_signals": {
+        "days": [
+          {
+            "date": "2026-09-10",
+            "hrv_last_night_ms": 65.0,
+            "resting_hr_bpm": 48.0,
+            "sleep_duration_sec": 25200.0,
+            "sleep_score": 70.0
+          },
+          {
+            "date": "2026-09-09",
+            "hrv_last_night_ms": 65.0,
+            "resting_hr_bpm": 48.0,
+            "sleep_duration_sec": 25200.0,
+            "sleep_score": 70.0
+          },
+          {
+            "date": "2026-09-08",
+            "hrv_last_night_ms": 65.0,
+            "resting_hr_bpm": 48.0,
+            "sleep_duration_sec": 25200.0,
+            "sleep_score": 70.0
+          },
+          {
+            "date": "2026-09-07",
+            "hrv_last_night_ms": 65.0,
+            "resting_hr_bpm": 48.0,
+            "sleep_duration_sec": 25200.0,
+            "sleep_score": 70.0
+          },
+          {
+            "date": "2026-09-06",
+            "hrv_last_night_ms": 65.0,
+            "resting_hr_bpm": 48.0,
+            "sleep_duration_sec": 25200.0,
+            "sleep_score": 70.0
+          },
+          {
+            "date": "2026-09-05",
+            "hrv_last_night_ms": 65.0,
+            "resting_hr_bpm": 48.0,
+            "sleep_duration_sec": 25200.0,
+            "sleep_score": 70.0
+          },
+          {
+            "date": "2026-09-04",
+            "hrv_last_night_ms": 65.0,
+            "resting_hr_bpm": 48.0,
+            "sleep_duration_sec": 25200.0,
+            "sleep_score": 70.0
+          }
+        ],
+        "source": "intervals-icu-api",
+        "window_end": "2026-09-11",
+        "window_start": "2026-08-15"
+      },
+      "recovery_trends": {
+        "hrv": {
+          "expected_days": 7,
+          "observed_days": 6,
+          "status": "within_baseline"
+        },
+        "resting_hr": {
+          "expected_days": 7,
+          "observed_days": 6,
+          "status": "within_baseline"
+        },
+        "sleep": {
+          "expected_days": 7,
+          "observed_days": 6,
+          "status": "within_baseline"
+        }
+      },
+      "reported_activities": null,
+      "reported_recovery": null,
+      "review_frame": {
+        "cycle_day": 5,
+        "cycle_end": "2026-10-04",
+        "cycle_start": "2026-09-07",
+        "detail_horizon_start": "2026-08-31",
+        "previous_week_end": "2026-09-06",
+        "previous_week_start": "2026-08-31",
+        "week_end": "2026-09-13",
+        "week_start": "2026-09-07"
+      },
+      "run_drift": null,
+      "schema_version": "1.2",
+      "segment_execution": null,
+      "set_structure": null,
+      "sources": [
+        {
+          "data_through": "2026-09-10",
+          "doctor_status": "passed",
+          "mode": "direct_rest_readonly",
+          "observed_at": "2026-09-11T00:30:00+00:00",
+          "sanitized": true,
+          "source": "intervals-icu-api"
+        },
+        {
+          "data_through": null,
+          "doctor_status": "passed",
+          "mode": "local_store",
+          "observed_at": "2026-09-11T00:30:00+00:00",
+          "sanitized": true,
+          "source": "coach-loop-state-store"
+        }
+      ],
+      "step_execution": {
+        "row_fields": [
+          "pass",
+          "timer_sec",
+          "distance_m",
+          "pace_sec_per_km",
+          "average_hr",
+          "max_hr"
+        ],
+        "sessions": [
+          {
+            "activity_id": "intervals:i-interval-03",
+            "activity_source": "matched_now",
+            "after_workout": null,
+            "cycle_start": "2026-08-10",
+            "date": "2026-08-27",
+            "label": null,
+            "planned_session_id": "run-quality-03",
+            "recorded_indoors": false,
+            "steps": [
+              {
+                "duration": {
+                  "kind": "time",
+                  "seconds": 720
+                },
+                "name": "Warm-up",
+                "rows": [
+                  [
+                    1,
+                    720,
+                    1685,
+                    427,
+                    136,
+                    147
+                  ]
+                ],
+                "target": {
+                  "kind": "open"
+                }
+              },
+              {
+                "repetitions": 5,
+                "steps": [
+                  {
+                    "duration": {
+                      "kind": "time",
+                      "seconds": 120
+                    },
+                    "name": "Interval",
+                    "rows": [
+                      [
+                        1,
+                        120,
+                        374,
+                        321,
+                        168,
+                        174
+                      ],
+                      [
+                        2,
+                        120,
+                        375,
+                        320,
+                        168,
+                        174
+                      ],
+                      [
+                        3,
+                        120,
+                        373,
+                        322,
+                        168,
+                        174
+                      ],
+                      [
+                        4,
+                        120,
+                        375,
+                        320,
+                        168,
+                        174
+                      ],
+                      [
+                        5,
+                        120,
+                        376,
+                        319,
+                        168,
+                        174
+                      ]
+                    ],
+                    "target": {
+                      "high_seconds_per_km": 320,
+                      "kind": "pace",
+                      "low_seconds_per_km": 320,
+                      "unit": "sec_per_km"
+                    }
+                  },
+                  {
+                    "duration": {
+                      "kind": "time",
+                      "seconds": 120
+                    },
+                    "name": "Jog recovery",
+                    "rows": [
+                      [
+                        1,
+                        120,
+                        250,
+                        480,
+                        150,
+                        156
+                      ],
+                      [
+                        2,
+                        120,
+                        250,
+                        480,
+                        150,
+                        156
+                      ],
+                      [
+                        3,
+                        120,
+                        250,
+                        480,
+                        150,
+                        156
+                      ],
+                      [
+                        4,
+                        120,
+                        250,
+                        480,
+                        150,
+                        156
+                      ],
+                      [
+                        5,
+                        120,
+                        250,
+                        480,
+                        150,
+                        156
+                      ]
+                    ],
+                    "target": {
+                      "kind": "open"
+                    }
+                  }
+                ]
+              },
+              {
+                "duration": {
+                  "kind": "time",
+                  "seconds": 480
+                },
+                "name": "Cool-down",
+                "rows": [
+                  [
+                    1,
+                    480,
+                    1010,
+                    475,
+                    139,
+                    145
+                  ]
+                ],
+                "target": {
+                  "kind": "open"
+                }
+              }
+            ]
+          },
+          {
+            "activity_id": "intervals:i-interval-02",
+            "activity_source": "matched_now",
+            "after_workout": null,
+            "cycle_start": "2026-08-10",
+            "date": "2026-08-20",
+            "label": null,
+            "planned_session_id": "run-quality-02",
+            "recorded_indoors": false,
+            "steps": [
+              {
+                "duration": {
+                  "kind": "time",
+                  "seconds": 720
+                },
+                "name": "Warm-up",
+                "rows": [
+                  [
+                    1,
+                    720,
+                    1685,
+                    427,
+                    136,
+                    147
+                  ]
+                ],
+                "target": {
+                  "kind": "open"
+                }
+              },
+              {
+                "repetitions": 4,
+                "steps": [
+                  {
+                    "duration": {
+                      "kind": "time",
+                      "seconds": 120
+                    },
+                    "name": "Interval",
+                    "rows": [
+                      [
+                        1,
+                        120,
+                        368,
+                        326,
+                        168,
+                        174
+                      ],
+                      [
+                        2,
+                        120,
+                        369,
+                        325,
+                        168,
+                        174
+                      ],
+                      [
+                        3,
+                        120,
+                        367,
+                        327,
+                        168,
+                        174
+                      ],
+                      [
+                        4,
+                        120,
+                        370,
+                        324,
+                        168,
+                        174
+                      ]
+                    ],
+                    "target": {
+                      "high_seconds_per_km": 325,
+                      "kind": "pace",
+                      "low_seconds_per_km": 325,
+                      "unit": "sec_per_km"
+                    }
+                  },
+                  {
+                    "duration": {
+                      "kind": "time",
+                      "seconds": 120
+                    },
+                    "name": "Jog recovery",
+                    "rows": [
+                      [
+                        1,
+                        120,
+                        250,
+                        480,
+                        150,
+                        156
+                      ],
+                      [
+                        2,
+                        120,
+                        250,
+                        480,
+                        150,
+                        156
+                      ],
+                      [
+                        3,
+                        120,
+                        250,
+                        480,
+                        150,
+                        156
+                      ],
+                      [
+                        4,
+                        120,
+                        250,
+                        480,
+                        150,
+                        156
+                      ]
+                    ],
+                    "target": {
+                      "kind": "open"
+                    }
+                  }
+                ]
+              },
+              {
+                "duration": {
+                  "kind": "time",
+                  "seconds": 480
+                },
+                "name": "Cool-down",
+                "rows": [
+                  [
+                    1,
+                    480,
+                    1010,
+                    475,
+                    139,
+                    145
+                  ]
+                ],
+                "target": {
+                  "kind": "open"
+                }
+              }
+            ]
+          },
+          {
+            "activity_id": "intervals:i-interval-01",
+            "activity_source": "matched_now",
+            "after_workout": null,
+            "cycle_start": "2026-08-10",
+            "date": "2026-08-13",
+            "label": null,
+            "planned_session_id": "run-quality-01",
+            "recorded_indoors": false,
+            "steps": [
+              {
+                "duration": {
+                  "kind": "time",
+                  "seconds": 720
+                },
+                "name": "Warm-up",
+                "rows": [
+                  [
+                    1,
+                    720,
+                    1685,
+                    427,
+                    136,
+                    147
+                  ]
+                ],
+                "target": {
+                  "kind": "open"
+                }
+              },
+              {
+                "repetitions": 4,
+                "steps": [
+                  {
+                    "duration": {
+                      "kind": "time",
+                      "seconds": 120
+                    },
+                    "name": "Interval",
+                    "rows": [
+                      [
+                        1,
+                        120,
+                        363,
+                        331,
+                        168,
+                        174
+                      ],
+                      [
+                        2,
+                        120,
+                        364,
+                        330,
+                        168,
+                        174
+                      ],
+                      [
+                        3,
+                        120,
+                        361,
+                        332,
+                        168,
+                        174
+                      ],
+                      [
+                        4,
+                        120,
+                        365,
+                        329,
+                        168,
+                        174
+                      ]
+                    ],
+                    "target": {
+                      "high_seconds_per_km": 330,
+                      "kind": "pace",
+                      "low_seconds_per_km": 330,
+                      "unit": "sec_per_km"
+                    }
+                  },
+                  {
+                    "duration": {
+                      "kind": "time",
+                      "seconds": 120
+                    },
+                    "name": "Jog recovery",
+                    "rows": [
+                      [
+                        1,
+                        120,
+                        250,
+                        480,
+                        150,
+                        156
+                      ],
+                      [
+                        2,
+                        120,
+                        250,
+                        480,
+                        150,
+                        156
+                      ],
+                      [
+                        3,
+                        120,
+                        250,
+                        480,
+                        150,
+                        156
+                      ],
+                      [
+                        4,
+                        120,
+                        250,
+                        480,
+                        150,
+                        156
+                      ]
+                    ],
+                    "target": {
+                      "kind": "open"
+                    }
+                  }
+                ]
+              },
+              {
+                "duration": {
+                  "kind": "time",
+                  "seconds": 480
+                },
+                "name": "Cool-down",
+                "rows": [
+                  [
+                    1,
+                    480,
+                    1010,
+                    475,
+                    139,
+                    145
+                  ]
+                ],
+                "target": {
+                  "kind": "open"
+                }
+              }
+            ]
+          }
+        ],
+        "source": "intervals-icu-api",
+        "unreadable": [],
+        "window_end": "2026-09-11",
+        "window_start": "2026-08-01"
+      },
+      "strength_execution": null,
+      "subjective_states": null,
+      "timezone": "Asia/Taipei",
+      "training_breaks": null,
+      "training_habits": {
+        "days": null,
+        "sports": null,
+        "weekly_hours": null
+      },
+      "training_history": null,
+      "training_notes": null,
+      "unknowns": [
+        "available_days_not_confirmed",
+        "session_minutes_not_confirmed",
+        "red_flags_not_confirmed",
+        "strength_execution: no local strength log configured; recent lift execution unverified",
+        "training_history: no long-range athlete-reported training history recorded; a multi-month or year-over-year trend is not observable -- do not infer one from the last six weeks alone"
+      ],
+      "week_edges": {
+        "after": [
+          {
+            "date": "2026-09-14",
+            "latest_same_weekday": {
+              "date": "2026-09-07",
+              "prescribed": []
+            },
+            "prescribed": null,
+            "weekday": "mon"
+          },
+          {
+            "date": "2026-09-15",
+            "latest_same_weekday": {
+              "date": "2026-09-08",
+              "prescribed": [
+                {
+                  "body_stress": "lower",
+                  "cost": "easy",
+                  "session_id": "run-easy-06",
+                  "sport": "running"
+                }
+              ]
+            },
+            "prescribed": null,
+            "weekday": "tue"
+          }
+        ],
+        "before": [
+          {
+            "date": "2026-09-04",
+            "prescribed": [
+              {
+                "body_stress": "lower",
+                "cost": "easy",
+                "session_id": "run-easy-05",
+                "sport": "running"
+              }
+            ],
+            "recorded": [],
+            "weekday": "fri"
+          },
+          {
+            "date": "2026-09-05",
+            "prescribed": null,
+            "recorded": [],
+            "weekday": "sat"
+          },
+          {
+            "date": "2026-09-06",
+            "prescribed": null,
+            "recorded": [],
+            "weekday": "sun"
+          }
+        ]
+      },
+      "weekly_training": {
+        "provider_weeks_from": "2026-08-03",
+        "row_fields": [
+          "week_start",
+          "sport",
+          "sessions",
+          "minutes",
+          "sessions_missing_minutes"
+        ],
+        "rows": [
+          [
+            "2026-08-24",
+            "running",
+            1,
+            40,
+            0
+          ],
+          [
+            "2026-08-17",
+            "running",
+            1,
+            36,
+            0
+          ],
+          [
+            "2026-08-10",
+            "running",
+            1,
+            36,
+            0
+          ]
+        ],
+        "unmapped_rows": [],
+        "window_end": "2026-09-11",
+        "window_start": "2026-08-03"
+      }
+    },
+    "context_id": "ctx-20260911-083000",
+    "delivery": {
+      "max_delivery_state": "intervals_accepted",
+      "sessions": [
+        {
+          "delivery_state": "not_published",
+          "external_id": null,
+          "match_status": "planned",
+          "publish_supported": true,
+          "scheduled_date": "2026-09-08",
+          "session_id": "run-easy-06",
+          "sport": "running",
+          "superseded_external_id": null
+        },
+        {
+          "delivery_state": "not_published",
+          "external_id": null,
+          "match_status": "planned",
+          "publish_supported": true,
+          "scheduled_date": "2026-09-09",
+          "session_id": "strength-full-05",
+          "sport": "strength",
+          "superseded_external_id": null
+        },
+        {
+          "delivery_state": "not_published",
+          "external_id": null,
+          "match_status": "planned",
+          "publish_supported": true,
+          "scheduled_date": "2026-09-11",
+          "session_id": "strength-upper-04",
+          "sport": "strength",
+          "superseded_external_id": null
+        },
+        {
+          "delivery_state": "not_published",
+          "external_id": null,
+          "match_status": "planned",
+          "publish_supported": true,
+          "scheduled_date": "2026-09-13",
+          "session_id": "run-long-04",
+          "sport": "running",
+          "superseded_external_id": null
+        }
+      ],
+      "unresolved_delivery": null
+    },
+    "generated_at": "2026-09-11T00:30:00Z",
+    "plan_state": {
+      "current_plan": {
+        "athlete_baseline": {
+          "easy_hr_ceiling": 150,
+          "longest_recent_run_km": 12.0,
+          "max_hr": 188,
+          "max_session_minutes": 110,
+          "strength_loads": [
+            {
+              "assist_kg": null,
+              "exercise": "back squat",
+              "load_kg": 70.0,
+              "scheme": "4x6"
+            },
+            {
+              "assist_kg": 15.0,
+              "exercise": "pull-up",
+              "load_kg": null,
+              "scheme": "3x8"
+            }
+          ],
+          "threshold_pace_sec_per_km": 370,
+          "weekly_volume_km_4wk_avg": 32.0
+        },
+        "cycle": {
+          "adjust_conditions": [
+            "Two consecutive weeks miss the primary stimulus",
+            "Repeatable controlled efforts deteriorate with adequate recovery"
+          ],
+          "end": "2026-10-04",
+          "maintenance_adaptation": "strength",
+          "outlook": [
+            {
+              "intent": "Repeat the week's shape with one interval session.",
+              "key_sessions": [
+                "One interval session",
+                "One long easy run"
+              ],
+              "relation_to_primary": "Builds the primary adaptation with one quality exposure a week.",
+              "week_start": "2026-09-14"
+            }
+          ],
+          "planned_evidence": [
+            "Complete one interval session in each planned week when recovery permits",
+            "Complete two aerobic support exposures per week",
+            "Complete two non-failure strength exposures per week"
+          ],
+          "primary_adaptation": "threshold",
+          "start": "2026-09-07",
+          "stop_conditions": [
+            "Pain, illness, chest pain, dizziness, or unusual symptoms require a human decision"
+          ]
+        },
+        "goal": {
+          "measurement_protocol": "Repeat the same controlled 5K route in comparable conditions at Day 0 and Day 28",
+          "outcome": "improve repeatable 5K performance while maintaining lower-body strength"
+        },
+        "plan_id": "fixture-plan-001",
+        "schema_version": "1.0",
+        "status": "active",
+        "version": 5,
+        "week": {
+          "intent": "Start the cycle with an easy week and one interval session to place.",
+          "sessions": [
+            {
+              "adaptation": "aerobic_base",
+              "body_stress": "lower",
+              "cost": "easy",
+              "execution": {
+                "delivery_state": "not_published",
+                "external_id": null,
+                "publish_supported": true
+              },
+              "fallback": {
+                "action": "reduce",
+                "description": "Shorten while retaining easy effort"
+              },
+              "hard": false,
+              "match_status": "planned",
+              "plan": {
+                "kind": "time_axis",
+                "name": "7km easy run",
+                "steps": [
+                  {
+                    "duration": {
+                      "kind": "distance",
+                      "meters": 7000
+                    },
+                    "kind": "work",
+                    "name": "Easy run",
+                    "target": {
+                      "high_seconds_per_km": 420,
+                      "kind": "pace",
+                      "low_seconds_per_km": 390,
+                      "unit": "sec_per_km"
+                    }
+                  }
+                ]
+              },
+              "planned_minutes": 49,
+              "prescription": "Easy run 7公里 配速 6:30-7:00/km",
+              "priority": "flexible",
+              "purpose": "Support aerobic base at conversational effort",
+              "scheduled_date": "2026-09-08",
+              "session_id": "run-easy-06",
+              "sport": "running",
+              "time_window": "morning"
+            },
+            {
+              "adaptation": "strength",
+              "body_stress": "full",
+              "cost": "moderate",
+              "execution": {
+                "delivery_state": "not_published",
+                "external_id": null,
+                "publish_supported": true
+              },
+              "fallback": {
+                "action": "reduce",
+                "description": "Reduce lower-body accessory volume"
+              },
+              "hard": false,
+              "match_status": "planned",
+              "plan": {
+                "kind": "movement_list",
+                "movements": [
+                  {
+                    "assist_kg": null,
+                    "display_name": "深蹲",
+                    "exercise": "back squat",
+                    "load_basis": "measured_baseline",
+                    "load_kg": 70.0,
+                    "reps": 6,
+                    "sets": 4
+                  },
+                  {
+                    "assist_kg": 15.0,
+                    "display_name": "引體向上",
+                    "exercise": "pull-up",
+                    "load_basis": "measured_baseline",
+                    "load_kg": null,
+                    "reps": 8,
+                    "sets": 3
+                  },
+                  {
+                    "assist_kg": null,
+                    "display_name": "羅馬尼亞硬舉",
+                    "exercise": "romanian deadlift",
+                    "load_basis": "pending_confirmation",
+                    "load_kg": null,
+                    "reps": 10,
+                    "sets": 3
+                  }
+                ]
+              },
+              "planned_minutes": 55,
+              "prescription": "深蹲 4x6 70公斤\n引體向上 3x8 輔助15公斤\n羅馬尼亞硬舉 3x10 待確認",
+              "priority": "anchor",
+              "purpose": "Maintain full-body strength without lower-body failure",
+              "scheduled_date": "2026-09-09",
+              "session_id": "strength-full-05",
+              "sport": "strength",
+              "time_window": "evening"
+            },
+            {
+              "adaptation": "strength",
+              "body_stress": "upper",
+              "cost": "moderate",
+              "execution": {
+                "delivery_state": "not_published",
+                "external_id": null,
+                "publish_supported": true
+              },
+              "fallback": {
+                "action": "reduce",
+                "description": "Remove lower-body accessory work"
+              },
+              "hard": false,
+              "match_status": "planned",
+              "plan": {
+                "kind": "movement_list",
+                "movements": [
+                  {
+                    "assist_kg": null,
+                    "display_name": "臥推",
+                    "exercise": "bench press",
+                    "load_basis": "pending_confirmation",
+                    "load_kg": null,
+                    "reps": 5,
+                    "sets": 5
+                  },
+                  {
+                    "assist_kg": null,
+                    "display_name": "伏地挺身",
+                    "exercise": "push-up",
+                    "load_basis": "bodyweight",
+                    "load_kg": null,
+                    "reps": 12,
+                    "sets": 3
+                  }
+                ]
+              },
+              "planned_minutes": 50,
+              "prescription": "臥推 5x5 待確認\n伏地挺身 3x12 自重",
+              "priority": "anchor",
+              "purpose": "Maintain upper-body strength with low-volume lower accessory work",
+              "scheduled_date": "2026-09-11",
+              "session_id": "strength-upper-04",
+              "sport": "strength",
+              "time_window": "evening"
+            },
+            {
+              "adaptation": "aerobic_base",
+              "body_stress": "lower",
+              "cost": "moderate",
+              "execution": {
+                "delivery_state": "not_published",
+                "external_id": null,
+                "publish_supported": true
+              },
+              "fallback": {
+                "action": "reduce",
+                "description": "Shorten to 40 minutes at easy effort"
+              },
+              "hard": false,
+              "match_status": "planned",
+              "plan": {
+                "kind": "time_axis",
+                "name": "12km easy run",
+                "steps": [
+                  {
+                    "duration": {
+                      "kind": "distance",
+                      "meters": 12000
+                    },
+                    "kind": "work",
+                    "name": "Easy run",
+                    "target": {
+                      "high_seconds_per_km": 425,
+                      "kind": "pace",
+                      "low_seconds_per_km": 395,
+                      "unit": "sec_per_km"
+                    }
+                  }
+                ]
+              },
+              "planned_minutes": 85,
+              "prescription": "Easy run 12公里 配速 6:35-7:05/km",
+              "priority": "anchor",
+              "purpose": "Build aerobic endurance at easy effort",
+              "scheduled_date": "2026-09-13",
+              "session_id": "run-long-04",
+              "sport": "running",
+              "time_window": "morning"
+            }
+          ],
+          "start": "2026-09-07"
+        }
+      },
+      "plan_id": "fixture-plan-001",
+      "plan_version": 5,
+      "present": true
+    },
+    "reconciliation": {
+      "ambiguous": [],
+      "applied": [],
+      "dry_run": false,
+      "status": "passed",
+      "unmatched_planned": [
+        {
+          "scheduled_date": "2026-09-08",
+          "session_id": "run-easy-06"
+        },
+        {
+          "scheduled_date": "2026-09-09",
+          "session_id": "strength-full-05"
+        },
+        {
+          "scheduled_date": "2026-09-11",
+          "session_id": "strength-upper-04"
+        },
+        {
+          "scheduled_date": "2026-09-13",
+          "session_id": "run-long-04"
+        }
+      ]
+    },
+    "status": "passed",
+    "unknowns": [
+      "available_days_not_confirmed",
+      "session_minutes_not_confirmed",
+      "red_flags_not_confirmed",
+      "strength_execution: no local strength log configured; recent lift execution unverified",
+      "training_history: no long-range athlete-reported training history recorded; a multi-month or year-over-year trend is not observable -- do not infer one from the last six weeks alone"
+    ],
+    "validation": {
+      "errors": [],
+      "status": "passed",
+      "warnings": [
+        "red flag pain is not explicitly false",
+        "red flag illness is not explicitly false",
+        "red flag chest_pain is not explicitly false",
+        "red flag dizziness is not explicitly false",
+        "red flag unusual_symptoms is not explicitly false"
+      ]
+    }
+  },
+  "scenario": "34_plan_week__the_first_interval_session_of_a_new_cycle"
+}

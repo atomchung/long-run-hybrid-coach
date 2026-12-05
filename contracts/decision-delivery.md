@@ -12,12 +12,15 @@ intent or continuously reconcile calendars.
 
 ## Input and observable output
 
-The existing decision scope and coaching request still describe the plan. Optional
-`publish_new_workouts: true` also includes new, undelivered, actionable future
-running/strength sessions in the preview. Its default is false: planning alone
-still does not publish new workouts. Changed previously delivered future sessions
-are automatically included as exact replacements or withdrawals. No affected
-existing delivery and no publication request means no additional provider reads.
+The existing decision scope and coaching request still describe the plan. The
+preview also includes new, undelivered, actionable future sessions of every sport
+except rest (`delivery._PROVIDER_TYPES` owns which sports deliver and as which
+Intervals event type), so the confirmation that saves a plan puts them on the
+calendar. Only the executable week has sessions; outlined weeks send nothing.
+`publish_new_workouts: false` is the athlete declining that half: the plan is saved
+and no new workout is published. Changed previously delivered future sessions are
+automatically included as exact replacements or withdrawals either way. A declined
+send with no affected existing delivery means no additional provider reads.
 
 `preview.calendar_delivery` contains `workouts` (each exact workout and its
 existing human-readable delivery preview, with `operation: publish|replace`),

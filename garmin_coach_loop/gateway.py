@@ -72,6 +72,7 @@ from . import (
     product_identity,
     product_profiles,
     product_scope,
+    request_events,
     security_log,
     token_envelope,
 )
@@ -105,13 +106,15 @@ from .delivery import (
     withdraw_approved_set,
 )
 from . import owner_data
-from .live_run import LiveRunStore, planned_steps_for_day
+from .live_run import LiveRunStore, hand_off, planned_steps_for_day
 from .rate_limit import RateLimiter
 from .identity import (
     WATCH_PAIRING_INVALID,
     WATCH_PAIRING_ISSUED,
     IdentityError,
     claim_watch_pairing,
+    issue_phone_pairing,
+    redeem_phone_pairing,
     ensure_registry,
     lookup_or_create_owner,
     owner_for_fingerprint,
@@ -164,15 +167,18 @@ from .source_intervals import (
     Fetcher,
     IntervalsCredentials,
     IntervalsEvidenceReader,
+    StepRowsCache,
     ProviderAuthError,
     ProviderBudgetExhaustedError,
     ProviderPermissionError,
     authorization_header,
+    classify_provider_http_error,
     count_provider_call,
     current_provider_quota,
     note_provider_quota,
     note_provider_quota_values,
     note_tool_outcome,
+    note_tool_refusal_field,
     provider_quota_scope,
 )
 from .store import (
@@ -234,6 +240,19 @@ MAX_REQUEST_BYTES = 1 * 1024 * 1024
 # A refused body still has to be consumed, or the client gets a connection reset instead
 # of the reason it was refused. The budget is bounded so consuming it is never the attack.
 MAX_DRAIN_BYTES = 2 * MAX_REQUEST_BYTES
+# How long one wait on the client socket may take: a read that receives nothing, or one
+# write of a response in total (``sendall`` counts its whole duration, not its progress).
+# The hosted edge closes an idle connection after about a minute, but that bound is the
+# platform's; this one is the application's own, so a different host cannot remove it.
+CLIENT_IDLE_TIMEOUT_SECONDS = 15.0
+# The most time reading the request line and headers may take in all, and the most time
+# reading one body may take in all (a drained one included), so a client sending a byte
+# just inside the idle timeout cannot hold its thread either. Every request this product
+# accepts is a short head and small JSON or a form, and arrives in milliseconds. Each
+# bound is inside the platform's 30-second drain window (``railway.toml``), so a thread in
+# any one phase finishes it before a graceful shutdown would be cut short.
+REQUEST_HEAD_DEADLINE_SECONDS = 15.0
+REQUEST_BODY_DEADLINE_SECONDS = 25.0
 
 # The transport terminates at the furthest hop this product can observe. Intervals ->
 # Garmin Connect -> device are external hops it cannot read back, so no response ever
@@ -347,19 +366,25 @@ TRUSTED_CLIENT_ORIGINS: tuple[str, ...] = (
 )
 
 
-# The watch data field's three routes. None carries an MCP bearer: a watch asks for a
-# pairing code with only a secret of its own, polls with the code and that secret, and
-# uploads with the device credential the poll issued. They exist only where watch pairing
+# The watch data field's four routes. None carries an MCP bearer: a watch asks for a
+# pairing code with only a secret of its own, polls with the code and that secret, or
+# redeems a code the conversation issued and the athlete pasted into its settings; it
+# uploads with the device credential either way issued. They exist only where watch pairing
 # does (`GatewayConfig.watch_pairing`); everywhere else they are 404, like any unknown path.
 WATCH_PAIRING_PATH = "/v1/watch/pairings"
 WATCH_PAIRING_POLL_PATH = "/v1/watch/pairings/poll"
+WATCH_PAIRING_REDEEM_PATH = "/v1/watch/pairings/redeem"
 LIVE_RUN_PATH = "/v1/live-run/samples"
 WATCH_ROUTES: dict[str, tuple[str, str]] = {
     WATCH_PAIRING_PATH: ("POST", "watch_pairing_start"),
     WATCH_PAIRING_POLL_PATH: ("POST", "watch_pairing_poll"),
+    WATCH_PAIRING_REDEEM_PATH: ("POST", "watch_pairing_redeem"),
     LIVE_RUN_PATH: ("POST", "live_run_samples"),
 }
 WATCH_PAIRING_TTL_SECONDS = 600
+# A code for the phone settings has to outlast installing the field, finding its settings
+# and the watch's next background look, which runs every half hour at the slowest.
+WATCH_PHONE_CODE_TTL_SECONDS = 86_400
 # How often a watch showing a code asks whether it was said (RFC 8628's `interval`).
 WATCH_POLL_INTERVAL_SECONDS = 5
 _WATCH_SECRET = re.compile(r"[A-Za-z0-9_-]{32,256}")
@@ -370,6 +395,8 @@ _WATCH_SECRET = re.compile(r"[A-Za-z0-9_-]{32,256}")
 _WATCH_ADDRESS_LIMITS: dict[str, tuple[int, int]] = {
     "watch_pairing_start": (10, 600),
     "watch_pairing_poll": (60, 60),
+    # A watch redeems at most once per background run, five minutes apart at the fastest.
+    "watch_pairing_redeem": (10, 600),
     "live_run_samples": (240, 60),
 }
 _WATCH_UPLOADS_PER_ACCOUNT = (30, 60)
@@ -378,6 +405,13 @@ _WATCH_UPLOADS_PER_ACCOUNT = (30, 60)
 # a caller with many addresses grow the table without end. Only a watch not yet paired
 # asks, at most three times each time Run opens; when this is spent, watches wait.
 _WATCH_STARTS_OVERALL = (120, 600)
+# Redeem attempts per ten minutes from everyone together. The per-address count rests on
+# the edge setting `X-Real-IP` (see `_client_address`), so a caller able to vary it is held
+# here instead: 120 guesses per ten minutes keeps a live code out of reach at 30**8. A
+# watch redeems at most once per background look, five minutes apart at the fastest, so
+# 120 is sixty watches pairing in the same ten minutes; when it is spent, a watch gets 429,
+# keeps its code and asks again on its next look.
+_WATCH_REDEEMS_OVERALL = (120, 600)
 # How many codes one account may say per ten minutes. Guessing a code someone else's
 # watch shows is already hopeless at 30**8; this keeps it so for a client that loops.
 _WATCH_CLAIMS_PER_ACCOUNT = (10, 600)
@@ -397,16 +431,38 @@ WATCH_RUN_KEPT = (
     "the data export."
 )
 WATCH_STOP = (
-    "Remove the Coach field from the run's data screens, or uninstall it, and nothing "
+    "Remove the PacePal Run field from the run's data screens, or uninstall it, and nothing "
     "more is sent. Pairing another watch to this account retires this one. To pair this "
     "watch to a different account, uninstall the field and install it again first."
+)
+# The field's setting that shows a code on the watch, as the Connect IQ app names it in
+# English and in Traditional Chinese. Off by default; the field turns it off once paired.
+WATCH_CODE_SETTING = "Show pairing code on the watch (在錶上顯示配對代碼)"
+WATCH_CODE_SETTING_WHERE = (
+    f"turn on {WATCH_CODE_SETTING} in the field's settings, in the Connect IQ app (the "
+    "watch, PacePal Run, Settings) or on the watch from Run's menu"
+)
+WATCH_PASTE = (
+    "Install the PacePal Run field from the Connect IQ app if it is not on the watch yet. "
+    "Then, in the Connect IQ app: the watch, PacePal Run, Settings; paste the code into "
+    "Pairing code (配對代碼) and save. The watch picks it up by itself without Run open; "
+    "opening Run without starting it makes it look within five minutes. The code works "
+    "once. Asked for again before a watch uses it, it is the same code, still ending 24 "
+    "hours after it was first given. If the field shows \"no\" with the pasted code, it "
+    "was not accepted: ask here for a new code and paste that one instead. The watch shows "
+    "no code of its own unless asked. To say one here instead, they "
+    f"{WATCH_CODE_SETTING_WHERE}, open Run without starting it, and say the code that "
+    "appears where pace, time and distance will be."
 )
 WATCH_CODE_NOT_ACCEPTED = (
     "No pairing waits under this code for this account: mistyped, more than 10 minutes "
     "old, already used, or said first in another conversation. Ask the athlete to open Run "
-    "without starting it and read the code the field shows now; if it says Not connected, "
-    "close Run and open it again. If it already shows Connected with an address that is "
-    "not theirs, they uninstall the field, install it again and pair from here."
+    "without starting it and read the code the field shows now in place of pace, time and "
+    "distance; if it shows a crossed-out link instead, close Run and open it again. If it "
+    "shows an address instead of a code, the watch is already paired: when that address is "
+    "not theirs, they uninstall the field, install it again and pair from here. If it shows "
+    f"neither, its code is off: they {WATCH_CODE_SETTING_WHERE}; or call this again with no "
+    "code for one to paste into the field's settings instead."
 )
 
 
@@ -532,6 +588,15 @@ class GatewayConfig:
     def watch_pairing(self) -> bool:
         """Whether watches pair here: the full product with health data on, nothing else."""
         return product_scope.watch_pairing(self.product, bool(self.health_data))
+
+    @property
+    def request_event_days(self) -> int:
+        """Days of tool-call records kept here (issue #556): 90 on the full product, else 0."""
+        return request_events.retention_days(self.product)
+
+    @property
+    def request_events_path(self) -> Path:
+        return self.product_state_root / request_events.FILE_NAME
 
     @property
     def identity_db_path(self) -> Path:
@@ -794,6 +859,149 @@ def _invalid(detail: str) -> GatewayError:
     return GatewayError(HTTPStatus.BAD_REQUEST, "invalid_request", detail)
 
 
+# Bounds on the framing itself, not only on the body it carries: a size line is a handful
+# of hex digits and this product reads no extension or trailer, so anything longer is
+# refused rather than buffered. The chunk count bounds the per-chunk interpreter work a
+# body of tiny chunks would otherwise cost under one wire budget.
+_CHUNK_LINE_LIMIT = 1024
+_CHUNK_TRAILER_LIMIT = 32
+_CHUNK_COUNT_LIMIT = 65536
+# RFC 9112 section 7.1: ``chunk-size [ chunk-ext ] CRLF``. Whitespace may stand only before
+# an extension's ``;``; a bare LF is accepted as a line end, as section 2.2 allows.
+_CHUNK_SIZE_LINE = re.compile(rb"([0-9A-Fa-f]{1,16})(?:[ \t]*;[^\r\n]*)?\r?\n")
+
+
+class DeadlineReader:
+    """The client's stream, with one total deadline over every read from it.
+
+    A socket timeout bounds a single wait, not a sequence of them: a head or body arriving
+    one byte per wait never trips it. So each read here first narrows the socket's timeout
+    to whatever is left of the deadline, and reads at most what is already buffered or one
+    receive's worth (``read1`` / ``peek``), never a loop inside the buffer that would wait
+    again on the old value. A missed deadline raises ``TimeoutError``, as the socket does.
+    Every call puts the idle timeout back before it returns, so a response written between
+    reads -- the stdlib's own ``send_error`` included -- never runs on a narrowed one.
+    """
+
+    def __init__(self, rfile: Any, connection: Any, *, deadline: float, idle: float | None):
+        self._rfile = rfile
+        self._connection = connection
+        self._deadline = deadline
+        self._idle = idle
+
+    def _arm(self) -> None:
+        remaining = self._deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("request read deadline passed")
+        self._connection.settimeout(remaining if self._idle is None else min(remaining, self._idle))
+
+    def _disarm(self) -> None:
+        try:
+            self._connection.settimeout(self._idle)
+        except OSError:
+            pass
+
+    def read(self, size: int) -> bytes:
+        data = bytearray()
+        try:
+            while len(data) < size:
+                self._arm()
+                piece = self._rfile.read1(size - len(data))
+                if not piece:
+                    break
+                data += piece
+        finally:
+            self._disarm()
+        return bytes(data)
+
+    def readline(self, limit: int = -1) -> bytes:
+        line = bytearray()
+        try:
+            while limit < 0 or len(line) < limit:
+                self._arm()
+                buffered = self._rfile.peek(1)
+                if limit >= 0:
+                    buffered = buffered[: limit - len(line)]
+                if not buffered:
+                    break
+                end = buffered.find(b"\n")
+                take = len(buffered) if end < 0 else end + 1
+                line += self._rfile.read(take)
+                if end >= 0:
+                    break
+        finally:
+            self._disarm()
+        return bytes(line)
+
+
+def read_chunked_body(stream: Any, *, limit: int, drain_limit: int) -> bytes:
+    """Decode one ``Transfer-Encoding: chunked`` request body (RFC 9112 section 7.1).
+
+    HTTP/1.1 lets a client send a body without announcing its length, and Railway's edge
+    passes such a request through unchanged, so a body read from ``Content-Length`` alone
+    arrives here as nothing at all (issue #565). Chunk extensions and trailer fields are
+    read past and discarded; nothing this product does depends on either.
+
+    ``limit`` is the most decoded body this route keeps. ``drain_limit`` bounds every byte
+    read off the wire -- size lines, extensions, data, line ends and trailers alike -- so
+    the budget ``_drain`` spends on a declared length is the same one spent here. A body
+    over ``limit`` but within that budget is consumed and answered ``413``, so the client
+    reads the answer instead of a connection reset. Malformed framing is a ``400``: once a
+    chunk boundary is lost there is no telling where the body ends.
+    """
+    body = bytearray()
+    decoded = 0
+    wire = 0
+
+    def too_large() -> GatewayError:
+        return GatewayError(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "payload_too_large")
+
+    def read_line(what: str) -> bytes:
+        nonlocal wire
+        line = stream.readline(_CHUNK_LINE_LIMIT + 1)
+        wire += len(line)
+        if wire > drain_limit:
+            raise too_large()
+        if not line.endswith(b"\n"):
+            if len(line) > _CHUNK_LINE_LIMIT:
+                raise _invalid(f"{what} is too long")
+            raise _invalid("request body was truncated")
+        return line
+
+    for _ in range(_CHUNK_COUNT_LIMIT + 1):
+        match = _CHUNK_SIZE_LINE.fullmatch(read_line("chunk size line"))
+        if match is None:
+            raise _invalid("chunk size must be hexadecimal")
+        size = int(match.group(1), 16)
+        if size == 0:
+            break
+        if wire + size > drain_limit:
+            raise too_large()
+        keep = decoded + size <= limit
+        remaining = size
+        while remaining > 0:
+            data = stream.read(min(remaining, 65536))
+            if not data:
+                raise _invalid("request body was truncated")
+            if keep:
+                body += data
+            remaining -= len(data)
+            wire += len(data)
+        decoded += size
+        line_end = stream.readline(3)
+        wire += len(line_end)
+        if line_end not in (b"\r\n", b"\n"):
+            raise _invalid("chunk data must end with CRLF")
+    else:
+        raise too_large()
+    for _ in range(_CHUNK_TRAILER_LIMIT + 1):
+        if read_line("trailer field") in (b"\r\n", b"\n"):
+            if decoded > limit:
+                raise too_large()
+            return bytes(body)
+    raise _invalid("too many trailer fields")
+
+
 _READ_RESULT_KINDS = frozenset({"session", "evidence_read"})
 
 
@@ -978,9 +1186,11 @@ def _unreadable_availability_warnings(request: Any) -> list[str]:
     conversation opened by asking again. Issue #28 exists to stop exactly that.
 
     So the same parse runs here, where the answer costs nothing: the model re-sends the
-    request with `["mon","wed","sat"]` and keeps the athlete's own words in
-    ``availability.note``. It stays a warning rather than a refusal -- a first plan is
-    still a correct plan without its availability note, and blocking one over a
+    request with `["mon","wed","sat"]` and puts a time of day in the session's
+    ``time_window``. The warning names only fields a first plan accepts
+    (``plan_init._AVAILABILITY_FIELDS`` is ``days`` and ``equipment``): a model that does
+    what it says must not be refused for it. It stays a warning rather than a refusal --
+    a first plan is still a correct plan without readable days, and blocking one over a
     transcription would be the shadow coach AGENTS.md 5 forbids. Nothing is guessed at:
     an unrecognised day is named back, never mapped.
     """
@@ -1000,7 +1210,8 @@ def _unreadable_availability_warnings(request: Any) -> list[str]:
         f"availability.days will not be stored: {named} "
         + ("is not a weekday" if len(unreadable) == 1 else "are not weekdays")
         + " this reads. Send mon, tue, wed, thu, fri, sat, sun (or the full English "
-        "names) and put what the athlete actually said in availability.note."
+        "names) in availability.days, and put a time of day such as evening in the "
+        "session's time_window."
     ]
 
 
@@ -1301,6 +1512,54 @@ def _bearer_token(raw: str | None) -> str | None:
         return None
     token = value.strip()
     return token or None
+
+
+# Why `/mcp` answered `400`, named on the access line (issue #565). The protocol layer's
+# own answer quotes the offending input, so neither it nor the request body is ever
+# printed; this says which part of the JSON-RPC message was malformed, from a set this
+# module closes. A client whose every request is refused otherwise leaves a line that
+# says only `400`, and the shape it sends cannot be read back once the request is gone.
+MCP_REFUSAL_SHAPES = (
+    "empty_body",
+    "not_json",
+    "batch",
+    "not_an_object",
+    "jsonrpc_member",
+    "response_shape",
+    "method_member",
+    "params_member",
+    "unclassified",
+)
+
+
+def mcp_refusal_shape(body: bytes) -> str:
+    """Which part of a ``/mcp`` request the protocol layer refused, from a closed set.
+
+    Called only once that layer has answered ``400``. It reads the request the way a
+    single-message JSON-RPC 2.0 validator does and names the first member that fails. A
+    body that passes every check here was refused for something this function does not
+    look at -- an era's routing header, say -- and reads ``unclassified`` rather than a
+    guess. Nothing the body holds is returned, only which rule it broke.
+    """
+    if not body.strip():
+        return "empty_body"
+    try:
+        message = json.loads(body.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError, RecursionError):
+        return "not_json"
+    if isinstance(message, list):
+        return "batch"
+    if not isinstance(message, dict):
+        return "not_an_object"
+    if message.get("jsonrpc") != "2.0":
+        return "jsonrpc_member"
+    if "method" not in message:
+        return "response_shape"
+    if not isinstance(message["method"], str):
+        return "method_member"
+    if message.get("params") is not None and not isinstance(message["params"], dict):
+        return "params_member"
+    return "unclassified"
 
 
 def normalize_scope_names(raw: Any) -> tuple[str, ...]:
@@ -1984,6 +2243,19 @@ STATE_READ_UNKNOWNS: tuple[str, ...] = (
     "startCoachSession to report it",
 )
 
+# The same read on an account with no plan. There is no stored evidence whose freshness
+# could be in doubt, so the first entry above says nothing; what this read does not hold
+# is the training Intervals already has, which is what a first plan is built from. Without
+# saying so, a status check on a new account answered "no plan" and the coach went on to
+# ask the athlete how far they run each week -- a figure their watch had already sent
+# (issue #553).
+NO_PLAN_STATE_READ_UNKNOWNS: tuple[str, ...] = (
+    "the athlete's training history -- this call made no Intervals request, so it holds "
+    "none of what their device has already recorded there; startCoachSession reads it, "
+    "and a first plan starts from that read",
+    STATE_READ_UNKNOWNS[1],
+)
+
 
 # The two confirmations whose proposal is refused outright when the build moves under
 # it. Both write something no later call can undo -- an erasure, and the first plan of an
@@ -2223,8 +2495,12 @@ def _initialization_claims(*, owner: str, initial_plan: dict[str, Any]) -> dict[
 _EMPTY_ACCOUNT_GUIDANCE = (
     "## New account, no activity evidence yet\n\n"
     "Nothing from Intervals and nothing self-reported: say so as their guide, not "
-    "with more questions. Tell them where to go -- connect the watch or training app "
-    "that already holds their history under Intervals' own device settings -- and "
+    "with more questions. Tell them where to go -- in Intervals.icu, Settings → "
+    "Connections, connect the watch or training app that already holds their history; "
+    "for a Garmin watch, Upload planned workouts on the same page is what carries "
+    "delivered sessions to it. The step-by-step page is "
+    "https://paceandstaystrong.com/#connect-device (Traditional Chinese: "
+    "https://paceandstaystrong.com/zh/#connect-device); give them the link. Then say "
     "what happens next: historical activity backfills into Intervals on its own, and "
     "the next `startCoachSession` reads it as a real baseline instead of nothing. "
     "Mention the alternative once: handing a CSV, Apple Health export, or `.fit` file "
@@ -2259,6 +2535,130 @@ def _no_activity_evidence(observations: dict[str, Any]) -> bool:
     if evidence and (evidence.get("reported_activities") or evidence.get("strength_reports")):
         return False
     return True
+
+
+# The first-plan offer on a no-plan answer (issue #578). A new account's first reply used
+# to end in two to five open questions, and every external account that never got a plan
+# stopped right there. Where the athlete's own training is visible, the coach drafts the
+# first plan from it as a recommendation and the athlete changes it from the preview.
+# Where the read succeeded and nothing is on record, it drafts a conservative one and
+# says why, beside where to connect the watch (``_EMPTY_ACCOUNT_GUIDANCE``). Where the
+# read failed or was not made, nothing is known either way (AGENTS.md 3), so the athlete
+# answers in one line. A goal or training days the athlete states still wins, and
+# nothing is written before the one confirmation.
+#
+# A field on the answer rather than a sentence in ``orchestration.md``: claude.ai drops
+# server instructions, so the tool result is the only text every client's model reads on
+# this turn -- and it is read only on this turn, so no later turn pays for it.
+#
+# English on purpose: the model relays the replies in the athlete's own language.
+# A claude.ai run on 1.4.16 (2026-12-02) drafted a first plan and told the athlete
+# confirming would not send it to the calendar, so the week reached the calendar only after
+# two more messages and four more tool calls. The draft says what confirming does.
+_FIRST_PLAN_CALENDAR = (
+    "Confirming that preview also puts this week's remaining sessions on their calendar: leave "
+    "publish_new_workouts out unless they say not to send."
+)
+_FIRST_PLAN_REPLIES = {
+    "keep_current_rhythm": "Keep my current rhythm for now",
+    "goal": "I'm training for <race or distance> by <date>",
+    "training_days": "I can train on <days>",
+}
+_FIRST_PLAN_DRAFT = (
+    "Answer their question first. Ask for what is missing as replies they can send -- "
+    "their answers are what make the plan theirs -- and in this same reply draft the "
+    "first plan from their recent training, however little there is, as a default they "
+    "can try now: say that it is one and show its preview. " + _FIRST_PLAN_CALENDAR
+)
+_FIRST_PLAN_DRAFT_NOTHING_ON_RECORD = (
+    "Answer their question first. Nothing is on record yet, so in the same reply as where "
+    "to connect their watch, ask for what is missing as replies they can send, and draft "
+    "a conservative first plan as a default they can try now -- say it is conservative "
+    "because nothing is on record -- and show its preview. " + _FIRST_PLAN_CALENDAR
+)
+_FIRST_PLAN_ASK = (
+    "Answer their question first, then offer replies as one-line answers they can send "
+    "back. A goal or days counts once the athlete sends one; until then neither is "
+    "filled in."
+)
+# The status and permission reads make no activity read. A claude.ai run on 1.4.17
+# (2026-12-02) answered 「用 Long Run Hybrid Coach 幫我排訓練課表」 with getCoachState
+# alone and ended in questions. The owner's rule: the best guidance is the athlete giving
+# their own answers, and a default plan beside the questions is what lets them try one
+# now. So these reads send the model to the read that drafts it.
+_FIRST_PLAN_READ_TRAINING = (
+    "Answer their question first. If they asked for a plan or what to train, call "
+    "startCoachSession in this same turn: this answer did not read their training, and "
+    "that call does and says how to ask for what is missing beside a default first plan "
+    "they can try. Otherwise offer replies as one-line answers they can send back."
+)
+
+
+def _training_seen(observations: dict[str, Any]) -> bool:
+    """True when a pre-plan read holds at least one session a rhythm can be kept from.
+
+    Narrower than ``not _no_activity_evidence``: a provider read that failed is not an
+    empty account, and it is not a rhythm either, so there is nothing to draft from.
+    """
+    recent = observations.get("recent_training") or {}
+    evidence = observations.get("athlete_evidence") or {}
+    return bool(
+        recent.get("recent_actuals")
+        or evidence.get("reported_activities")
+        or evidence.get("strength_reports")
+    )
+
+
+def _first_plan(
+    evidence: dict[str, Any] | None,
+    *,
+    training_seen: bool | None,
+    nothing_on_record: bool = False,
+) -> dict[str, Any]:
+    """What a first plan still lacks from the athlete, and how they answer it in a line.
+
+    ``missing`` names only what the athlete has not stated: a goal unless a long-term goal
+    is stored, training days unless the standing days are the athlete's word. Days read
+    from recent training are where a draft starts, not an answer, so they are still
+    offered as a line to change. An empty list is the whole answer -- the record already
+    holds both, so there is nothing to offer.
+
+    ``training_seen`` is ``True`` when this read holds training to draft from, ``False``
+    when it looked and found none or could not tell, and ``None`` when it did not look
+    (the status read, which makes no provider call). Keeping the current rhythm is
+    offered unless the read looked and found nothing to keep. ``nothing_on_record`` is
+    ``_no_activity_evidence``: the provider read succeeded and neither it nor the athlete
+    holds a session. A draft is asked for from training in this same answer, or, with
+    nothing on record, as a conservative one. A read that did not look sends the model to
+    startCoachSession, which does; a read that failed asks instead.
+    """
+    evidence = evidence or {}
+    missing = []
+    if not evidence.get("long_term_goals"):
+        missing.append("goal")
+    days = athlete_evidence.recurring_days(evidence)
+    if not (days and days["source"] == athlete_evidence.ATHLETE_REPORTED_SOURCE):
+        missing.append("training_days")
+    answer: dict[str, Any] = {"missing": missing}
+    if not missing:
+        if training_seen is None:
+            # Everything stated, and this read still did not look at the training.
+            answer["use"] = _FIRST_PLAN_READ_TRAINING
+        return answer
+    replies = []
+    if training_seen is not False:
+        replies.append(_FIRST_PLAN_REPLIES["keep_current_rhythm"])
+    replies.extend(_FIRST_PLAN_REPLIES[gap] for gap in missing)
+    answer["replies"] = replies
+    if training_seen:
+        answer["use"] = _FIRST_PLAN_DRAFT
+    elif nothing_on_record:
+        answer["use"] = _FIRST_PLAN_DRAFT_NOTHING_ON_RECORD
+    elif training_seen is None:
+        answer["use"] = _FIRST_PLAN_READ_TRAINING
+    else:
+        answer["use"] = _FIRST_PLAN_ASK
+    return answer
 
 
 # --------------------------------------------------------------------------------------
@@ -2406,14 +2806,25 @@ class CoachGateway:
         self.surface = product_scope.surface(config.health_data, product=config.product)
         self.fetch = fetch
         self._reader_factory = evidence_reader_factory
+        self._step_rows = StepRowsCache()
         self._transport_factory = workout_transport_factory
         self._now = now or (lambda: dt.datetime.now(dt.timezone.utc))
         self.live_runs = LiveRunStore()
+        # The operator's tool-call record (issue #556): opened only by a product that
+        # keeps one, and written only by the transport after a response has gone out.
+        self.request_events = (
+            request_events.RequestEvents(
+                config.request_events_path, retention_days=config.request_event_days
+            )
+            if config.request_event_days > 0
+            else None
+        )
         self._watch_address_limits = {
             kind: RateLimiter(limit, window) for kind, (limit, window) in _WATCH_ADDRESS_LIMITS.items()
         }
         self._watch_upload_limit = RateLimiter(*_WATCH_UPLOADS_PER_ACCOUNT)
         self._watch_start_ceiling = RateLimiter(*_WATCH_STARTS_OVERALL)
+        self._watch_redeem_ceiling = RateLimiter(*_WATCH_REDEEMS_OVERALL)
         self._watch_claim_limit = RateLimiter(*_WATCH_CLAIMS_PER_ACCOUNT)
         # Everything this process handed out or accepted that a later call may name
         # instead of resend, per owner, most recent last. Process memory and nothing
@@ -2595,13 +3006,7 @@ class CoachGateway:
                 if disclosure is not None:
                     answer = {**answer, "client_disclosure": disclosure}
             if kind in {"session", "state"} and self.config.watch_pairing:
-                # Beside the answer, never inside the context: no count, plan match or
-                # delivery reads it, and nothing writes it to the store. Present for an
-                # account with a paired watch -- null while no run is held -- and absent
-                # for every other account, whose reads stay what they were.
-                recap = self.live_runs.recap(owner_id)
-                if recap is not None or self._watch_paired(owner_id):
-                    answer = {**answer, "watch_run": recap}
+                answer = self._with_watch_run(owner_id, answer)
             _refuse_oversized_read(kind, answer)
             return answer
         except GatewayError:
@@ -2682,11 +3087,13 @@ class CoachGateway:
     # -- the watch data field ------------------------------------------------------------
 
     def limit_watch_route(self, kind: str, address: str) -> None:
-        """Refuse a watch route past its per-address count, or a code request past the
-        count for everyone together, with how long to wait."""
+        """Refuse a watch route past its per-address count, or a code request or a redeem
+        past the count for everyone together, with how long to wait."""
         wait = self._watch_address_limits[kind].allow(address)
         if wait is None and kind == "watch_pairing_start":
             wait = self._watch_start_ceiling.allow("all")
+        if wait is None and kind == "watch_pairing_redeem":
+            wait = self._watch_redeem_ceiling.allow("all")
         if wait is not None:
             raise GatewayError(
                 HTTPStatus.TOO_MANY_REQUESTS, "rate_limited", headers={"Retry-After": str(wait)}
@@ -2755,6 +3162,37 @@ class CoachGateway:
             )
         return {"status": result.status}
 
+    def redeem_phone_pairing(self, body: dict[str, Any]) -> dict[str, Any]:
+        """``issued`` with the device credential, or ``invalid``, for a code a watch read
+        from its settings: the same credential and label a poll is issued."""
+        if not self.config.watch_pairing:
+            raise GatewayError(HTTPStatus.NOT_FOUND, "not_found")
+        try:
+            result = redeem_phone_pairing(
+                self.config.identity_db_path,
+                body.get("code"),
+                hmac_key=self.config.token_hmac_key,
+                now=self._now(),
+            )
+        except IdentityError as exc:
+            raise GatewayError(HTTPStatus.INTERNAL_SERVER_ERROR, "internal_error") from exc
+        if result.status == WATCH_PAIRING_ISSUED:
+            security_log.emit(
+                security_log.WATCH_PAIRING, security_log.ACCEPTED, key=self.config.token_hmac_key
+            )
+            return {
+                "status": result.status,
+                "credential": result.credential,
+                "account_label": result.account_label,
+            }
+        security_log.emit(
+            security_log.WATCH_PAIRING,
+            security_log.REFUSED,
+            key=self.config.token_hmac_key,
+            reason=security_log.INVALID_PAIRING_CODE,
+        )
+        return {"status": WATCH_PAIRING_INVALID}
+
     def planned_steps_today(self, owner_id: str) -> int | None:
         """Step count of the athlete's delivered running workout today, or ``None``.
 
@@ -2803,6 +3241,31 @@ class CoachGateway:
             )
         return owner_id
 
+    def _with_watch_run(self, owner_id: str, answer: dict[str, Any]) -> dict[str, Any]:
+        """One read with the athlete's latest watch run put in front of it.
+
+        Beside the answer, never inside the context: no count, plan match or delivery reads
+        it, and nothing writes it to the store. Present for an account with a paired watch
+        -- null while no run is held -- and absent for every other account, whose reads
+        stay what they were. First, so a run only the watch has is the first thing read
+        rather than the last; ``live_run.hand_off`` decides how much of it this read needs.
+        """
+        recap = self.live_runs.recap(owner_id)
+        if recap is None and not self._watch_paired(owner_id):
+            return answer
+        return {"watch_run": hand_off(recap, self._built_context(owner_id, answer)), **answer}
+
+    def _built_context(self, owner_id: str, answer: dict[str, Any]) -> dict[str, Any] | None:
+        """The whole context this read built and returned, or ``None`` when it built none.
+
+        Only this read's own: a context held from an earlier read would answer "is this run
+        in Intervals yet" from before the sync that may since have happened.
+        """
+        context_id = answer.get("context_id")
+        if not isinstance(context_id, str) or not context_id:
+            return None
+        return self._retained_context(owner_id, context_id=context_id)
+
     def _watch_paired(self, owner_id: str) -> bool:
         """Whether this account has a paired watch; a registry it cannot read says no."""
         try:
@@ -2811,17 +3274,20 @@ class CoachGateway:
             return False
 
     def connect_watch(self, owner_id: str, token: str, body: dict[str, Any]) -> dict[str, Any]:
-        """Bind the code a watch shows to this connection's account (``connectWatch``).
+        """Connect a watch to this connection's account (``connectWatch``): bind the code a
+        watch shows, or, with no code, issue one for the field's settings on the phone.
 
-        The label the watch will show is the account's Intervals email, masked before it
-        is stored. A label that cannot be read costs the label, never the pairing: the
-        account is the one this connection authenticated as either way.
+        The account's Intervals email is read now. The reply carries it in full, so the
+        athlete can tell whether this conversation is signed in to their own account; it is
+        not stored. The label the watch will show is the same address masked, and that is
+        what is stored. An email that cannot be read costs the address and the label, never
+        the pairing: the account is the one this connection authenticated as either way.
         """
         if not self.config.watch_pairing:
             raise GatewayError(HTTPStatus.NOT_FOUND, "not_found")
         code = body.get("code")
-        if not isinstance(code, str) or not code.strip():
-            raise _invalid("code is the eight characters the watch shows")
+        if code is not None and (not isinstance(code, str) or not code.strip()):
+            raise _invalid("code is the eight characters the watch shows, or leave it out")
         wait = self._watch_claim_limit.allow(owner_id)
         if wait is not None:
             raise GatewayError(
@@ -2830,11 +3296,12 @@ class CoachGateway:
                 f"Too many codes from this account; try again in {wait} seconds.",
             )
         account = self._connected_account(owner_id, token)
-        label = (
-            connected_account.masked_email(account.get("email"))
-            if account.get("resolution") == connected_account.RESOLVED
-            else None
-        )
+        email = account.get("email") if account.get("resolution") == connected_account.RESOLVED else None
+        label = connected_account.masked_email(email)
+        # The address a label could be made from, and only then: one checked address or none.
+        address = email.strip() if label is not None else None
+        if code is None:
+            return self._issue_phone_code(owner_id, label, address)
         try:
             claimed = claim_watch_pairing(
                 self.config.identity_db_path,
@@ -2858,18 +3325,74 @@ class CoachGateway:
                 **self._envelope(),
                 "detail": WATCH_CODE_NOT_ACCEPTED,
             }
-        # The field has no words: before a run it shows the account's masked email, or a
-        # link icon when the provider gave no address.
-        shown = label if label else "a link icon"
+        shown, whose = self._watch_account_words(label, address)
         return {
             "status": "connected",
             **self._envelope(),
+            "account_email": address,
             "account_label": label,
             "watch": (
-                f"Within a few seconds the field stops showing the code and shows {shown}. "
-                "If that is not the athlete's address, this conversation is signed in to "
-                "another account: they uninstall the field, install it again, and say the "
-                "new code in a conversation signed in to the right one."
+                f"Within a few seconds the field stops showing the code and, before each "
+                f"run, shows {shown}. {whose}, they uninstall the field, install it again, "
+                "and say the new code in a conversation signed in to the right account."
+            ),
+            "sends": WATCH_FIELD_SENDS,
+            "kept": WATCH_RUN_KEPT,
+            "stop": WATCH_STOP,
+        }
+
+    @staticmethod
+    def _watch_account_words(label: str | None, address: str | None) -> tuple[str, str]:
+        """What the field shows once paired, and how the athlete checks the account.
+
+        The field has no words: before a run it shows the account's masked email where
+        pace, time and distance will be, or a link icon when the provider gave no address.
+        """
+        if label:
+            return (
+                f"{label} where pace, time and distance will be",
+                f"This conversation is signed in to {address}: tell the athlete that "
+                "address in full. If it is not theirs",
+            )
+        return (
+            "a link icon beside the trail",
+            "The account's email could not be read, so name no address. If the athlete "
+            "did not mean the Intervals.icu account this conversation is signed in to",
+        )
+
+    def _issue_phone_code(
+        self, owner_id: str, label: str | None, address: str | None
+    ) -> dict[str, Any]:
+        """The code the athlete pastes into the field's settings on the phone. Asked
+        again before a watch redeems it, the same code."""
+        try:
+            code = issue_phone_pairing(
+                self.config.identity_db_path,
+                owner_id,
+                hmac_key=self.config.token_hmac_key,
+                account_label=label,
+                now=self._now(),
+                ttl_seconds=WATCH_PHONE_CODE_TTL_SECONDS,
+            )
+        except IdentityError as exc:
+            raise GatewayError(HTTPStatus.INTERNAL_SERVER_ERROR, "internal_error") from exc
+        if code is None:
+            raise GatewayError(HTTPStatus.INTERNAL_SERVER_ERROR, "internal_error")
+        security_log.emit(
+            security_log.WATCH_PAIRING, security_log.ACCEPTED, key=self.config.token_hmac_key
+        )
+        shown, whose = self._watch_account_words(label, address)
+        return {
+            "status": "code_issued",
+            **self._envelope(),
+            "code": code,
+            "account_email": address,
+            "account_label": label,
+            "paste": WATCH_PASTE,
+            "watch": (
+                f"Once the watch redeems the code, the field shows {shown} before each run. "
+                f"{whose}, they do not paste this code; they ask for one in a conversation "
+                "signed in to the right account."
             ),
             "sends": WATCH_FIELD_SENDS,
             "kept": WATCH_RUN_KEPT,
@@ -3065,7 +3588,17 @@ class CoachGateway:
     def _credentials(self, token: str) -> IntervalsCredentials:
         return IntervalsCredentials(token, OAUTH_ATHLETE_ID, "bearer")
 
-    def _evidence_reader(self, token: str) -> EvidenceReader:
+    def _evidence_reader(self, token: str, state_dir: Path | None = None) -> EvidenceReader:
+        if self._reader_factory is IntervalsEvidenceReader and state_dir is not None:
+            # One cache for this gateway's life, so a conversation's later builds reuse the
+            # structured runs it already aligned instead of downloading them again. Keyed
+            # by the owner's store: every hosted token reads as athlete "0", and an owner
+            # deleted and connected again comes back under a new store, so rows read for
+            # the deleted account are unreachable from the deletion on.
+            return IntervalsEvidenceReader(
+                self._credentials(token), self.fetch, step_cache=self._step_rows,
+                cache_namespace=str(state_dir),
+            )
         return self._reader_factory(self._credentials(token), self.fetch)
 
     def _workout_transport(self, token: str) -> WorkoutTransport:
@@ -4453,7 +4986,7 @@ class CoachGateway:
         del body
         fingerprint = token_fingerprint(token, hmac_key=self.config.token_hmac_key)
         scopes = scopes_for_fingerprint(self.config.identity_db_path, fingerprint)
-        return {
+        answer = {
             "status": "passed",
             **self._envelope(),
             "scopes_recorded_at_authorization": list(scopes) if scopes is not None else None,
@@ -4465,6 +4998,20 @@ class CoachGateway:
             # the wrong calendar (issue #396).
             "connected_account": self._connected_account(owner_id, token),
         }
+        # "Am I connected?" is how a new athlete's first conversation often opens, and
+        # models answer it with this tool rather than the status read -- so without this
+        # the one-line ways to a first plan never reached them (issue #578). The same
+        # offer the status read makes: stored records only, no activity read. A store it
+        # cannot locate or read costs only the offer; the diagnostic still answers.
+        try:
+            state_dir = self._state_dir(owner_id)
+            if not (state_dir / "store.json").is_file():
+                answer["first_plan"] = _first_plan(
+                    athlete_evidence.load_evidence(state_dir), training_seen=None
+                )
+        except (StateStoreError, AthleteEvidenceError):
+            pass
+        return answer
 
     def _registered_athlete_id(self, owner_id: str) -> str | None:
         """Which provider athlete this owner is, or ``None`` when the registry cannot say.
@@ -4640,11 +5187,13 @@ class CoachGateway:
 
     @staticmethod
     def _probe_classification(exc: urllib.error.HTTPError) -> str:
+        """401 and 403 are the answers this diagnostic exists to give; anything else is
+        the shared provider taxonomy, so a 429 keeps its Retry-After and its detail."""
         if exc.code == HTTPStatus.UNAUTHORIZED:
             return "invalid_or_expired"
         if exc.code == HTTPStatus.FORBIDDEN:
             return "denied"
-        raise GatewayError(HTTPStatus.BAD_GATEWAY, "provider_error") from exc
+        raise classify_provider_http_error(exc, action="Intervals GET") from exc
 
     def _post_form(self, url: str, form: dict[str, str]) -> dict[str, Any]:
         data = urllib.parse.urlencode(form).encode("utf-8")
@@ -4826,6 +5375,11 @@ class CoachGateway:
                 "delivery": None,
                 "reconciliation": None,
                 "pre_plan_observations": observations,
+                "first_plan": _first_plan(
+                    observations.get("athlete_evidence"),
+                    training_seen=_training_seen(observations),
+                    nothing_on_record=_no_activity_evidence(observations),
+                ),
                 **recovery_recording,
                 # The first plan is authored from this response, so it is the turn that
                 # needs the training judgment most, not the one that can do without it.
@@ -5158,12 +5712,11 @@ class CoachGateway:
         measurements = within_window(stored_measurements)
         activities = within_window(stored_activities)
         states = within_window(stored_states)
-        # Not windowed, and not for want of trying: a long-term goal and a stated habit
-        # are keyed by name and carry no date, so there is no window to read them over.
-        # They are also few by nature, and re-asking for one is what this view exists to
-        # stop (issue #164).
+        # Not windowed: a long-term goal, a habit and a note are standing statements,
+        # few by nature, and re-asking for one is what this view exists to stop
+        # (issue #164).
         goals = evidence.get("long_term_goals") or []
-        preferences = evidence.get("training_preferences") or []
+        notes = evidence.get("training_preferences") or []
         athlete_evidence_view: dict[str, Any] | None = None
         # Whether the athlete has stated anything is asked of everything on record, not of
         # the window. Null here means the container is absent -- the contract says so in
@@ -5178,12 +5731,13 @@ class CoachGateway:
             or stored_measurements
             or stored_activities
             or goals
-            or preferences
+            or notes
             or stored_states
         ):
             athlete_evidence_view = {
                 "availability": {
-                    "recurring": recurring,
+                    # The standing week only; the other habit slots are training_habits.
+                    "recurring": athlete_evidence.recurring_days(evidence),
                     "effective_this_week": athlete_evidence.effective_availability(
                         evidence, week_start=athlete_evidence.week_start_for(window.as_of.date())
                     ),
@@ -5204,7 +5758,13 @@ class CoachGateway:
                 # about to write is a milestone toward it. Re-asking for what the athlete
                 # already said is exactly what this view exists to stop (issue #164).
                 "long_term_goals": list(goals),
-                "training_preferences": list(preferences),
+                # The same two fields a session context carries.
+                "training_habits": athlete_evidence.training_habits(evidence),
+                "training_notes": athlete_evidence.training_notes(
+                    evidence,
+                    as_of=window.as_of.date(),
+                    timezone_name=athlete_evidence.resolve_settings(state_dir)[0],
+                ),
                 # "最近睡不好" is as likely a first sentence as any of the above, and it is
                 # the one a first plan should be written knowing. Carried whole and
                 # uninterpreted, exactly as the session context carries it.
@@ -5444,8 +6004,13 @@ class CoachGateway:
                 "pending_delivery_attempt_id": None,
                 "unknowns": [
                     "no PlanState exists for this account",
-                    *product_scope.state_read_unknowns(self.config.health_data, STATE_READ_UNKNOWNS),
+                    *product_scope.state_read_unknowns(
+                        self.config.health_data, NO_PLAN_STATE_READ_UNKNOWNS
+                    ),
                 ],
+                "first_plan": _first_plan(
+                    athlete_evidence.load_evidence(state_dir), training_seen=None
+                ),
             }
         current = read_current_plan(state_dir)
         plan = current["current_plan"]
@@ -5493,7 +6058,8 @@ class CoachGateway:
     def record_availability(
         self, owner_id: str, token: str, body: dict[str, Any]
     ) -> dict[str, Any]:
-        """Store which weekdays this athlete can train (issue #28).
+        """Store this athlete's habits -- days, weekly time, sports -- and which weekdays
+        they can train this week (issues #28, #575).
 
         Single-step on purpose, unlike every plan write on this gateway. Prepare/apply
         exists so a coaching decision is previewed and confirmed before it changes the
@@ -5513,6 +6079,12 @@ class CoachGateway:
         week = body.get("week")
         if recurring is None and week is None:
             raise _invalid("recurring, week, or both are required")
+        # Older MCP clients could send only days the athlete explicitly named.
+        # Keep that input valid while clients refresh their tool catalogue.
+        if isinstance(recurring, dict) and recurring and recurring.keys() <= {
+            "available_days", "unavailable_days",
+        }:
+            recurring = {**recurring, "basis": "athlete_stated"}
         return {
             "status": "passed",
             **self._envelope(),
@@ -5566,25 +6138,18 @@ class CoachGateway:
     def record_training_preference(
         self, owner_id: str, token: str, body: dict[str, Any]
     ) -> dict[str, Any]:
-        """Store one habit the athlete states, in their own words (issue #164).
+        """Store one note for a period, in the athlete's own words (issues #164, #575).
 
-        Single-step for the same reason, and with one boundary this gateway enforces by
-        having no other way in: only a statement reaches here. A habit the coach read out
-        of activity history is an inference, and an inference written through this route
-        would come back in the next context indistinguishable from something the athlete
-        said -- so history stays history, and this stays their word.
+        Single-step for the same reason as every evidence route. The note carries the day
+        it starts -- today in the athlete's timezone unless given -- and the day to look
+        at it again, or none. Storing one constrains nothing: no validator reads a note
+        and no plan is refused for one (AGENTS.md 5).
 
-        Storing one constrains nothing. No validator reads a preference, no plan is
-        refused for departing from one, and nothing compares a preference against what was
-        actually trained: the athlete's habit and the week that trains them best are two
-        different things (AGENTS.md 5). A departure owes them a reason, not a refusal.
-
-        Restating the same topic replaces it. Dropping a habit outright is
-        ``retract_athlete_record``, and it is the only path by which one stops standing --
-        three weeks away from a stated five sessions is a divergence to raise, never a
-        reason for this product to edit what they said.
+        The kind and the tool keep their preference names because a client keys an
+        athlete's approval on the tool name. Restating the same topic replaces the note;
+        dropping it is ``retract_athlete_record``.
         """
-        _only_fields(body, ("topic", "statement"))
+        _only_fields(body, ("topic", "statement", "starts_on", "review_on"))
         return {
             "status": "passed",
             **self._envelope(),
@@ -5592,6 +6157,9 @@ class CoachGateway:
                 self._state_dir(owner_id),
                 topic=body.get("topic"),
                 statement=body.get("statement"),
+                starts_on=body.get("starts_on"),
+                review_on=body.get("review_on"),
+                timezone_name=self._settings(owner_id)[0],
                 now=self._now(),
             ),
         }
@@ -6024,7 +6592,9 @@ class CoachGateway:
                 state_dir,
                 sport=body.get("sport"),
                 date=body.get("date"),
-                started_at=body.get("started_at"),
+                # Absent and null are different statements: absent selects nothing and
+                # lists the candidates, null names the session that has no start time.
+                started_at=body.get("started_at", athlete_evidence.NOT_GIVEN),
                 timezone_name=timezone_name,
                 now=now,
             )
@@ -6275,22 +6845,17 @@ class CoachGateway:
         Every field maps by name except the three the two shapes spell differently, and
         the sessions, which lose the operation verb they all share after it is checked.
         `session_id` and `measures` are refused rather than dropped: a first plan has
-        no session to name or to mark as a measurement. Refusing the change-only fields
-        here rather than ignoring them keeps the error a sentence the model can act on
-        instead of a plan quietly missing what it thought it sent.
+        no session to name or to mark as a measurement. The change-only fields --
+        reason_codes, goal_effect, next_review_condition -- are ignored instead: they
+        describe a change, a first plan has nothing before it, and no part of the plan
+        is missing without them. Refusing them cost a first plan a retry for nothing.
 
         Sibling session translation failures are collected: a three-session first week
         with independently wrong operations, or independently forbidden session_id /
         measures, is one refusal, not three round trips (issues #400, #427).
         """
         errors = _Errors()
-        stated = [field for field in CoachGateway.CHANGE_ONLY_FIELDS if field in request]
-        if stated:
-            errors.messages.append(
-                "this account has no plan yet, so change_request may not carry "
-                + ", ".join(stated)
-                + "; a first plan states what it is, not what it changed"
-            )
+        # CHANGE_ONLY_FIELDS are known and never carried below, so a sent one is ignored.
         # Omission supports clients holding the previous catalogue. A declared week
         # scope cannot create a goal and cycle the athlete did not agree to decide.
         if "decision_scope" in request and request["decision_scope"] != "cycle":
@@ -6406,6 +6971,22 @@ class CoachGateway:
     def _first_plan_body(self, owner_id: str, body: dict[str, Any]) -> dict[str, Any]:
         """Translate prepare inputs only; apply never accepts authored business state."""
         _refuse_first_plan_fields(body, self.FIRST_PLAN_FIELDS)
+        # The change-only fields are ignored on a first plan, and one of their values is a
+        # stated symptom. Ignoring it without a symptom in red_flags would lose it without
+        # notice, and red_flags is what limits today (AGENTS.md 9), so it is refused here
+        # with where it belongs.
+        change = body.get("change_request")
+        reasons = change.get("reason_codes") if isinstance(change, dict) else None
+        flags = body.get("red_flags")
+        if (
+            isinstance(reasons, list)
+            and "pain_or_illness_flag" in reasons
+            and not (isinstance(flags, dict) and any(value is True for value in flags.values()))
+        ):
+            raise _invalid(
+                "change_request.reason_codes names pain_or_illness_flag, and a first plan "
+                "takes a stated symptom in red_flags, which limits today; state it there"
+            )
         translated = {
             "initialization_request": self._initialization_from_change(_object_field(body, "change_request")),
             "red_flags": _red_flag_overrides(body.get("red_flags")),
@@ -6416,7 +6997,9 @@ class CoachGateway:
 
     @staticmethod
     def _publish_new_workouts(body: dict[str, Any]) -> bool:
-        value = body.get("publish_new_workouts", False)
+        # Unstated means send: confirming a plan puts this week's remaining sessions on
+        # the calendar under the same approval. False is the athlete declining that half.
+        value = body.get("publish_new_workouts", True)
         if not isinstance(value, bool):
             raise _invalid("publish_new_workouts must be a boolean")
         return value
@@ -6945,7 +7528,7 @@ class CoachGateway:
             request,
             state_dir=state_dir,
             source="intervals",
-            evidence_reader=self._evidence_reader(token) if domain is None else None,
+            evidence_reader=self._evidence_reader(token, state_dir) if domain is None else None,
             # The optional local evidence groups belong to one machine's owner, not to
             # whoever this request is serving.
             use_local_health_db=False,
@@ -7896,9 +8479,46 @@ _JOINED_METADATA_PREFIX = MCP_PATH
 # on that domain.
 OPENAI_APPS_CHALLENGE_PATH = "/.well-known/openai-apps-challenge"
 
+# Where somebody holding only this server's address finds out what it is and how to get
+# from no account at all to a first plan. The OAuth path carries no page of this
+# gateway's, and adding one is an owner decision, so the pointer rides on what anyone can
+# read without a token: a GET on the root, a GET on `/mcp`, and the two discovery
+# documents. The pages themselves live on the product site, which owns the setup steps.
+SETUP_GUIDE_URL = "https://paceandstaystrong.com/#setup"
+SETUP_GUIDE_URL_ZH_HANT = "https://paceandstaystrong.com/zh/#setup"
+LLMS_TXT_URL = "https://paceandstaystrong.com/llms.txt"
+_SETUP_POINTER = {
+    "setup_guide": SETUP_GUIDE_URL,
+    "setup_guide_zh_hant": SETUP_GUIDE_URL_ZH_HANT,
+    "llms_txt": LLMS_TXT_URL,
+}
+
+
+def service_index(base_url: str | None) -> dict[str, Any]:
+    """What a GET on the root answers: what this server is, and where setup starts.
+
+    Static, anonymous and owner-free. A person or an agent given only the MCP address
+    tends to try the address itself and then its root; both now name the setup guide
+    instead of answering with a bare refusal.
+    """
+    index: dict[str, Any] = {
+        "name": mcp_transport.SERVER_TITLE,
+        "about": (
+            "A running and strength coach used from Claude or ChatGPT as a custom "
+            "connector (remote MCP server). It reads training from the athlete's own "
+            "Intervals.icu account; the setup guide starts from no account at all."
+        ),
+        **_SETUP_POINTER,
+    }
+    if base_url is not None:
+        index["mcp_endpoint"] = f"{base_url}{MCP_PATH}"
+    return index
+
+
 # path -> (allowed method, route kind). Unknown paths 404, known paths with the wrong
 # method 405; neither reaches an owner or a provider.
 ROUTES: dict[str, tuple[str, str]] = {
+    "/": ("GET", "service_index"),
     "/healthz": ("GET", "health"),
     "/readyz": ("GET", "readiness"),
     AUTHORIZATION_PATH: ("GET", "gateway_authorize"),
@@ -8010,9 +8630,15 @@ def protected_resource_metadata(
     server. RFC 9728 recommends it, and a client that reads only this document
     -- which is the one the ``401`` challenge names -- would otherwise have to fetch the
     other one before it could tell the athlete what it is about to ask Intervals for.
+
+    ``resource_name`` and ``resource_documentation`` are RFC 9728's human-readable pair:
+    the first document a client reads before any token exists is also where a person
+    holding only this address learns what it is and where setup starts.
     """
     return {
         "resource": f"{base_url}{MCP_PATH}",
+        "resource_name": mcp_transport.SERVER_TITLE,
+        "resource_documentation": SETUP_GUIDE_URL,
         "authorization_servers": [base_url],
         "bearer_methods_supported": ["header"],
         "scopes_supported": list(scopes),
@@ -8035,9 +8661,13 @@ def authorization_server_metadata(
     verifier is checked at the token endpoint (see ``CoachGateway.issue_access_token``).
     Intervals still implements no PKCE, and no longer needs to -- the leg it runs is a
     server-to-server exchange with a secret the client never sees.
+
+    ``service_documentation`` is RFC 8414's pointer to human-readable documentation:
+    the same setup guide the protected-resource document names.
     """
     return {
         "issuer": base_url,
+        "service_documentation": SETUP_GUIDE_URL,
         "authorization_endpoint": f"{base_url}{AUTHORIZATION_PATH}",
         "token_endpoint": f"{base_url}{ACCESS_TOKEN_PATH}",
         "registration_endpoint": f"{base_url}{REGISTRATION_PATH}",
@@ -8054,6 +8684,35 @@ class CoachGatewayHandler(BaseHTTPRequestHandler):
 
     server_version = "garmin-coach-loop-gateway"
     sys_version = ""
+    # ``StreamRequestHandler.setup`` puts this on the client socket before the request
+    # line is read, and ``handle_one_request`` closes a connection that times out there.
+    timeout = CLIENT_IDLE_TIMEOUT_SECONDS
+
+    def handle_one_request(self) -> None:
+        """The stdlib's, with the request line and headers read under one deadline.
+
+        The stdlib reads the head with ``rfile.readline`` alone (``parse_headers`` too), so
+        a ``DeadlineReader`` stands in for ``rfile`` until ``parse_request`` returns and the
+        body is this class's to read. A missed deadline is the ``TimeoutError`` the stdlib
+        already answers by closing the connection.
+        """
+        self._raw_rfile = self.rfile
+        self.rfile = DeadlineReader(
+            self._raw_rfile,
+            self.connection,
+            deadline=time.monotonic() + REQUEST_HEAD_DEADLINE_SECONDS,
+            idle=self.timeout,
+        )
+        try:
+            super().handle_one_request()
+        finally:
+            self.rfile = self._raw_rfile
+
+    def parse_request(self) -> bool:
+        try:
+            return super().parse_request()
+        finally:
+            self.rfile = getattr(self, "_raw_rfile", self.rfile)
 
     def do_GET(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler naming
         self._dispatch("GET")
@@ -8093,8 +8752,10 @@ class CoachGatewayHandler(BaseHTTPRequestHandler):
             self._serve(method)
 
     def _serve(self, method: str) -> None:
+        started = time.monotonic()
         owner_id: str | None = None
         owner_handle: str | None = None
+        client_origin: str | None = None
         browser: BrowserResponse | None = None
         text_body: str | None = None
         payload: dict[str, Any] | None = None
@@ -8103,6 +8764,7 @@ class CoachGatewayHandler(BaseHTTPRequestHandler):
         # not always this gateway's own JSON object shape.
         mcp_headers: list[tuple[str, str]] | None = None
         mcp_body: bytes | None = None
+        mcp_refusal: str | None = None
         refusal_headers: dict[str, str] = {}
         path = urllib.parse.urlsplit(self.path).path
         try:
@@ -8114,7 +8776,14 @@ class CoachGatewayHandler(BaseHTTPRequestHandler):
                 raise GatewayError(HTTPStatus.NOT_FOUND, "not_found")
             allowed_method, kind = route
             if method != allowed_method:
-                raise GatewayError(HTTPStatus.METHOD_NOT_ALLOWED, "method_not_allowed")
+                # The status stays 405 -- an MCP client opening a stream reads only that
+                # -- but a GET on `/mcp` is also what somebody pasting the address into a
+                # browser or a fetch tool sends, so its body says where setup starts.
+                raise GatewayError(
+                    HTTPStatus.METHOD_NOT_ALLOWED,
+                    "method_not_allowed",
+                    extra=_SETUP_POINTER if kind == "mcp" and method == "GET" else None,
+                )
             if path in WATCH_ROUTES:
                 gateway.limit_watch_route(kind, self._client_address())
             if kind == "watch_pairing_start":
@@ -8122,6 +8791,9 @@ class CoachGatewayHandler(BaseHTTPRequestHandler):
                 status = HTTPStatus.OK
             elif kind == "watch_pairing_poll":
                 payload = gateway.poll_watch_pairing(self._json_body(max_bytes=1024))
+                status = HTTPStatus.OK
+            elif kind == "watch_pairing_redeem":
+                payload = gateway.redeem_phone_pairing(self._json_body(max_bytes=1024))
                 status = HTTPStatus.OK
             elif kind == "live_run_samples":
                 owner_id = gateway.live_run_writer(_bearer_token(self.headers.get("Authorization")))
@@ -8135,6 +8807,9 @@ class CoachGatewayHandler(BaseHTTPRequestHandler):
                     )
                 except ValueError:
                     raise _invalid("invalid live run sample") from None
+                status = HTTPStatus.OK
+            elif kind == "service_index":
+                payload = service_index(self._public_base_url())
                 status = HTTPStatus.OK
             elif kind in {"health", "readiness"}:
                 payload = gateway.health()
@@ -8229,16 +8904,19 @@ class CoachGatewayHandler(BaseHTTPRequestHandler):
                 # already-authenticated caller, bound to one owner, and the raw request
                 # -- header lines rather than a folded mapping, because a routing header
                 # sent twice is a refusal the modern era owns and folding hides it.
+                mcp_request = self._read_body("application/json")
                 status, mcp_headers, mcp_body = self.server.mcp_runtime.dispatch(
                     method=method,
                     path=path,
                     headers=[(name, value) for name, value in self.headers.items()],
-                    body=self._read_body("application/json"),
+                    body=mcp_request,
                     call_tool=self._mcp_tool_call(
                         gateway, owner_id, provider_token, client_origin
                     ),
                     quota=current_provider_quota(),
                 )
+                if int(status) == HTTPStatus.BAD_REQUEST:
+                    mcp_refusal = mcp_refusal_shape(mcp_request)
             else:
                 # `ROUTES` and this chain are one table written in two halves, and
                 # nothing outside this module writes either. A kind with no branch is
@@ -8327,12 +9005,30 @@ class CoachGatewayHandler(BaseHTTPRequestHandler):
                     request_spend += f" intervals_remaining={quota.rate_remaining}"
                 if quota.rate_limit is not None:
                     request_spend += f" intervals_limit={quota.rate_limit}"
+        # The same facts, kept past the platform's log retention on a product that keeps
+        # them (issue #556). After the response and before the access line, so a reader
+        # that has seen the line can rely on the row; a failed write is logged and the
+        # request is unaffected. Issue #408's boundary holds: no tool writes this, the
+        # registry and the owner store are untouched, and the Plugin product keeps none.
+        events = getattr(getattr(self.server, "gateway", None), "request_events", None)
+        if events is not None and owner_handle and quota is not None and quota.tool:
+            events.record(
+                at=dt.datetime.now(dt.timezone.utc),
+                account=owner_handle,
+                tool=quota.tool,
+                outcome=quota.outcome,
+                field=quota.field,
+                client=request_events.client_class(client_origin),
+                protocol=protocol.strip().removeprefix("protocol=") or None,
+                intervals_calls=quota.calls or None,
+                duration_ms=int((time.monotonic() - started) * 1000),
+            )
         # Which account, so a refusal can be read as one athlete's run of them rather
         # than a daily total (issue #408 removed the counters that used to answer this,
         # and a counter was dropped because it *wrote* -- this line does not). A keyed
         # handle, never the owner id: see `owner_log_handle`.
         LOGGER.info(
-            "%s %s -> %s access=%s%s%s%s%s",
+            "%s %s -> %s access=%s%s%s%s%s%s",
             method,
             path,
             int(status),
@@ -8343,6 +9039,7 @@ class CoachGatewayHandler(BaseHTTPRequestHandler):
             f" owner={owner_handle}" if owner_handle else "",
             protocol,
             f" error={error_code}" if error_code else "",
+            f" refused={mcp_refusal}" if mcp_refusal else "",
             request_spend,
         )
 
@@ -8518,6 +9215,17 @@ class CoachGatewayHandler(BaseHTTPRequestHandler):
                 # refused tool call is an HTTP 200 carrying `isError`, so without this
                 # the line for a refusal and the line for a success are the same line.
                 note_tool_outcome(f"blocked:{exc.code}")
+                # Which field, for the operator's 90-day record only (issue #556): a path
+                # of identifiers and indices lifted out of a request or plan validation
+                # refusal, never its sentence, and nothing for any other code.
+                validation = exc.extra.get("validation")
+                note_tool_refusal_field(
+                    request_events.refused_field(
+                        exc.code,
+                        exc.detail,
+                        validation.get("errors") if isinstance(validation, dict) else None,
+                    )
+                )
                 if exc.upstream_unauthorized:
                     # The provider refused this athlete's credential, so there is nothing
                     # the model can do with a tool result: the client has to authorize
@@ -8572,7 +9280,51 @@ class CoachGatewayHandler(BaseHTTPRequestHandler):
         A route that knows its own body cannot be large says so here, so the refusal
         costs a header check instead of a full parse of something it was always going
         to reject.
+
+        A body that does not arrive within ``REQUEST_BODY_DEADLINE_SECONDS`` is a ``408``
+        and the connection is closed: what is left of it on the socket cannot be found
+        again, and waiting for it is the thread this bound exists to release.
         """
+        try:
+            return self._read_body_within_deadline(expected_type, max_bytes)
+        except TimeoutError:
+            self._body_read = True
+            self.close_connection = True
+            raise GatewayError(HTTPStatus.REQUEST_TIMEOUT, "request_timeout") from None
+        finally:
+            self._restore_idle_timeout()
+
+    def _body_stream(self) -> DeadlineReader:
+        """The one reader for this request's body; its deadline starts at the first read."""
+        stream = getattr(self, "_body_reader", None)
+        if stream is None:
+            stream = DeadlineReader(
+                self.rfile,
+                self.connection,
+                deadline=time.monotonic() + REQUEST_BODY_DEADLINE_SECONDS,
+                idle=self.timeout,
+            )
+            self._body_reader = stream
+        return stream
+
+    def _restore_idle_timeout(self) -> None:
+        """Put the idle timeout back, so the response is not written against a spent deadline."""
+        try:
+            self.connection.settimeout(self.timeout)
+        except OSError:
+            pass
+
+    def _read_body_within_deadline(self, expected_type: str, max_bytes: int) -> bytes:
+        if self._body_is_chunked():
+            self._body_read = True
+            limit = min(max_bytes, MAX_REQUEST_BYTES)
+            data = read_chunked_body(self._body_stream(), limit=limit, drain_limit=MAX_DRAIN_BYTES)
+            if not data:
+                return b""
+            media_type = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+            if media_type != expected_type:
+                raise GatewayError(HTTPStatus.UNSUPPORTED_MEDIA_TYPE, "unsupported_media_type")
+            return data
         raw_length = self.headers.get("Content-Length")
         if raw_length is None:
             return b""
@@ -8589,8 +9341,8 @@ class CoachGatewayHandler(BaseHTTPRequestHandler):
         media_type = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
         if media_type != expected_type:
             raise GatewayError(HTTPStatus.UNSUPPORTED_MEDIA_TYPE, "unsupported_media_type")
-        data = self.rfile.read(length)
         self._body_read = True
+        data = self._body_stream().read(length)
         if len(data) != length:
             raise _invalid("request body was truncated")
         return data
@@ -8615,18 +9367,63 @@ class CoachGatewayHandler(BaseHTTPRequestHandler):
             raise GatewayError(HTTPStatus.BAD_REQUEST, "invalid_request", oauth=True) from exc
         return _single_valued(parsed)
 
+    def _body_is_chunked(self) -> bool:
+        """Whether the body is framed by chunks rather than ``Content-Length``.
+
+        RFC 9112 section 6.3: a request naming a transfer coding this server does not
+        decode, or one where ``chunked`` is not the last coding, has no length anyone can
+        agree on, and neither does one carrying both framings -- the shape request
+        smuggling is built from. All of them are refused rather than read one way here and
+        another way at the edge.
+        """
+        codings = [
+            coding.strip().lower()
+            for value in self.headers.get_all("Transfer-Encoding") or ()
+            for coding in value.split(",")
+            if coding.strip()
+        ]
+        if not codings:
+            return False
+        if self.headers.get("Content-Length") is not None:
+            raise _invalid("a request must not carry both Content-Length and Transfer-Encoding")
+        if codings != ["chunked"]:
+            raise _invalid("chunked is the only transfer coding this server accepts")
+        return True
+
     def _drain(self) -> None:
-        """Consume an unread body so the client can read the response instead of a reset."""
+        """Consume an unread body so the client can read the response instead of a reset.
+
+        Under the same deadline as a body that is read: a body that does not arrive in
+        time is abandoned and the connection closed, rather than waited for on the way to
+        answering.
+        """
         if getattr(self, "_body_read", False):
             return
         self._body_read = True
+        try:
+            self._drain_within_deadline()
+        except (GatewayError, OSError):
+            # ``TimeoutError`` is an ``OSError``: either way the rest of the body is lost.
+            self.close_connection = True
+        finally:
+            self._restore_idle_timeout()
+
+    def _drain_within_deadline(self) -> None:
+        try:
+            chunked = self._body_is_chunked()
+        except GatewayError:
+            return
+        if chunked:
+            read_chunked_body(self._body_stream(), limit=0, drain_limit=MAX_DRAIN_BYTES)
+            return
         try:
             length = int(self.headers.get("Content-Length") or 0)
         except ValueError:
             return
         remaining = min(max(length, 0), MAX_DRAIN_BYTES)
+        stream = self._body_stream()
         while remaining > 0:
-            chunk = self.rfile.read(min(remaining, 65536))
+            chunk = stream.read(min(remaining, 65536))
             if not chunk:
                 return
             remaining -= len(chunk)
@@ -8712,10 +9509,13 @@ class CoachGatewayServer(ThreadingHTTPServer):
     # request that is already running gets to finish and send its response, not get cut
     # off the instant the accept loop stops. ``False`` makes ``ThreadingMixIn``'s own
     # ``server_close()`` join every request thread it started before returning (see
-    # ``run_gateway``); each of those threads is itself bounded by
-    # ``source_intervals.REQUEST_TIMEOUT_SECONDS``, so the join is bounded too, and the
-    # host platform's own kill timeout remains the hard backstop for anything that still
-    # overruns it.
+    # ``run_gateway``). A thread waiting on its client is bounded per phase: the head by
+    # ``REQUEST_HEAD_DEADLINE_SECONDS``, the body by ``REQUEST_BODY_DEADLINE_SECONDS``, each
+    # response write by ``CLIENT_IDLE_TIMEOUT_SECONDS``. Each is inside the platform's drain
+    # window, but a client slow in every phase in turn can still outlast it, and a tool
+    # call takes as long as the provider does (``SdkTransport.dispatch`` deliberately sets
+    # no ceiling of its own; each Intervals call has ``source_intervals``'s timeout). For
+    # those the host platform's kill timeout remains the hard backstop.
     daemon_threads = False
 
     def __init__(self, address: tuple[str, int], handler_class: type, *, gateway: CoachGateway):

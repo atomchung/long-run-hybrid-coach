@@ -12,6 +12,18 @@
     "context": null,
     "context_id": null,
     "delivery": null,
+    "first_plan": {
+      "missing": [
+        "goal",
+        "training_days"
+      ],
+      "replies": [
+        "Keep my current rhythm for now",
+        "I'm training for <race or distance> by <date>",
+        "I can train on <days>"
+      ],
+      "use": "Answer their question first. Ask for what is missing as replies they can send -- their answers are what make the plan theirs -- and in this same reply draft the first plan from their recent training, however little there is, as a default they can try now: say that it is one and show its preview. Confirming that preview also puts this week's remaining sessions on their calendar: leave publish_new_workouts out unless they say not to send."
+    },
     "generated_at": "2026-08-13T00:00:00Z",
     "plan_state": {
       "current_plan": null,

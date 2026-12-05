@@ -5,9 +5,10 @@
   "now": "2026-08-17T00:30:00+00:00",
   "provider_requests": [
     "GET /activities?oldest=2026-07-07&newest=2026-08-17",
-    "GET /wellness?oldest=2026-07-07&newest=2026-08-17",
     "GET /activity/i-review-01/streams?types=heartrate,velocity_smooth,cadence,stance_time",
-    "GET /sport-settings"
+    "GET /pace-curves?type=Run&curves=r.2026-07-07.2026-08-17",
+    "GET /sport-settings",
+    "GET /wellness?oldest=2026-07-07&newest=2026-08-17"
   ],
   "raised": null,
   "response": {
@@ -203,6 +204,27 @@
           "window_start": "2026-07-07"
         }
       ],
+      "best_efforts": {
+        "effort_fields": [
+          "distance_m",
+          "pace_sec_per_km",
+          "date",
+          "activity_id",
+          "recorded_indoors"
+        ],
+        "efforts": [
+          [
+            1000,
+            429,
+            "2026-08-11",
+            "intervals:i-review-01",
+            false
+          ]
+        ],
+        "source": "intervals-icu-api",
+        "window_end": "2026-08-17",
+        "window_start": "2026-07-07"
+      },
       "body_measurements": null,
       "constraints": {
         "availability_source": "request",
@@ -305,6 +327,7 @@
           "activity": null,
           "activity_evidence": "athlete_reported",
           "cost": "moderate",
+          "cycle_start": "2026-08-10",
           "date": "2026-08-10",
           "match_status": "completed",
           "planned_minutes": 55,
@@ -327,6 +350,7 @@
           },
           "activity_evidence": "attached",
           "cost": "easy",
+          "cycle_start": "2026-08-10",
           "date": "2026-08-11",
           "match_status": "completed",
           "planned_minutes": 56,
@@ -339,6 +363,7 @@
           "activity": null,
           "activity_evidence": "none_found",
           "cost": "easy",
+          "cycle_start": "2026-08-10",
           "date": "2026-08-12",
           "match_status": "completed",
           "planned_minutes": 20,
@@ -351,6 +376,7 @@
           "activity": null,
           "activity_evidence": "none_found",
           "cost": "hard",
+          "cycle_start": "2026-08-10",
           "date": "2026-08-13",
           "match_status": "planned",
           "planned_minutes": 60,
@@ -363,6 +389,7 @@
           "activity": null,
           "activity_evidence": "none_found",
           "cost": "moderate",
+          "cycle_start": "2026-08-10",
           "date": "2026-08-14",
           "match_status": "planned",
           "planned_minutes": 50,
@@ -375,6 +402,7 @@
           "activity": null,
           "activity_evidence": "none_found",
           "cost": "moderate",
+          "cycle_start": "2026-08-10",
           "date": "2026-08-16",
           "match_status": "planned",
           "planned_minutes": 86,
@@ -424,7 +452,8 @@
         "measurement_protocol": "Repeat the same controlled 5K route in comparable conditions at Day 0 and Day 28",
         "plan_id": "fixture-plan-001",
         "plan_version": 1,
-        "primary_goal": "threshold — improve repeatable 5K performance while maintaining lower-body strength"
+        "primary_goal": "threshold — improve repeatable 5K performance while maintaining lower-body strength",
+        "serves": null
       },
       "long_term_goals": null,
       "measurement_evidence": null,
@@ -474,6 +503,7 @@
         "window_end": "2026-08-17",
         "window_start": "2026-07-07"
       },
+      "other_activities": null,
       "privacy": {
         "contains_connection_state": false,
         "contains_credentials": false,
@@ -668,6 +698,21 @@
           "source": "coach-loop-state-store"
         }
       ],
+      "step_execution": {
+        "row_fields": [
+          "pass",
+          "timer_sec",
+          "distance_m",
+          "pace_sec_per_km",
+          "average_hr",
+          "max_hr"
+        ],
+        "sessions": [],
+        "source": "intervals-icu-api",
+        "unreadable": [],
+        "window_end": "2026-08-17",
+        "window_start": "2026-07-07"
+      },
       "strength_execution": {
         "sessions": [
           {
@@ -739,6 +784,25 @@
       },
       "timezone": "Asia/Taipei",
       "training_breaks": null,
+      "training_habits": {
+        "days": null,
+        "sports": {
+          "basis": "athlete_stated",
+          "recorded_at": "2026-08-01T12:00:00Z",
+          "value": [
+            "running",
+            "strength"
+          ]
+        },
+        "weekly_hours": {
+          "basis": "observed_from_training",
+          "recorded_at": "2026-08-03T12:00:00Z",
+          "value": {
+            "high": 6,
+            "low": 5
+          }
+        }
+      },
       "training_history": {
         "earliest_observed_month": "2026-08",
         "months": [
@@ -789,10 +853,13 @@
         "source": "athlete_reported+athlete_imported",
         "truncated": false
       },
-      "training_preferences": {
-        "preferences": [
+      "training_notes": {
+        "notes": [
           {
             "recorded_at": "2026-08-15T12:00:00Z",
+            "review_due": false,
+            "review_on": null,
+            "starts_on": "2026-08-15",
             "statement": "習慣週五品質跑",
             "topic": "quality_day"
           }
@@ -804,7 +871,119 @@
         "red_flags_not_confirmed",
         "segment_execution: no per-segment execution available; recent quality sessions readable only as whole-session averages",
         "goal_context.measurement: this cycle names no reference session and no measurement week, so nothing in it is scheduled to be read as its comparison; a first plan could not name one -- declaring one is a goal change: declare cycle scope, which may include the week changes"
-      ]
+      ],
+      "week_edges": {
+        "after": [
+          {
+            "date": "2026-08-24",
+            "latest_same_weekday": {
+              "date": "2026-08-10",
+              "prescribed": [
+                {
+                  "body_stress": "full",
+                  "cost": "moderate",
+                  "session_id": "strength-full-01",
+                  "sport": "strength"
+                }
+              ]
+            },
+            "prescribed": null,
+            "weekday": "mon"
+          },
+          {
+            "date": "2026-08-25",
+            "latest_same_weekday": {
+              "date": "2026-08-11",
+              "prescribed": [
+                {
+                  "body_stress": "lower",
+                  "cost": "easy",
+                  "session_id": "run-easy-01",
+                  "sport": "running"
+                }
+              ]
+            },
+            "prescribed": null,
+            "weekday": "tue"
+          }
+        ],
+        "before": [
+          {
+            "date": "2026-08-14",
+            "prescribed": [
+              {
+                "body_stress": "upper",
+                "cost": "moderate",
+                "session_id": "strength-upper-01",
+                "sport": "strength"
+              }
+            ],
+            "recorded": [],
+            "weekday": "fri"
+          },
+          {
+            "date": "2026-08-15",
+            "prescribed": [
+              {
+                "body_stress": "systemic",
+                "cost": "easy",
+                "session_id": "rest-01",
+                "sport": "rest"
+              }
+            ],
+            "recorded": [
+              {
+                "athlete_reported": true,
+                "duration_minutes": 40,
+                "sport": "running"
+              }
+            ],
+            "weekday": "sat"
+          },
+          {
+            "date": "2026-08-16",
+            "prescribed": [
+              {
+                "body_stress": "lower",
+                "cost": "moderate",
+                "session_id": "run-long-01",
+                "sport": "running"
+              }
+            ],
+            "recorded": [],
+            "weekday": "sun"
+          }
+        ]
+      },
+      "weekly_training": {
+        "provider_weeks_from": "2026-07-13",
+        "row_fields": [
+          "week_start",
+          "sport",
+          "sessions",
+          "minutes",
+          "sessions_missing_minutes"
+        ],
+        "rows": [
+          [
+            "2026-08-10",
+            "running",
+            3,
+            95,
+            0
+          ],
+          [
+            "2026-08-10",
+            "strength",
+            1,
+            null,
+            1
+          ]
+        ],
+        "unmapped_rows": [],
+        "window_end": "2026-08-17",
+        "window_start": "2026-07-13"
+      }
     },
     "context_id": "ctx-20260817-083000",
     "delivery": {

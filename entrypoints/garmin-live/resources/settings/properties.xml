@@ -1,0 +1,16 @@
+<resources>
+    <properties>
+        <!-- Shown read-only in the Connect IQ app's settings, as the way to set the field up.
+             A property's stored value outlives a new build on the watch, so a changed
+             address reaches only new installs: change these only for a moved page.
+             build.py replaces connectorUrl's origin for a test deployment. -->
+        <property id="signUpUrl" type="string">https://intervals.icu</property>
+        <property id="connectorUrl" type="string">https://mcp.paceandstaystrong.com/mcp</property>
+        <property id="setupUrl" type="string">https://paceandstaystrong.com/#setup</property>
+        <property id="pairingCode" type="string"></property>
+        <property id="showPairingCode" type="boolean">false</property>
+        <!-- Written by the field each time it starts (source/AppVersion.mc), so the settings
+             show the version on the watch rather than the store's newest. -->
+        <property id="appVersion" type="string"></property>
+    </properties>
+</resources>

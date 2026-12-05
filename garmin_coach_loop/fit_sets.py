@@ -94,12 +94,18 @@ def _read_field(
 
 
 def _iter_set_messages(payload: bytes) -> list[dict[int, Any]]:
-    """Walk the record stream and return the parsed ``set`` messages in order.
+    """The parsed ``set`` messages, in order."""
+    return iter_messages(payload, SET_MESSAGE)
+
+
+def iter_messages(payload: bytes, wanted: int) -> list[dict[int, Any]]:
+    """Walk the record stream and return one message type's parsed messages in order.
 
     A FIT file interleaves definition messages, which declare a local message
     type's fields and their widths, with data messages that carry values in that
-    declared order. Every message must be walked even when it is not a set,
-    because a data message's length is only knowable from its definition.
+    declared order. Every message must be walked even when it is not the one asked
+    for, because a data message's length is only knowable from its definition.
+    ``fit_laps`` reads laps through this same walk.
     """
     if len(payload) < 14:
         raise FitParseError("file shorter than a FIT header")
@@ -159,7 +165,7 @@ def _iter_set_messages(payload: bytes) -> list[dict[int, Any]]:
         if definition is None:
             raise FitParseError("data message before its definition")
         raw = payload[position : position + definition["size"]]
-        if definition["global"] == SET_MESSAGE:
+        if definition["global"] == wanted:
             parsed: dict[int, Any] = {}
             offset = 0
             for number, size, base_type in definition["fields"]:

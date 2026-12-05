@@ -1,0 +1,9 @@
+{
+  "arm": "week-only",
+  "captured_at_head": "5c58509b4e0974f9bbf7fd3e6d4f1f4b4844eb9f",
+  "commit": "5c58509",
+  "note": "before issue #602: no week_edges field; the week's dates only, in review_frame",
+  "overlay": {},
+  "scenario": "40_plan_week__a_rested_weekend_before_monday",
+  "untouched_sha256": "b09f12e4aa81c09a094965be899a9d56cafe73a877c9d3b05c7b9e49dea451b9"
+}

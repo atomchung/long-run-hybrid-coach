@@ -151,7 +151,8 @@
         "primary_goal",
         "maintenance_goal",
         "measurement_protocol",
-        "measurement"
+        "measurement",
+        "serves"
       ],
       "properties": {
         "plan_id": {
@@ -173,12 +174,12 @@
           ]
         },
         "measurement_protocol": {
-          "description": "The measurement this cycle declared for its own outcome, verbatim from PlanState. Progress is judged against this and not against completion; when it has not been run, progress is unproven and no wearable reading substitutes for it.",
+          "description": "The measurement this cycle declared for its own outcome, verbatim from PlanState. Its result stays open until matching evidence arrives. Comparable parts of actual sessions can independently show an execution trend.",
           "type": "string",
           "minLength": 1
         },
         "measurement": {
-          "description": "The runnable half of the protocol above, verbatim from PlanState, or null when this cycle declared none (issues #13, #75). It names the ordinary session this cycle measures against, the week that repeats it, and what to hold constant -- and nothing about the result. Null is a real answer: a cycle with no scheduled measurement is reported as that, not as progress being unproven for the twenty-eighth day running. Whether either reading is in yet is an observation and lives in measurement_evidence.",
+          "description": "The runnable half of the protocol above, verbatim from PlanState, or null when this cycle declared none (issues #13, #75). It names a reference session, the week of its retest and the conditions held constant for those two readings. Other sessions serve the training goal. Null is a real answer: a cycle with no scheduled measurement is reported as that, not as progress being unproven for the twenty-eighth day running. Whether either reading is in yet is an observation and lives in measurement_evidence.",
           "type": [
             "object",
             "null"
@@ -202,6 +203,18 @@
               "type": "string",
               "minLength": 1
             }
+          }
+        },
+        "serves": {
+          "description": "The metrics of the long-term goals this cycle serves, as PlanState stores them (issue #575): null when the plan does not say, an empty list when it says the cycle serves none.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
           }
         }
       }
@@ -260,6 +273,231 @@
         }
       }
     },
+    "week_edges": {
+      "description": "The three days before review_frame.week_start and the two after review_frame.week_end, each beside what it held, so a week planned or reviewed Monday to Sunday is read with the days its Monday follows and its Sunday leads into. The same sessions and activities appear in cycle_sessions and recent_actuals at their own grain; this places them against the week's edges. Optional so a context built before the field existed still validates.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "before",
+        "after"
+      ],
+      "properties": {
+        "before": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "date",
+              "weekday",
+              "prescribed",
+              "recorded"
+            ],
+            "properties": {
+              "date": {
+                "type": "string",
+                "format": "date"
+              },
+              "weekday": {
+                "enum": [
+                  "mon",
+                  "tue",
+                  "wed",
+                  "thu",
+                  "fri",
+                  "sat",
+                  "sun"
+                ]
+              },
+              "prescribed": {
+                "description": "What this product planned for the day: one entry per session, an empty list for a planned rest day, null where no plan this product holds reaches the day.",
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "session_id",
+                        "sport"
+                      ],
+                      "properties": {
+                        "session_id": {
+                          "type": "string"
+                        },
+                        "sport": {
+                          "type": "string"
+                        },
+                        "cost": {
+                          "$ref": "#/$defs/cost"
+                        },
+                        "body_stress": {
+                          "$ref": "#/$defs/body_stress"
+                        }
+                      }
+                    }
+                  }
+                ]
+              },
+              "recorded": {
+                "description": "What was trained that day: provider activities, then sessions the athlete reported. An empty list is a day the read covers with nothing in it; null is a day the activities read is not fresh for or does not reach, which says nothing about whether the athlete trained.",
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "sport",
+                        "duration_minutes"
+                      ],
+                      "properties": {
+                        "sport": {
+                          "type": "string"
+                        },
+                        "duration_minutes": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "planned_session_id": {
+                          "description": "The planned session this provider activity was matched to.",
+                          "type": "string"
+                        },
+                        "athlete_reported": {
+                          "description": "True on a session the athlete reported and no device recorded.",
+                          "const": true
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "after": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "date",
+              "weekday",
+              "prescribed"
+            ],
+            "properties": {
+              "date": {
+                "type": "string",
+                "format": "date"
+              },
+              "weekday": {
+                "enum": [
+                  "mon",
+                  "tue",
+                  "wed",
+                  "thu",
+                  "fri",
+                  "sat",
+                  "sun"
+                ]
+              },
+              "prescribed": {
+                "description": "What this product planned for the day: one entry per session, an empty list for a planned rest day, null where no plan this product holds reaches the day.",
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "session_id",
+                        "sport"
+                      ],
+                      "properties": {
+                        "session_id": {
+                          "type": "string"
+                        },
+                        "sport": {
+                          "type": "string"
+                        },
+                        "cost": {
+                          "$ref": "#/$defs/cost"
+                        },
+                        "body_stress": {
+                          "$ref": "#/$defs/body_stress"
+                        }
+                      }
+                    }
+                  }
+                ]
+              },
+              "latest_same_weekday": {
+                "description": "Present only when prescribed is null. What the most recent planned day of the same weekday, up to four weeks back, held -- a record of that day, not a plan or a forecast for this one. Null when none of those days is planned.",
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "date",
+                      "prescribed"
+                    ],
+                    "properties": {
+                      "date": {
+                        "type": "string",
+                        "format": "date"
+                      },
+                      "prescribed": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "session_id",
+                            "sport"
+                          ],
+                          "properties": {
+                            "session_id": {
+                              "type": "string"
+                            },
+                            "sport": {
+                              "type": "string"
+                            },
+                            "cost": {
+                              "$ref": "#/$defs/cost"
+                            },
+                            "body_stress": {
+                              "$ref": "#/$defs/body_stress"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
     "constraints": {
       "type": "object",
       "additionalProperties": false,
@@ -291,7 +529,7 @@
           }
         },
         "availability_source": {
-          "description": "Who stated the availability above: this turn's request, the athlete's stored evidence, or neither.",
+          "description": "Where the availability above came from: this turn's request, the athlete's stored evidence, days the coach read from recent training (observed_from_training), or nothing.",
           "type": [
             "string",
             "null"
@@ -299,6 +537,7 @@
           "enum": [
             "request",
             "athlete_evidence",
+            "observed_from_training",
             null
           ]
         },
@@ -450,12 +689,49 @@
         "$ref": "#/$defs/baseline_evidence_row"
       }
     },
+    "weekly_training": {
+      "description": "Sessions and minutes per sport for each natural week, newest first, from the provider and the athlete's own records together -- what the habits are read against. Every Monday from window_start to window_end is a covered week, under the same coverage rule the weekly running rows use. Null when no week is covered. Optional so a context built before the field existed still validates.",
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "$ref": "#/$defs/weekly_training"
+        }
+      ]
+    },
+    "best_efforts": {
+      "description": "The fastest continuous run the provider recorded at 1, 5 and 10 km over the activity window, each with the run it came from: observations, never a threshold. null when the read was made and failed (unknowns says why), absent when the source has no such read. A best effort is the fastest the athlete happened to run, which reads slower than their ability when nothing in the window was run hard. Over a distance longer than one repetition it can come from inside an interval session and then includes the recoveries between repetitions, so read the source run before comparing it to a continuous pace. Indoor rows rest on a treadmill's distance. What an effort says about athlete_baseline.threshold_pace_sec_per_km is the coach's reading.",
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "$ref": "#/$defs/best_efforts"
+        }
+      ]
+    },
     "recent_actuals": {
       "description": "Every session the provider holds from review_frame.detail_horizon_start onward, one row each, with the planned session it was matched to when it was matched. The provider is read over a longer window than this: matching, the cycle record and baseline_evidence all run against six weeks, and baseline_evidence states that span per claim. What starts at the horizon is what is reported session by session, because that is where a review starts reading. Older provider evidence is in training_history by month. A row whose settled attachment put its reading on a cycle_sessions record is reduced to its reconciliation identity; read the attached record's activity for its measurements.",
       "type": "array",
       "items": {
         "$ref": "#/$defs/actual"
       }
+    },
+    "other_activities": {
+      "description": "Activities the provider recorded whose type this product does not plan -- a generic workout, a walk, a ski day -- from review_frame.detail_horizon_start onward, one row each; null when it recorded none, absent when the source cannot report them. Never matched to a planned session or counted toward any sport's volume. A row states what was recorded and nothing more: no sport, no intensity, no cost.",
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/other_activity"
+          }
+        }
+      ]
     },
     "recovery_trends": {
       "type": "object",
@@ -613,6 +889,16 @@
         }
       ]
     },
+    "step_execution": {
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "$ref": "#/$defs/step_execution"
+        }
+      ]
+    },
     "run_drift": {
       "anyOf": [
         {
@@ -690,14 +976,18 @@
         }
       ]
     },
-    "training_preferences": {
-      "description": "How the athlete says they like to train — Friday quality runs, five strength sessions, chest-back-legs — or null when they have stated none. Optional so a context built before the field existed still validates. A starting point the coach may depart from with a reason, never a constraint: no validator reads these, and nothing here compares one against recent_actuals or cycle_sessions. A divergence between a stated habit and what was actually trained is visible from evidence already in this context and is the coach's to raise — the athlete owns whether the habit itself changes, and nothing infers that it lapsed. A pattern read out of history is not here and never becomes one: only what the athlete stated is.",
+    "training_habits": {
+      "description": "The athlete's habits: only what the schedule cannot tell -- the days they can train, about how much time a week, and which sports. Each slot is null until recorded, or holds its value, where it came from and when. Planning starts from them. How often each sport is trained, which day carries what, paces, loads and the sessions themselves are the schedule, read from weekly_training and cycle_sessions. Optional so a context built before the field existed still validates.",
+      "$ref": "#/$defs/training_habits"
+    },
+    "training_notes": {
+      "description": "Notes for a period the athlete stated -- an arrangement they plan around: a break, travel, a busy stretch, a stretch of doing less, a standing instruction about how they train or record -- respected while they stand, or null when none is on record. Optional so a context built before the field existed still validates.",
       "anyOf": [
         {
           "type": "null"
         },
         {
-          "$ref": "#/$defs/training_preferences"
+          "$ref": "#/$defs/training_notes"
         }
       ]
     },
@@ -910,6 +1200,45 @@
         }
       }
     },
+    "activity_peak_hr": {
+      "description": "Highest heart rate recorded for this whole activity, in bpm, from the provider's activity summary. Omitted when unavailable. Average heart rate cannot establish whether a ceiling was reached or exceeded.",
+      "type": "integer",
+      "minimum": 1
+    },
+    "activity_hr_ceiling": {
+      "description": "Whole-run comparison to the strongly attached session's single prescribed HR ceiling, including any extra running. Omitted when there is no applicable ceiling or usable time-aligned HR data. The share above the ceiling is seconds_above divided by observed_seconds. With incomplete coverage, it describes the observed time only.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "bpm",
+        "seconds_above",
+        "observed_seconds",
+        "percent_above"
+      ],
+      "properties": {
+        "bpm": {
+          "description": "Ceiling from the prescription attached to this activity.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "seconds_above": {
+          "description": "Observed seconds strictly above the ceiling. A reading equal to the ceiling counts toward observed time only.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "observed_seconds": {
+          "description": "Seconds covered by usable heart-rate readings. Gaps in the time stream and missing HR readings are excluded.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "percent_above": {
+          "description": "Percentage of observed seconds strictly above the ceiling, rounded to one decimal place.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        }
+      }
+    },
     "actual": {
       "type": "object",
       "additionalProperties": false,
@@ -1026,6 +1355,12 @@
           ],
           "minimum": 1
         },
+        "max_hr": {
+          "$ref": "#/$defs/activity_peak_hr"
+        },
+        "hr_ceiling": {
+          "$ref": "#/$defs/activity_hr_ceiling"
+        },
         "completion": {
           "description": "Occurrence status for reconciliation, not a reading of the prescription: 'completed' says this activity happened and is available to attach to a planned session, never that its prescribed steps or targets were met. A provider row carries it by virtue of the activity existing. Whether the prescription was met is read from the measurements beside it, and a claim about individual work steps only from evidence that can be associated with a prescribed step.",
           "enum": [
@@ -1042,6 +1377,7 @@
           "minimum": 0
         },
         "subjective_feel": {
+          "description": "How the athlete said the session felt, 1 (worst) to 5 (best), when the provider carries one.",
           "type": [
             "integer",
             "null"
@@ -1222,20 +1558,36 @@
           ]
         },
         "activity_evidence": {
-          "description": "Why the activity is what it is. Only 'none_found' -- this build read that day and nothing of that sport attached -- is evidence about the athlete. 'other_activity_same_day' means that sport was trained that day but attached to another session or to none, a matching question and not a missed session. 'athlete_reported' means no device recorded it and the athlete says they trained it, which is training: the watch being off or failing to sync is the ordinary reason a session is missing. It does not say the prescription was completed. 'athlete_confirmed_not_trained' means the athlete answered for this session by name and said it did not happen; it is their statement and never an inference from an absence, nothing in the product asks them for it, and match_status reads 'missed' on the strength of it. 'outside_evidence_window' means the day is older than anything this build read.",
+          "description": "Why the activity is what it is. Only 'none_found' -- this build read that day and nothing of that sport attached -- is evidence about the athlete. 'other_activity_same_day' means that sport was trained that day but attached to another session or to none, a matching question and not a missed session. 'athlete_reported' means no device recorded it and the athlete says they trained it, which is training: the watch being off or failing to sync is the ordinary reason a session is missing. It does not say the prescription was completed. 'athlete_confirmed_not_trained' means the athlete answered for this session by name and said it did not happen; it is their statement and never an inference from an absence, nothing in the product asks them for it, and match_status reads 'missed' on the strength of it. 'outside_evidence_window' means the day is older than anything this build read. recorded_not_read is an earlier cycle's session whose recorded activity is not in this read: it was settled, and its run is not here now.",
           "enum": [
             "attached",
             "athlete_confirmed_not_trained",
             "athlete_reported",
             "none_found",
             "other_activity_same_day",
-            "outside_evidence_window"
+            "outside_evidence_window",
+            "recorded_not_read"
           ]
+        },
+        "cycle_start": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date",
+          "description": "The start of the cycle that prescribed this session. A row whose cycle_start is the current cycle's (goal_context, review_frame.cycle_start) is a session of this cycle, and is the only kind a statement such as confirmSessionNotTrained or a reconciliation can act on. A row with an earlier cycle_start is a record of what the previous cycle planned and what came back, carried for about four weeks so the first weeks of a cycle read the weeks before it."
+        },
+        "activity_source": {
+          "enum": [
+            "recorded",
+            "matched_now"
+          ],
+          "description": "On an earlier cycle's row that carries an activity: recorded is the activity the decision that settled the session attached while its cycle was current; matched_now is one matched for this read because the record holds none. The two can differ."
         }
       }
     },
     "cycle_session_activity": {
-      "description": "The activity attached to this session -- its whole reading, not a pointer: for a provider or ownership attachment the matching recent_actuals row is reduced to its reconciliation identity, so a measurement absent here is absent from the context. distance_km, average_pace_sec_per_km, elevation_gain_m and session_label appear by applicability -- distance, pace and elevation are not things a strength session has, and a session label is the provider's name for a strength session -- unless a value was measured anyway. activity_id appears on current- and previous-week rows only. match_confidence carries how firm the attachment is; 'probable' is a same-day, same-sport candidate, not a completion; 'athlete_confirmed' preserves an explicit athlete pairing separately from provider identity.",
+      "description": "The activity attached to this session -- its whole reading, not a pointer: for a provider or ownership attachment the matching recent_actuals row is reduced to its reconciliation identity, so a measurement absent here is absent from the context. distance_km, average_pace_sec_per_km, elevation_gain_m and session_label appear by applicability -- distance, pace and elevation are not things a strength session has, and a session label is the provider's name for a strength or mobility session -- unless a value was measured anyway. activity_id appears on current- and previous-week rows only. match_confidence carries how firm the attachment is; 'probable' is a same-day, same-sport candidate, not a completion; 'athlete_confirmed' preserves an explicit athlete pairing separately from provider identity.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -1286,6 +1638,12 @@
           ],
           "minimum": 1
         },
+        "max_hr": {
+          "$ref": "#/$defs/activity_peak_hr"
+        },
+        "hr_ceiling": {
+          "$ref": "#/$defs/activity_hr_ceiling"
+        },
         "elevation_gain_m": {
           "type": [
             "number",
@@ -1300,14 +1658,14 @@
           ],
           "minimum": 1,
           "maximum": 5,
-          "description": "The athlete's own 1-5 feel for the session, when the provider carries one."
+          "description": "How the athlete said the session felt, 1 (worst) to 5 (best), when the provider carries one."
         },
         "session_label": {
           "type": [
             "string",
             "null"
           ],
-          "description": "The athlete's own name for a strength session, straight from the provider."
+          "description": "The athlete's own name for a strength or mobility session, straight from the provider."
         },
         "recorded_indoors": {
           "description": "What the recording device said about where this run happened, carried from the activity's own row. Once the match is settled this record is the reading -- the recent_actuals row beside it is reduced to its reconciliation identity -- so this is the only place left saying whether average_pace_sec_per_km came from a treadmill's distance or from a measured one. true is indoors, false is a run the provider reported as not indoors, null is one it said nothing about, and the key is absent on a sport the flag is not read for. No correction is applied.",
@@ -1461,7 +1819,7 @@
           "minimum": 0
         },
         "subjective_feel": {
-          "description": "The athlete's own 1-5 effort rating, the same scale recent_actuals carries, or null when they did not give one.",
+          "description": "How the athlete said the session felt, 1 (worst) to 5 (best) -- the same scale recent_actuals carries -- or null when they did not give one.",
           "type": [
             "integer",
             "null"
@@ -1744,7 +2102,7 @@
     "segment_execution": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Per-segment execution for the recent runs with repetitions in them -- prescribed by the plan that day, or grouped as repetitions by the provider itself -- exactly as the provider grouped them. A run that is neither is not here and is not missing: its average pace and average heart rate in recent_actuals report it completely, and its auto-laps report nothing further. Segments are not aligned to the session's prescribed steps: a prescribed warm-up plus five reps plus a cool-down can come back as fifteen segments with the warm-up split across two, so which segments are the work is a reading of the numbers and belongs to the coach. Null when no source could produce it.",
+      "description": "Per-segment execution for the recent runs with repetitions in them -- prescribed by the plan that day, or grouped as repetitions by the provider itself -- exactly as the provider grouped them. A run that is neither is not here and is not missing: its average pace and average heart rate in recent_actuals report it completely, and its auto-laps report nothing further. Segments are not aligned to the session's prescribed steps: a prescribed warm-up plus five reps plus a cool-down can come back as fifteen segments with the warm-up split across two, so which segments are the work is a reading of the numbers and belongs to the coach. Null when no source could produce it. A structured run read by its steps is in step_execution and not here; this field holds the other recent runs with repetitions, and a structured run whose laps could not be read by step, as the provider grouped them.",
       "required": [
         "source",
         "window_start",
@@ -3149,6 +3507,358 @@
         }
       }
     },
+    "habit_basis": {
+      "description": "Where the slot came from: athlete_stated is the athlete's word; observed_from_training is what recent training showed when it was recorded.",
+      "enum": [
+        "athlete_stated",
+        "observed_from_training"
+      ]
+    },
+    "training_habits": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "days",
+        "weekly_hours",
+        "sports"
+      ],
+      "properties": {
+        "days": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "value",
+                "basis",
+                "recorded_at"
+              ],
+              "properties": {
+                "value": {
+                  "description": "The weekdays the athlete can train, and the ones they cannot.",
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "available_days",
+                    "unavailable_days"
+                  ],
+                  "properties": {
+                    "available_days": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "coach-context.schema.json#/$defs/day"
+                      }
+                    },
+                    "unavailable_days": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "coach-context.schema.json#/$defs/day"
+                      }
+                    }
+                  }
+                },
+                "basis": {
+                  "$ref": "coach-context.schema.json#/$defs/habit_basis"
+                },
+                "recorded_at": {
+                  "description": "When the slot was last recorded.",
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            }
+          ]
+        },
+        "weekly_hours": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "value",
+                "basis",
+                "recorded_at"
+              ],
+              "properties": {
+                "value": {
+                  "description": "About how much time a week, in hours: low, and high when it is a range (null when it is one figure).",
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "low",
+                    "high"
+                  ],
+                  "properties": {
+                    "low": {
+                      "type": "number",
+                      "exclusiveMinimum": 0,
+                      "maximum": 168
+                    },
+                    "high": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "exclusiveMinimum": 0,
+                      "maximum": 168
+                    }
+                  }
+                },
+                "basis": {
+                  "$ref": "coach-context.schema.json#/$defs/habit_basis"
+                },
+                "recorded_at": {
+                  "description": "When the slot was last recorded.",
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            }
+          ]
+        },
+        "sports": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "value",
+                "basis",
+                "recorded_at"
+              ],
+              "properties": {
+                "value": {
+                  "description": "The sports the athlete trains.",
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "enum": [
+                      "cycling",
+                      "hiking",
+                      "mobility",
+                      "recovery",
+                      "rowing",
+                      "running",
+                      "strength",
+                      "swimming"
+                    ]
+                  }
+                },
+                "basis": {
+                  "$ref": "coach-context.schema.json#/$defs/habit_basis"
+                },
+                "recorded_at": {
+                  "description": "When the slot was last recorded.",
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "training_notes": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source",
+        "notes"
+      ],
+      "properties": {
+        "source": {
+          "type": "string",
+          "minLength": 1
+        },
+        "notes": {
+          "description": "Newest first.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "topic",
+              "statement",
+              "starts_on",
+              "review_on",
+              "recorded_at",
+              "review_due"
+            ],
+            "properties": {
+              "topic": {
+                "description": "What the note is about, and the identity a restatement replaces.",
+                "type": "string",
+                "minLength": 1
+              },
+              "statement": {
+                "description": "The note in the athlete's own words.",
+                "type": "string",
+                "minLength": 1
+              },
+              "starts_on": {
+                "description": "The day the note starts. A note recorded before notes carried dates starts on the day it was recorded.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date"
+              },
+              "review_on": {
+                "description": "The day to look at the note again, or null when none was given.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date"
+              },
+              "recorded_at": {
+                "description": "When the note was last stated.",
+                "type": "string",
+                "format": "date-time"
+              },
+              "review_due": {
+                "description": "True when review_on is on or before this read's date. A note with no review_on is never due: it stands until restated or removed, and is read whenever a cycle is planned.",
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      }
+    },
+    "weekly_training": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "window_start",
+        "window_end",
+        "provider_weeks_from",
+        "row_fields",
+        "rows",
+        "unmapped_rows"
+      ],
+      "properties": {
+        "window_start": {
+          "description": "The Monday of the oldest covered week.",
+          "type": "string",
+          "format": "date"
+        },
+        "window_end": {
+          "description": "The last day counted; the current week is counted through it.",
+          "type": "string",
+          "format": "date"
+        },
+        "provider_weeks_from": {
+          "description": "Weeks starting on or after this Monday are covered by the provider read: a sport with no row in one of them had no session of it recorded. Earlier weeks are listed only when the athlete's own records reach them, and hold what is on record and nothing more: a sport with no row there is unknown, not untrained.",
+          "type": "string",
+          "format": "date"
+        },
+        "row_fields": {
+          "description": "The columns of every row below: the week's Monday, the sport, how many sessions, total minutes over the sessions that stated a duration (null when none did), and how many sessions stated none.",
+          "const": [
+            "week_start",
+            "sport",
+            "sessions",
+            "minutes",
+            "sessions_missing_minutes"
+          ]
+        },
+        "rows": {
+          "description": "One row per sport per covered week that holds a session of it, newest week first.",
+          "type": "array",
+          "items": {
+            "type": "array",
+            "minItems": 5,
+            "maxItems": 5,
+            "prefixItems": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "description": "The sport.",
+                "enum": [
+                  "cycling",
+                  "hiking",
+                  "mobility",
+                  "recovery",
+                  "rowing",
+                  "running",
+                  "strength",
+                  "swimming"
+                ]
+              },
+              {
+                "type": "integer",
+                "minimum": 1
+              },
+              {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              {
+                "type": "integer",
+                "minimum": 0
+              }
+            ]
+          }
+        },
+        "unmapped_rows": {
+          "description": "The same columns for the provider's own activity types no sport here maps, each under its own type name, over the provider-covered weeks. Null when this source does not report such types.",
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "minItems": 5,
+                "maxItems": 5,
+                "prefixItems": [
+                  {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  {
+                    "description": "The provider's own activity type.",
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 0
+                  },
+                  {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    },
     "subjective_states": {
       "type": "object",
       "additionalProperties": false,
@@ -3202,49 +3912,6 @@
         }
       }
     },
-    "training_preferences": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "source",
-        "preferences"
-      ],
-      "properties": {
-        "source": {
-          "type": "string",
-          "minLength": 1
-        },
-        "preferences": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "topic",
-              "statement",
-              "recorded_at"
-            ],
-            "properties": {
-              "topic": {
-                "description": "What the habit is about, and the identity a later restatement lands on.",
-                "type": "string",
-                "minLength": 1
-              },
-              "statement": {
-                "description": "The habit, in the athlete's own words. Free text and unparsed — a machine-readable habit is one something starts checking plans against, and a preference that can fail a plan has become a constraint.",
-                "type": "string",
-                "minLength": 1
-              },
-              "recorded_at": {
-                "description": "When the athlete stated it. Only they change or drop it: a habit is not inferred to have lapsed from their having stopped doing it.",
-                "type": "string",
-                "format": "date-time"
-              }
-            }
-          }
-        }
-      }
-    },
     "run_drift_end": {
       "type": "object",
       "additionalProperties": false,
@@ -3270,7 +3937,7 @@
     "run_drift_activity": {
       "type": "object",
       "additionalProperties": false,
-      "description": "One run's first third against its last third.",
+      "description": "Early and late averages for one run. Each signal contributes its own first and last third of valid samples. The contributing samples can cover different times.",
       "required": [
         "activity_id",
         "date",
@@ -3297,7 +3964,7 @@
     "run_drift": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Heart rate, pace, step length and ground contact time at each end of the recent runs, so a session that cost more than it produced is visible at all: an average cannot separate a run held steady from one that drifted. Reports the two ends and nothing else -- whether a rise is heat, fatigue, or terrain is the coach's reading. Runs shorter than fifteen minutes are not here, because thirds of them differ by warm-up. At most the six most recent runs in the window are read, and a run left unread is named in unknowns. Null when no source could produce it.",
+      "description": "Early and late sample averages for heart rate, pace, cadence and ground contact time in recent runs. They describe changes in effort and output. Elapsed time spent at a goal pace and heart rate needs timed observations. Intervals checks up to three recent runs in the window and computes averages when at least 900 numeric heart-rate samples are available. unknowns reports runs omitted by the cap. Null when no source could produce this group.",
       "required": [
         "source",
         "window_start",
@@ -3614,6 +4281,327 @@
           "items": {
             "$ref": "#/$defs/reported_recovery_day"
           }
+        }
+      }
+    },
+    "other_activity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "date",
+        "provider_type",
+        "name",
+        "duration_minutes",
+        "average_hr"
+      ],
+      "properties": {
+        "date": {
+          "type": "string",
+          "format": "date"
+        },
+        "provider_type": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "The provider's type for the activity, e.g. Workout or Walk; missing when it carried none."
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "The athlete's or the device's name for the activity, or null when it has none."
+        },
+        "duration_minutes": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
+        },
+        "average_hr": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "exclusiveMinimum": 0
+        }
+      }
+    },
+    "best_efforts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source",
+        "window_start",
+        "window_end",
+        "effort_fields",
+        "efforts"
+      ],
+      "properties": {
+        "source": {
+          "type": "string",
+          "minLength": 1
+        },
+        "window_start": {
+          "type": "string",
+          "format": "date"
+        },
+        "window_end": {
+          "type": "string",
+          "format": "date"
+        },
+        "effort_fields": {
+          "description": "The column order of every efforts row: exactly distance_m, pace_sec_per_km, date, activity_id, recorded_indoors. date is the day of the source run, or null when the provider did not say; activity_id is that run in the form recent_actuals uses; recorded_indoors is whether its recording device said it was indoors, or null when the record does not say.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "efforts": {
+          "description": "One positional row per distance the window reached, shortest first, columns in effort_fields' order; empty when the read found no run that long.",
+          "type": "array",
+          "items": {
+            "type": "array"
+          }
+        }
+      }
+    },
+    "step_execution": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The most recent structured runs, at most three and newest first, each with every step its plan prescribed and what the watch recorded under it: the warm-up, each pass of each step inside a repeat, a steady block, the cool-down. Structured is a property of the plan, not a kind of session: any repeat block, or more than one step with one whose target is not open. Not read here: a one-step run, whose whole-run average is in recent_actuals, and a run of open steps with no repeat. A repeat of a single step is read too; when the watch recorded more than one lap under it, it is in unreadable, because its passes share one workout step and cannot be told apart. A run is the one reconciliation attaches to the session -- the provider's pairing, the product's own evidence, or the athlete's confirmation -- never the calendar date alone; for a session of an earlier cycle it is the activity that cycle recorded, or one matched now when it recorded none, and activity_source says which. Read from each watch's original file, where every lap carries the workout step it was recorded under, aligned to the step list the product delivered for that session; laps recorded back to back under one step are summed into one pass. A repeat with fewer rows than its repetitions is one where the watch recorded fewer passes than the plan prescribed; a step with no rows had no lap recorded under it. Laps recorded after the last lap that carries a workout step are summed into after_workout. A read of today alone carries the newest session and names in omitted the older ones the week, cycle and session_detail reads carry. A run that was attached and could not be read by step is in unreadable with what was observed; with both lists empty, no structured run was attached in the window. A run read here is not repeated in segment_execution, which keeps the runs that could not be read by step.",
+      "required": [
+        "source",
+        "window_start",
+        "window_end",
+        "row_fields",
+        "sessions",
+        "unreadable"
+      ],
+      "properties": {
+        "source": {
+          "type": "string",
+          "minLength": 1
+        },
+        "window_start": {
+          "type": "string",
+          "format": "date"
+        },
+        "window_end": {
+          "type": "string",
+          "format": "date"
+        },
+        "row_fields": {
+          "description": "The column declaration every row is read in: exactly pass, timer_sec, distance_m, pace_sec_per_km, average_hr, max_hr, in that order.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "sessions": {
+          "type": "array",
+          "maxItems": 3,
+          "items": {
+            "$ref": "#/$defs/step_session"
+          }
+        },
+        "unreadable": {
+          "type": "array",
+          "description": "Each attached structured run whose laps could not be read by step, newest first, with what was observed. With sessions empty and this empty too, no structured run was attached in the window.",
+          "items": {
+            "$ref": "#/$defs/step_unreadable"
+          }
+        },
+        "omitted": {
+          "type": "array",
+          "description": "Present only on a read of today alone: the older sessions the week, cycle and session_detail reads carry, by activity and date.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "activity_id",
+              "date"
+            ],
+            "properties": {
+              "activity_id": {
+                "type": "string"
+              },
+              "date": {
+                "type": "string",
+                "format": "date"
+              }
+            }
+          }
+        }
+      }
+    },
+    "step_repeat": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "repetitions",
+        "steps"
+      ],
+      "properties": {
+        "repetitions": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "How many times the plan prescribed this block."
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/step_rows"
+          }
+        }
+      }
+    },
+    "step_rows": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "duration",
+        "target",
+        "rows"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "duration": {
+          "type": "object",
+          "description": "The prescribed duration, as the plan states it."
+        },
+        "target": {
+          "type": "object",
+          "description": "The prescribed target, as the plan states it."
+        },
+        "rows": {
+          "type": "array",
+          "description": "One row per pass the watch recorded under this step, in row_fields order: which pass, the watch's timer seconds and metres, the pace the watch's own average speed gives, and average and max heart rate. A top-level step has one pass. A cell is null when one of the pass's laps did not record it.",
+          "items": {
+            "type": "array"
+          }
+        }
+      }
+    },
+    "step_session": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "activity_id",
+        "date",
+        "planned_session_id",
+        "label",
+        "cycle_start",
+        "activity_source",
+        "recorded_indoors",
+        "steps",
+        "after_workout"
+      ],
+      "properties": {
+        "activity_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "date": {
+          "type": "string",
+          "format": "date"
+        },
+        "planned_session_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The plan session whose steps the laps were aligned to."
+        },
+        "label": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The session's own label, such as interval_run or hill_run."
+        },
+        "cycle_start": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date",
+          "description": "The start of the cycle that prescribed the session."
+        },
+        "activity_source": {
+          "enum": [
+            "reconciled",
+            "recorded",
+            "matched_now"
+          ],
+          "description": "reconciled is this read's reconciliation, for a session of the current cycle; recorded is the activity an earlier cycle's decision attached; matched_now is one matched for this read because that cycle recorded none."
+        },
+        "recorded_indoors": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "What the recording device said about where this run happened: true is indoors, false is not, null is a run it said nothing about."
+        },
+        "steps": {
+          "type": "array",
+          "description": "The session's plan steps in order, each with what the watch recorded under it: a step is name, duration, target and rows; a repeat is repetitions and its steps.",
+          "items": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/step_rows"
+              },
+              {
+                "$ref": "#/$defs/step_repeat"
+              }
+            ]
+          }
+        },
+        "after_workout": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "array"
+            }
+          ],
+          "description": "Every lap recorded after the last lap that carries a workout step, summed into one row in row_fields order, or null when there were none. These laps carry no workout step, whether the watch marked them as after the workout or gave them none; they are no step of the plan."
+        }
+      }
+    },
+    "step_unreadable": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "activity_id",
+        "date",
+        "planned_session_id",
+        "reason"
+      ],
+      "properties": {
+        "activity_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "date": {
+          "type": "string",
+          "format": "date"
+        },
+        "planned_session_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1
         }
       }
     }

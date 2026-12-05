@@ -56,8 +56,10 @@ gets bound. Intervals.icu plays no part in pairing.
    `connectWatch(code)`, binds the code to the owner behind that MCP connection. Its result says
    what the field sends, that runs are kept 24 h, and that removing the field stops it.
 3. The watch, polling with its secret, receives a write-only device credential, stores it in
-   `Application.Storage` (encrypted for Store-signed apps) and shows `Connected` with the
-   account's masked email (`t***@gmail.com`), so the athlete sees whose account it joined.
+   `Application.Storage` (encrypted for Store-signed apps) and, before each run, shows the
+   account's masked email (`t***@gmail.com`) where pace, time and distance will be. The
+   `connectWatch` reply names the full email, read then and not stored, so the athlete
+   confirms whose account it joined in the conversation.
 
 The same steps work for an athlete who signed in with Google and has no Intervals.icu: the code
 binds to whichever account the chat is signed in to.
@@ -151,6 +153,12 @@ The dashboard is apps-developer.garmin.com, signed in with the owner's Garmin ac
    `https://paceandstaystrong.com/privacy.html#watch-field`.
 7. **Store package.** `build.py --package` for every listed watch takes about 2.5 hours;
    run it in the background. Upload without the beta box.
+8. **One build, one version number.** The beta and the store app are separate apps with
+   separate version histories in the dashboard, but a build carries the same number on both:
+   build the store package with the `--version` of the beta that was tested on the watch
+   (beta 1.0.3 tested, store 1.0.3 submitted). The store app may skip numbers; a number is
+   never reused for different code. This is what lets anyone read a store version and know
+   which beta, and so which commit, it is.
 
 ## Gateway changes on top of PR #533
 

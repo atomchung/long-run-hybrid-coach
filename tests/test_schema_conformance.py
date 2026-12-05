@@ -33,13 +33,16 @@ from __future__ import annotations
 import unittest
 from typing import Any
 
-from garmin_coach_loop import plan_change, plan_init, validation
+from jsonschema import Draft202012Validator
+
+from garmin_coach_loop import plan_change, plan_init, product_scope, validation
 from garmin_coach_loop.context_core import RED_FLAG_FIELDS
 from garmin_coach_loop.gateway import CoachGateway
 from garmin_coach_loop.mcp_transport import TOOLS_BY_NAME
 
 from schema_runtime import path_label as derived_path_label
 from schema_runtime import published_fields
+from test_gateway import schema_rich_change_request
 
 
 ACCEPTED = "accepted"
@@ -49,6 +52,10 @@ OPAQUE = "opaque"
 DISPOSITIONS = {ACCEPTED, TRANSLATED, FORBIDDEN, OPAQUE}
 
 _CHANGE_ONLY = "a first plan states what it is, not what it changed"
+_IGNORED_ON_A_FIRST_PLAN = (
+    "ignored: it describes a change, a first plan has nothing before it, and no part of "
+    "the plan is missing without it"
+)
 _NO_PLAN_YET = "this account has no plan yet, so the field names one that does not exist"
 _MEASUREMENT = (
     "reference_session_id has to name a session that exists; on a first plan every "
@@ -120,10 +127,10 @@ FIRST_PLAN_INVENTORY: dict[tuple[Any, ...], dict[str, tuple[str, str]]] = {
         "decision_scope": _d(ACCEPTED, "cycle, or omitted for clients on the previous catalogue"),
         "availability": _d(ACCEPTED, "first-plan only; echoed in the preview"),
         "summary": _d(ACCEPTED, "carried"),
-        "reason_codes": _d(FORBIDDEN, _CHANGE_ONLY),
+        "reason_codes": _d(ACCEPTED, _IGNORED_ON_A_FIRST_PLAN),
         "evidence": _d(ACCEPTED, "carried"),
-        "goal_effect": _d(FORBIDDEN, _CHANGE_ONLY),
-        "next_review_condition": _d(FORBIDDEN, _CHANGE_ONLY),
+        "goal_effect": _d(ACCEPTED, _IGNORED_ON_A_FIRST_PLAN),
+        "next_review_condition": _d(ACCEPTED, _IGNORED_ON_A_FIRST_PLAN),
         "unknowns": _d(ACCEPTED, "carried"),
         "sessions": _d(ACCEPTED, "the first week's sessions, every one an add"),
         "goal": _d(ACCEPTED, "carried"),
@@ -143,6 +150,7 @@ FIRST_PLAN_INVENTORY: dict[tuple[Any, ...], dict[str, tuple[str, str]]] = {
         "outcome": _d(ACCEPTED, "carried"),
         "measurement_protocol": _d(ACCEPTED, "carried"),
         "measurement": _d(FORBIDDEN, _MEASUREMENT),
+        "serves": _d(ACCEPTED, "the same long-term goal links as on a later change"),
     },
     ("change_request", "goal", "measurement"): {
         "reference_session_id": _d(FORBIDDEN, _MEASUREMENT),
@@ -150,8 +158,8 @@ FIRST_PLAN_INVENTORY: dict[tuple[Any, ...], dict[str, tuple[str, str]]] = {
         "compare": _d(FORBIDDEN, _MEASUREMENT),
     },
     ("change_request", "goal_effect"): {
-        "week": _d(FORBIDDEN, _CHANGE_ONLY),
-        "cycle": _d(FORBIDDEN, _CHANGE_ONLY),
+        "week": _d(ACCEPTED, _IGNORED_ON_A_FIRST_PLAN),
+        "cycle": _d(ACCEPTED, _IGNORED_ON_A_FIRST_PLAN),
     },
     ("change_request", "cycle"): {
         "start": _d(ACCEPTED, "the model says when the block starts"),
@@ -384,7 +392,7 @@ RUNTIME_KNOWN: dict[tuple[Any, ...], frozenset[str]] = {
     ),
     ("change_request", "availability"): frozenset(plan_init._AVAILABILITY_FIELDS),
     ("change_request", "evidence", "[]"): frozenset(("field", "observation")),
-    ("change_request", "goal"): frozenset(("outcome", "measurement_protocol", "measurement")),
+    ("change_request", "goal"): frozenset(("outcome", "measurement_protocol", "measurement", "serves")),
     ("change_request", "goal", "measurement"): frozenset(plan_change._MEASUREMENT_FIELDS),
     ("change_request", "goal_effect"): frozenset(("week", "cycle")),
     ("change_request", "cycle"): frozenset(
@@ -589,6 +597,57 @@ class FirstPlanSchemaConformanceTests(unittest.TestCase):
             {name for name, (kind, _) in session.items() if kind == FORBIDDEN},
             set(CoachGateway.FIRST_PLAN_SESSION_FORBIDDEN),
         )
+
+    def test_first_plan_requirements_are_enforced_by_both_published_schemas(self):
+        for product, health_data in (("hybrid", True), ("training", False)):
+            with self.subTest(product=product):
+                tool = product_scope.surface(health_data, product=product).tools_by_name[
+                    "prepareCoachDecision"
+                ]
+                validator = Draft202012Validator(tool.input_schema)
+                valid = schema_rich_change_request()
+                valid["decision_scope"] = "cycle"
+                valid["goal"]["serves"] = ["5K"]
+                self.assertTrue(validator.is_valid({"change_request": valid}))
+
+                incomplete = schema_rich_change_request()
+                incomplete["decision_scope"] = "cycle"
+                del incomplete["evidence"]
+                del incomplete["cycle"]["planned_evidence"]
+                del incomplete["week"]["intent"]
+                del incomplete["sessions"][0]["fallback"]
+                incomplete["sessions"][1]["operation"] = "keep"
+                errors = validator.iter_errors({"change_request": incomplete})
+                self.assertEqual(
+                    {
+                        ("change_request",),
+                        ("change_request", "cycle"),
+                        ("change_request", "week"),
+                        ("change_request", "sessions", 0),
+                        ("change_request", "sessions", 1, "operation"),
+                    },
+                    {tuple(error.absolute_path) for error in errors},
+                )
+
+                # An existing plan may change one field without reauthoring the cycle.
+                edit = {
+                    "plan_id": "plan-existing",
+                    "plan_version": 1,
+                    "context": {"context_id": "context-existing"},
+                    "change_request": {
+                        "decision_scope": "week",
+                        "summary": "Move a workout.",
+                        "reason_codes": ["schedule_or_equipment_changed"],
+                        "evidence": [{"field": "availability", "observation": "Friday is free."}],
+                        "goal_effect": {"cycle": "Keep the goal.", "week": "Move the run."},
+                        "next_review_condition": "After the run.",
+                        "sessions": [{
+                            "operation": "move", "session_id": "run-quality",
+                            "scheduled_date": "2026-08-21",
+                        }],
+                    },
+                }
+                self.assertTrue(validator.is_valid(edit))
 
     def test_outlook_runtime_inventory_is_plan_change_not_the_schema(self):
         self.assertEqual(

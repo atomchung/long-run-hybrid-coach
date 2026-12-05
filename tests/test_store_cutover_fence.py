@@ -338,7 +338,7 @@ class ArchiveAgainstALiveWriterTests(CutoverFenceTestCase):
                     state_dir, timezone="UTC", language=None
                 ),
                 "record-availability": lambda: athlete_evidence.record_availability(
-                    state_dir, recurring={"available_days": ["mon", "wed", "fri"]}
+                    state_dir, recurring={"basis": "athlete_stated", "available_days": ["mon", "wed", "fri"]}
                 ),
                 # The two conversational evidence writers reach the fence the same way
                 # every other one does -- at the store lock, not through a check of their

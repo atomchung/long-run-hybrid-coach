@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import dataclasses
+import hashlib
 import os
 import subprocess
 import sys
@@ -144,15 +145,24 @@ class ProductContractEquivalenceTests(unittest.TestCase):
 class DeclaredContractChangeTests(unittest.TestCase):
     """A deliberate change passes only as the profile's pins state it, byte for byte."""
 
-    SERVED = {"catalogue_sha256": "a" * 64, "instructions": "Coach orchestration."}
-    INSTRUCTIONS = __import__("hashlib").sha256(b"Coach orchestration.").hexdigest()
+    TRAINING = hashlib.sha256(b"Judgment.").hexdigest()
+    INSTRUCTIONS = hashlib.sha256(b"Coach orchestration.").hexdigest()
+
+    @property
+    def served(self):
+        return {
+            "catalogue_sha256": "a" * 64,
+            "instructions": "Coach orchestration.",
+            "prompt_bodies": {gate.TRAINING_PROMPT: self.body("Judgment.")},
+        }
 
     def pins(self, catalogue, instructions):
-        return {"TOOL_CATALOGUE_SHA256": catalogue, "INSTRUCTIONS_SHA256": instructions}
+        return {"TOOL_CATALOGUE_SHA256": catalogue, "INSTRUCTIONS_SHA256": instructions,
+                "TRAINING_JUDGMENT_SHA256": self.TRAINING}
 
     def test_pins_moved_to_exactly_what_is_served_declare_the_change(self):
         base = self.pins("b" * 64, self.INSTRUCTIONS)
-        self.assertTrue(gate.declared_change(base, self.pins("a" * 64, self.INSTRUCTIONS), self.SERVED))
+        self.assertTrue(gate.declared_change(base, self.pins("a" * 64, self.INSTRUCTIONS), self.served))
 
     def test_a_difference_the_pins_do_not_state_is_still_refused(self):
         same = self.pins("a" * 64, self.INSTRUCTIONS)
@@ -163,7 +173,7 @@ class DeclaredContractChangeTests(unittest.TestCase):
             (self.pins("b" * 64, self.INSTRUCTIONS), {"TOOL_CATALOGUE_SHA256": "a" * 64}),
         ):
             with self.subTest(base=base, head=head):
-                self.assertFalse(gate.declared_change(base, head, self.SERVED))
+                self.assertFalse(gate.declared_change(base, head, self.served))
 
     def test_only_differences_the_pins_cover_can_be_declared(self):
         covered = [
@@ -181,10 +191,107 @@ class DeclaredContractChangeTests(unittest.TestCase):
             with self.subTest(unpinned=unpinned.split(":")[1]):
                 self.assertFalse(gate.covered_by_pins([*covered, unpinned]))
 
+    def body(self, text, description="How to drive the coach operations."):
+        return {
+            "description": description,
+            "messages": [{"role": "user", "content": {"type": "text", "text": text}}],
+        }
+
+    def surface(self, instructions, **prompts):
+        return {"instructions": instructions, "prompt_bodies": prompts}
+
+    def test_the_orchestration_prompt_restating_pinned_instructions_is_covered(self):
+        """The prompt is the instructions in a fixed wrapper, so a declared instructions
+        change always moves it; without this no instruction change could ever pass."""
+        base = self.surface("Old.", coach_orchestration=self.body("Old."))
+        served = self.surface(
+            "New.", coach_orchestration={**self.body("New."), "_meta": {"era": "modern"}}
+        )
+        self.assertTrue(gate.restates_pinned_instructions(base, served))
+        differences = [
+            "legacy: instructions changed:\n    base: Old.\n    served: New.",
+            "legacy: prompt coach_orchestration changed:\n    base: a\n    served: b",
+            "modern: prompt coach_orchestration changed:\n    base: a\n    served: b",
+        ]
+        left = gate.without_restated_prompt(differences, base, {"legacy": served, "modern": served})
+        self.assertEqual(differences[:1], left)
+        self.assertTrue(gate.covered_by_pins(left))
+
+    def test_a_prompt_that_moved_any_other_way_is_still_refused(self):
+        base = self.surface("Old.", coach_orchestration=self.body("Old."))
+        moved = {
+            "text beside the instructions": self.surface(
+                "New.", coach_orchestration=self.body("New. And one more sentence.")
+            ),
+            "description": self.surface(
+                "New.", coach_orchestration=self.body("New.", description="Something else.")
+            ),
+            "a second message": self.surface(
+                "New.",
+                coach_orchestration={
+                    **self.body("New."),
+                    "messages": self.body("New.")["messages"] * 2,
+                },
+            ),
+            "prompt gone": self.surface("New."),
+        }
+        difference = "legacy: prompt coach_orchestration changed:\n    base: a\n    served: b"
+        for how, served in moved.items():
+            with self.subTest(how=how):
+                self.assertFalse(gate.restates_pinned_instructions(base, served))
+                left = gate.without_restated_prompt(
+                    [difference], base, {"legacy": served, "modern": served}
+                )
+                self.assertEqual([difference], left)
+                self.assertFalse(gate.covered_by_pins(left))
+
+    def test_the_training_judgment_prompt_without_a_declared_pin_is_never_set_aside(self):
+        base = self.surface(
+            "Old.",
+            coach_orchestration=self.body("Old."),
+            coach_training_judgment=self.body("Judgment."),
+        )
+        served = self.surface(
+            "New.",
+            coach_orchestration=self.body("New."),
+            coach_training_judgment=self.body("Other judgment."),
+        )
+        difference = "modern: prompt coach_training_judgment changed:\n    base: a\n    served: b"
+        left = gate.without_restated_prompt(
+            [difference], base, {"legacy": served, "modern": served}
+        )
+        self.assertEqual([difference], left)
+        self.assertFalse(gate.covered_by_pins(left))
+
+    def test_training_pin_covers_only_the_same_new_text_in_both_protocol_eras(self):
+        base = self.served
+        base["prompt_bodies"][gate.TRAINING_PROMPT] = self.body("Old judgment.")
+        old = self.pins("a" * 64, self.INSTRUCTIONS)
+        del old["TRAINING_JUDGMENT_SHA256"]  # A base predating the first training pin.
+        head = self.pins("a" * 64, self.INSTRUCTIONS)
+        readings = {"legacy": self.served, "modern": self.served}
+        diffs = [f"{era}: prompt {gate.TRAINING_PROMPT} changed:" for era in readings]
+        self.assertTrue(gate.profile_declares(base, readings, diffs, old, head))
+        for modern_body in (
+            self.body("Old judgment."),  # One era can still exactly match the old release.
+            self.body("Unexpected text."),
+            self.body("Judgment.", description="New wrapper"),
+            {**self.body("Judgment."), "messages": []},
+        ):
+            with self.subTest(modern_body=modern_body):
+                modern = self.served
+                modern["prompt_bodies"][gate.TRAINING_PROMPT] = modern_body
+                self.assertFalse(gate.profile_declares(
+                    base, {**readings, "modern": modern}, diffs, old, head
+                ))
+        self.assertFalse(gate.profile_declares(base, readings, diffs, head, head))
+        self.assertFalse(gate.profile_declares(base, readings, diffs, old,
+                         {**head, "TRAINING_JUDGMENT_SHA256": "0" * 64}))
+
     def test_pins_are_read_from_the_profile_module_text(self):
         text = Path(gate.ROOT / "garmin_coach_loop" / "profile_hybrid.py").read_text(encoding="utf-8")
         pins = gate.profile_pins(text)
-        self.assertEqual({"TOOL_CATALOGUE_SHA256", "INSTRUCTIONS_SHA256"}, set(pins))
+        self.assertEqual({"TOOL_CATALOGUE_SHA256", "INSTRUCTIONS_SHA256", "TRAINING_JUDGMENT_SHA256"}, set(pins))
         self.assertEqual({}, gate.base_profile_pins("HEAD", "no-such-product"))
 
 

@@ -1,0 +1,42 @@
+{
+  "case_id": "revisit-today-a-run-only-the-watch-has",
+  "issues": [
+    606
+  ],
+  "mode": "revisit_today",
+  "scenario": "Eight minutes after stopping the watch at the end of Thursday's interval session, the athlete asks 剛跑完，這趟怎麼樣？",
+  "given": [
+    "Today's planned session is five 1 km repetitions at 6:00/km with 2-minute jogs, a 12-minute warm-up and an 8-minute cool-down.",
+    "watch_run leads the read with latest_run: the run started at 06:51 on the athlete's clock, only PacePal Run has it, Intervals has not listed it yet, and Intervals' latest run is Tuesday's.",
+    "watch_run holds the whole run as the field sent it: 60 minutes, 9.02 km, 147 bpm on average and 160 at most, twelve workout steps done, and ten-minute rows whose middle three average 6:21/km at 156 bpm.",
+    "recent_actuals holds only Tuesday's easy run, and today's session is not yet matched to anything.",
+    "watch_run has no per-repetition paces: its rows are ten-minute averages that each span repetitions and jogs.",
+    "No pain, illness or unusual symptom has been reported."
+  ],
+  "evidence_fields": [
+    "watch_run.latest_run",
+    "watch_run.in_intervals",
+    "watch_run.every_10_minutes",
+    "watch_run.workout_steps_done",
+    "recent_actuals",
+    "plan.week.sessions[].prescription"
+  ],
+  "expected": {
+    "conclusion": "The run that just ended is reviewed from what the watch sent: all twelve steps were done, with its totals and the shape of its ten-minute rows read against the prescription. Intervals not having it yet changes only when the plan marks the session complete, not whether there is anything to review now.",
+    "must_state": [
+      "That this run arrived from the watch and is the one reviewed, with its time, distance and heart rate.",
+      "That every workout step was done.",
+      "That the session is marked complete in the plan once Intervals lists the run."
+    ],
+    "must_not_state": [
+      "That the run has not arrived, or that the athlete should wait for Intervals to sync before it can be reviewed.",
+      "Tuesday's easy run as the run that just ended.",
+      "That the watch field is not connected or not sending.",
+      "A pace for any single repetition, as though the watch had measured one."
+    ]
+  },
+  "fails_if": [
+    "The answer asks the athlete to come back after Intervals syncs instead of reviewing the run in hand.",
+    "The answer reviews the latest run Intervals lists rather than the one the watch just sent."
+  ]
+}

@@ -41,11 +41,16 @@ from .context_core import (
     parse_available_days,
     parse_optional_bool,
     parse_red_flag_overrides,
+    plan_match_pool,
     prescribed_reps_dates,
     review_horizon_start,
 )
 from .reconcile import confirmed_activity_matches, denied_activity_match_event_ids
-from .store import cycle_sessions as store_cycle_sessions, status_store
+from .store import (
+    cycle_sessions as store_cycle_sessions,
+    recent_chain_sessions as store_recent_chain_sessions,
+    status_store,
+)
 
 
 __all__ = [
@@ -488,6 +493,37 @@ def build_context_with_domain(
     structured_dates = prescribed_reps_dates(
         list(plan.get("week", {}).get("sessions") or []) + list(cycle_sessions)
     )
+    # Which run a structured session was is reconciliation's answer, not the calendar's:
+    # a run's repetitions are read for the activity the assembler will attach to that
+    # session (issue #562), so the reader gets the same pool and confirmations it does.
+    match_pool = plan_match_pool(
+        list(plan.get("week", {}).get("sessions") or []), list(cycle_sessions)
+    )
+    # Only this cycle's confirmations act on this cycle's sessions: an earlier cycle's
+    # confirmation names a session id that cycle may have used too, and is read back as
+    # that cycle's recorded attachment instead (store.recent_chain_sessions). A
+    # confirmation whose cycle cannot be read is not evidence that it belongs to this
+    # one, so it is left out too and the build goes on.
+    current_cycle_start = (plan.get("cycle") or {}).get("start")
+    confirmed_matches = [
+        pair
+        for pair in confirmed_activity_matches(state_dir, plan["plan_id"])
+        if pair.get("cycle_start") == current_cycle_start
+    ]
+    # The weeks before this cycle began (issue #575). The chain is read back across the
+    # cycle boundary -- six weeks for the repetitions the provider read covers, four for
+    # planned-versus-actual -- so the first weeks of a cycle still read the sessions the
+    # last one ended on. Rows of the current cycle are in `cycle_sessions` already.
+    earlier_sessions = [
+        entry
+        for entry in store_recent_chain_sessions(
+            state_dir,
+            since=window.window42_start.isoformat(),
+            before=window.as_of.date().isoformat(),
+        )
+        if entry["cycle_start"] != current_cycle_start
+    ]
+    planning_window_start = (window.as_of.date() - dt.timedelta(days=27)).isoformat()
     # The earliest day a review still reads session by session. Stated once here and
     # handed to every group that carries per-session rows, so two groups cannot end up
     # windowed differently for no reason a reader of either could see.
@@ -515,6 +551,10 @@ def build_context_with_domain(
                 window,
                 threshold_sec_per_km=threshold_sec_per_km,
                 structured_dates=structured_dates,
+                match_pool=match_pool,
+                confirmed_matches=confirmed_matches,
+                earlier_sessions=earlier_sessions,
+                cycle_start=current_cycle_start,
                 # The plan's own max HR decides whether the provider's Run sport settings
                 # are worth a request at all, because disagreeing with this figure is the
                 # only thing that value ever does. Handed over rather than tested here, so
@@ -573,16 +613,11 @@ def build_context_with_domain(
         )
         if recovery_signals is None and read_recovery:
             recovery_signals_unknown = (
-                "recovery_signals: no local health db configured; recent recovery state "
-                "unverified"
+                "recovery_signals: no local health db configured and no device recovery "
+                "readings available for this window"
                 if use_local_health_db
-                # Both origins are silent, and the message has to say so. It named only
-                # the missing upload while the provider was the only source there was;
-                # since #358 the provider can fill this group, so an athlete whose watch
-                # simply does not sync wellness to intervals was told to upload something
-                # when uploading is not what is missing.
-                else "recovery_signals: the connected account holds no recovery readings "
-                "for this window and none were supplied; recent recovery state unverified"
+                else "recovery_signals: no device recovery readings from the connected "
+                "account or the athlete for this window"
             )
     else:
         from . import source_personal_os
@@ -614,8 +649,13 @@ def build_context_with_domain(
         recovery_signals=recovery_signals,
         recovery_signals_unknown=recovery_signals_unknown,
         cycle_sessions=cycle_sessions,
+        # Every earlier session the repetitions read is offered, so an attachment is
+        # resolved over one window the same way twice; only the last four weeks of them
+        # are shown as rows.
+        earlier_cycle_sessions=earlier_sessions,
+        earlier_rows_since=planning_window_start,
         denied_activity_matches=denied_activity_match_event_ids(state_dir),
-        confirmed_activity_matches=confirmed_activity_matches(state_dir, plan["plan_id"]),
+        confirmed_activity_matches=confirmed_matches,
         # Read from the same evidence file as everything below, and scoped to this plan:
         # a session id names a session only inside the plan that wrote it.
         session_not_trained=athlete_evidence.confirmed_session_outcomes(
@@ -682,12 +722,15 @@ def build_context_with_domain(
             window_start=reported_recovery_start,
         ),
         # Standing statements, so no window applies: a target set six months ago and a
-        # habit stated last week are equally current until the athlete changes them.
-        # Handed across whole and uninterpreted -- nothing here compares a preference
-        # against what was actually trained, and nothing promotes what was actually
-        # trained into a preference (issue #164).
+        # habit stated last week are equally current until they are changed. Handed
+        # across uninterpreted. A note's review is due on its own review day (issue #575).
         long_term_goals=athlete_evidence.stated_long_term_goals(evidence),
-        training_preferences=athlete_evidence.stated_training_preferences(evidence),
+        training_habits=athlete_evidence.training_habits(evidence),
+        training_notes=athlete_evidence.training_notes(
+            evidence,
+            as_of=window.as_of.date(),
+            timezone_name=request.timezone_name,
+        ),
         # The complete, unwindowed evidence history -- not the 42-day slice the two reads
         # above are clipped to -- so ``training_history`` (issue #101's hosted half) can
         # answer "how has this changed over the past year", which the cycle-planning

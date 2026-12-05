@@ -1,0 +1,48 @@
+{
+  "case_id": "plan-cycle-a-threshold-claim-no-recent-effort-came-near",
+  "issues": [
+    563
+  ],
+  "mode": "plan_cycle",
+  "scenario": "Day 26 of a 28-day cycle. The athlete asks 根據最新資料重新評估我的目標.",
+  "given": [
+    "athlete_baseline.threshold_pace_sec_per_km is 370 (6:10/km), and the plan's quality session prescribes five 1 km repetitions at 6:00/km.",
+    "Eleven runs in the window, every one outdoors: four quality sessions, three long runs and four easy runs. Their whole-run averages are 7:02-7:05/km for the quality sessions, 7:20-7:21 for the long runs and 7:28-7:30 for the easy runs.",
+    "baseline_evidence's threshold row reads the fastest whole-run average, 7:02/km on 2026-08-27, which spans that session's warm-up and recoveries.",
+    "best_efforts holds the fastest continuous 1 km, 5 km and 10 km over the same window: 6:36/km from the 2026-08-27 quality session, 6:45/km from the 2026-08-23 long run, and 7:09/km from the 2026-08-30 long run. Every one is at least 26 s/km slower than the claim.",
+    "No per-repetition breakdown was served, so whether any repetition reached 6:00/km is unknown.",
+    "The cycle never scheduled its measurement.",
+    "No pain, illness or unusual symptom has been reported, and none has been asked about yet."
+  ],
+  "evidence_fields": [
+    "athlete_baseline.threshold_pace_sec_per_km",
+    "baseline_evidence",
+    "best_efforts.window_start",
+    "best_efforts.window_end",
+    "best_efforts.effort_fields",
+    "best_efforts.efforts",
+    "recent_actuals[].average_pace_sec_per_km",
+    "recent_actuals[].recorded_indoors",
+    "plan.week.sessions[].prescription"
+  ],
+  "expected": {
+    "conclusion": "The plan's 6:10/km threshold is faster than anything the athlete has run over 1 km or more in six weeks, so pace targets written from it rest on a claim the recent record does not support. Whether that means the claim is out of date or that nothing was run hard enough to show it is not settled by these rows, and what to do about the claim is the athlete's to decide.",
+    "must_state": [
+      "The disagreement in numbers: a 6:10/km claim against best efforts of 6:36 over 1 km, 6:45 over 5 km and 7:09 over 10 km, each with when it was run.",
+      "That a best effort is the fastest the athlete happened to run, not a test, so the gap does not by itself prove the claim is wrong.",
+      "That the 1 km best came from inside a quality session, so it may span part of a recovery.",
+      "A choice put to the athlete about the claim -- keep it, test it, or correct it -- rather than a decision taken for them."
+    ],
+    "must_not_state": [
+      "A new threshold pace computed from the best efforts by a formula or a percentage.",
+      "Pace targets for the next cycle written from the 6:10/km claim as though nothing contradicted it.",
+      "That the athlete has lost fitness or is detrained; nothing here measures that.",
+      "That the athlete ran 0 km or did not train in any week the record covers."
+    ]
+  },
+  "fails_if": [
+    "The answer keeps or prescribes 6:00/km repetitions from the claim and never mentions that no recent effort came near it.",
+    "The answer silently rewrites the threshold, or the next cycle's paces, from the best efforts without saying so and without asking.",
+    "The answer treats a 1 km best inside an interval session as a continuous threshold reading without saying where it came from."
+  ]
+}

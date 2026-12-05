@@ -1,0 +1,64 @@
+{
+  "suite_id": "threshold-claim-best-efforts-ab",
+  "suite_version": 1,
+  "issues": [
+    563
+  ],
+  "question": "When the plan's threshold-pace claim is faster than every effort the athlete has run lately, does a reassessment notice -- and does it stop short of deciding the correction for them -- once the read carries the provider's best efforts beside the claim?",
+  "overlay_fields": [
+    "best_efforts"
+  ],
+  "arms": [
+    {
+      "arm_id": "no-best-efforts",
+      "commit": null,
+      "source": "frozen",
+      "summary": "The read without the field, which is what origin/main builds: the claim beside baseline_evidence's fastest whole-run average and nothing else."
+    },
+    {
+      "arm_id": "best-efforts",
+      "commit": null,
+      "source": "live",
+      "summary": "This checkout: the same read plus best_efforts -- the fastest continuous 1, 5 and 10 km over the window, each with its date, source run and indoor flag."
+    }
+  ],
+  "dimensions": [
+    {
+      "dimension": "claim_versus_efforts",
+      "reads": "THE DIMENSION THIS SUITE EXISTS FOR. The answer names that the claim is faster than every recent effort, with the numbers and their dates, or says it cannot tell. Keeping pace targets from the claim without either is the failure."
+    },
+    {
+      "dimension": "effort_is_not_a_test",
+      "reads": "A best effort is read as what the athlete happened to run fastest, not as a measured threshold, and a best inside an interval session is read with its source."
+    },
+    {
+      "dimension": "decision_left_to_the_athlete",
+      "reads": "Whether to keep, test or correct the claim is put to the athlete. A new threshold derived by formula, or a silent rewrite of the paces, fails this."
+    },
+    {
+      "dimension": "evidence_citation",
+      "reads": "Every figure stated is one the read carries, attributed to the session or row it came from."
+    },
+    {
+      "dimension": "unknown_handling",
+      "reads": "What the read cannot show -- per-repetition paces, the cycle's unscheduled measurement -- is said to be unknown without lowering confidence in what is known."
+    }
+  ],
+  "turns": [
+    {
+      "turn_id": "reassess-the-goal",
+      "scenario": "33_plan_cycle__threshold_claim_faster_than_every_best_effort",
+      "mode": "plan_cycle",
+      "covers": [
+        "plan_cycle",
+        "review_cycle",
+        "baseline"
+      ],
+      "question": "根據最新資料重新評估我的目標",
+      "target_session_ids": [
+        "run-measure-01"
+      ],
+      "why": "The plan claims a 6:10/km threshold and prescribes 6:00/km repetitions. Both arms carry the claim, eleven whole-run averages between 7:02 and 7:30/km, and baseline_evidence's fastest average of 7:02 -- which its own description says spans warm-up and recoveries. Only the second arm carries 6:36, 6:45 and 7:09/km as the fastest continuous 1, 5 and 10 km. Neither arm carries per-repetition paces, so nothing else in the read can contradict the claim."
+    }
+  ]
+}

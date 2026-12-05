@@ -1,6 +1,7 @@
 """The watch data field over HTTP: pairing, uploads, and the reads that carry the run."""
 
 import json
+import sqlite3
 import tempfile
 import threading
 import time
@@ -10,10 +11,11 @@ import unittest
 from dataclasses import replace
 from pathlib import Path
 
-from garmin_coach_loop import connected_account, product_scope
+from garmin_coach_loop import connected_account, product_scope, profile_training
 from garmin_coach_loop.gateway import (
     LIVE_RUN_PATH, MCP_PATH, WATCH_FIELD_SENDS, WATCH_PAIRING_PATH, WATCH_PAIRING_POLL_PATH,
-    WATCH_ROUTES, WATCH_RUN_KEPT, WATCH_STOP, CoachGateway, CoachGatewayHandler, CoachGatewayServer,
+    WATCH_PAIRING_REDEEM_PATH, WATCH_PASTE, WATCH_ROUTES, WATCH_RUN_KEPT, WATCH_STOP, CoachGateway,
+    CoachGatewayHandler, CoachGatewayServer,
     GatewayConfig, GatewayError, run_preflight,
 )
 from garmin_coach_loop.identity import (
@@ -71,6 +73,11 @@ class WatchGatewayTestCase(GatewayTestCase):
         self.assertEqual(200, status, polled)
         return polled
 
+    def redeem(self, code, headers=None):
+        status, redeemed = self.call("POST", WATCH_PAIRING_REDEEM_PATH, body={"code": code}, headers=headers)
+        self.assertEqual(200, status, redeemed)
+        return redeemed
+
     def pair(self, token=TOKEN_A, secret=SECRET):
         code = self.start(secret)["code"]
         self.assertEqual({"status": "pending"}, self.poll(code, secret))
@@ -104,11 +111,15 @@ class WatchPairingTests(WatchGatewayTestCase):
         said = self.tool(TOKEN_A, "connectWatch", {"code": code.lower()[:4] + " " + code[4:]})
         self.assertFalse(said.get("isError"), said)
         result = said["structuredContent"]
-        label = connected_account.masked_email(athlete_profile("i1")["email"])
+        email = athlete_profile("i1")["email"]
+        label = connected_account.masked_email(email)
         self.assertEqual(("connected", label), (result["status"], result["account_label"]))
         self.assertEqual((WATCH_FIELD_SENDS, WATCH_RUN_KEPT, WATCH_STOP),
                          (result["sends"], result["kept"], result["stop"]))
+        # The conversation hears the whole address; the watch and the registry keep the mask.
+        self.assertEqual(email, result["account_email"])
         self.assertIn(label, result["watch"])
+        self.assertIn(email, result["watch"])
         self.assertNotIn("api_version", result)
         issued = self.poll(code)
         self.assertEqual(("issued", label), (issued["status"], issued["account_label"]))
@@ -119,6 +130,11 @@ class WatchPairingTests(WatchGatewayTestCase):
         self.assertEqual("connected", again["status"])
         self.assertEqual({"paired_at", "last_seen_at", "account_label"},
                          set(watch_device(self.identity_db, self.owner)))
+        self.assertEqual(label, watch_device(self.identity_db, self.owner)["account_label"])
+        with sqlite3.connect(self.identity_db) as db:
+            stored = "\n".join(repr(row) for table in ("watch_pairings", "watch_devices")
+                               for row in db.execute(f"SELECT * FROM {table}"))
+        self.assertNotIn(email, stored)
         # Nothing that opens anything reaches a log line: not the code, not either secret.
         for secret in (code, SECRET, issued["credential"]):
             self.assertFalse(any(secret in line for line in self.log_handler.records), secret)
@@ -160,7 +176,10 @@ class WatchPairingTests(WatchGatewayTestCase):
         self.fake.profile_status = 403
         code = self.start()["code"]
         result = self.tool(TOKEN_A, "connectWatch", {"code": code})["structuredContent"]
-        self.assertEqual(("connected", None), (result["status"], result["account_label"]))
+        self.assertEqual(("connected", None, None),
+                         (result["status"], result["account_label"], result["account_email"]))
+        self.assertIn("link icon", result["watch"])
+        self.assertNotIn("@", result["watch"])
         issued = self.poll(code)
         self.assertEqual(("issued", None), (issued["status"], issued["account_label"]))
 
@@ -178,6 +197,99 @@ class WatchPairingTests(WatchGatewayTestCase):
         self.assertEqual("code_not_accepted", again["status"])
         self.assertEqual(200, self.call("POST", LIVE_RUN_PATH, token=second,
                                         body=running(2, 10000, int(time.time())))[0])
+
+
+class PhonePairingTests(WatchGatewayTestCase):
+    """A code the conversation issues, pasted into the field's settings on the phone."""
+
+    def ask(self, token=TOKEN_A):
+        result = self.tool(token, "connectWatch", {})
+        self.assertFalse(result.get("isError"), result)
+        return result["structuredContent"]
+
+    def test_with_no_code_the_conversation_issues_one_the_watch_redeems(self):
+        issued = self.ask()
+        email = athlete_profile("i1")["email"]
+        label = connected_account.masked_email(email)
+        self.assertEqual(("code_issued", email, label), (issued["status"], issued["account_email"],
+                                                         issued["account_label"]))
+        self.assertEqual(8, len(issued["code"]))
+        self.assertEqual((WATCH_PASTE, WATCH_FIELD_SENDS, WATCH_RUN_KEPT, WATCH_STOP),
+                         (issued["paste"], issued["sends"], issued["kept"], issued["stop"]))
+        self.assertIn(label, issued["watch"])
+        self.assertIn(email, issued["watch"])
+        self.assertNotIn("api_version", issued)
+        # Asked again before the watch redeems it: the same code, so either one pasted works.
+        self.assertEqual(issued["code"], self.ask()["code"])
+        redeemed = self.redeem(issued["code"])
+        self.assertEqual(({"status", "credential", "account_label"}, "issued", label),
+                         (set(redeemed), redeemed["status"], redeemed["account_label"]))
+        self.assertEqual(label, watch_device(self.identity_db, self.owner)["account_label"])
+        # The credential is the one a polled pairing is issued: it uploads for this account.
+        self.gateway._watch_upload_limit = RateLimiter(10_000, 60)
+        self.assertEqual(200, self.call("POST", LIVE_RUN_PATH, token=redeemed["credential"],
+                                        body=running(1, 5000, int(time.time())))[0])
+        self.assertEqual({"status": "invalid"}, self.redeem(issued["code"]))
+        self.assertNotEqual(issued["code"], self.ask()["code"])
+        for secret in (issued["code"], redeemed["credential"]):
+            self.assertFalse(any(secret in line for line in self.log_handler.records), secret)
+        # Issued, issued again, redeemed, refused, issued anew.
+        events = [line for line in self.log_handler.records if '"event": "watch_pairing"' in line]
+        self.assertEqual(5, len(events), events)
+
+    def test_the_watch_redeems_nothing_that_is_not_a_live_issued_code(self):
+        shown = self.start()["code"]
+        self.tool(TOKEN_A, "connectWatch", {"code": shown})
+        issued = self.ask(TOKEN_B)["code"]
+        # A code a watch showed, junk, and a body with no code are one answer; a code said
+        # back in the conversation is not a watch's code either.
+        for body in ({"code": shown}, {"code": "TEST1234"}, {"code": "ZZZZ2222"}, {}, {"code": 7}):
+            with self.subTest(body=body):
+                status, answer = self.call("POST", WATCH_PAIRING_REDEEM_PATH, body=body)
+                self.assertEqual((200, {"status": "invalid"}), (status, answer))
+        said = self.tool(TOKEN_B, "connectWatch", {"code": issued})["structuredContent"]
+        self.assertEqual("code_not_accepted", said["status"])
+        self.assertIsNone(watch_device(self.identity_db, self.other))
+        self.assertEqual("issued", self.redeem(issued)["status"])
+
+    def test_an_unreadable_email_costs_the_label_not_the_code(self):
+        self.fake.profile_status = 403
+        issued = self.ask()
+        self.assertEqual(("code_issued", None, None),
+                         (issued["status"], issued["account_email"], issued["account_label"]))
+        self.assertIn("link icon", issued["watch"])
+        self.assertNotIn("@", issued["watch"])
+        redeemed = self.redeem(issued["code"])
+        self.assertEqual(("issued", None), (redeemed["status"], redeemed["account_label"]))
+
+    def test_a_blank_code_is_refused_rather_than_read_as_none(self):
+        refused = self.tool(TOKEN_A, "connectWatch", {"code": "  "})
+        self.assertTrue(refused.get("isError"), refused)
+
+    def test_redeeming_has_a_ceiling_for_everyone_together(self):
+        """A caller that varies X-Real-IP is still held to one count for all."""
+        self.gateway._watch_redeem_ceiling = RateLimiter(3, 600)
+        code = self.ask()["code"]
+        # A normal redeem inside the ceiling is unaffected.
+        self.assertEqual("issued", self.redeem(code, headers={"X-Real-IP": "198.51.100.21"})["status"])
+        for index in range(2):
+            self.assertEqual({"status": "invalid"},
+                             self.redeem("ZZZZ2222", headers={"X-Real-IP": f"198.51.100.{index + 22}"}))
+        status, headers, refused = self.raw_post(WATCH_PAIRING_REDEEM_PATH, {"code": "ZZZZ2222"},
+                                                 headers={"X-Real-IP": "203.0.113.99"})
+        self.assertEqual((429, "rate_limited"), (status, refused["error"]))
+        self.assertGreaterEqual(int(headers["Retry-After"]), 1)
+        # Asking for a code and polling are not held to it.
+        self.assertEqual("pending", self.poll(self.start()["code"])["status"])
+
+    def test_redeeming_is_counted_per_source_address(self):
+        here = {"X-Real-IP": "198.51.100.9"}
+        for _ in range(10):
+            self.redeem("ZZZZ2222", headers=here)
+        status, headers, refused = self.raw_post(WATCH_PAIRING_REDEEM_PATH, {"code": "ZZZZ2222"}, headers=here)
+        self.assertEqual((429, "rate_limited"), (status, refused["error"]))
+        self.assertIn("Retry-After", headers)
+        self.assertEqual({"status": "invalid"}, self.redeem("ZZZZ2222", headers={"X-Real-IP": "198.51.100.10"}))
 
 
 def delivered_today_plan():
@@ -261,12 +373,46 @@ class WatchRunReadTests(WatchGatewayTestCase):
         for tool in ("getCoachState", "startCoachSession"):
             with self.subTest(tool=tool):
                 recap = self.read(TOKEN_A, tool)["watch_run"]
-                self.assertEqual(("garmin_watch", "ended", 20.0, 3.36, 140),
+                self.assertEqual(("pacepal_run_watch_field", "ended", 20.0, 3.36, 140),
                                  (recap["source"], recap["state"], recap["timer_minutes"], recap["distance_km"],
                                   recap["average_hr"]))
         # An account with no paired watch reads exactly what it read before watches existed.
         self.assertNotIn("watch_run", self.read(TOKEN_B))
         self.assertNotIn("watch_run", self.read(TOKEN_B, "startCoachSession"))
+
+    def run_at_now(self):
+        """A run that ended just before the gateway's own now, so its day is in the read."""
+        wall = NOW.timestamp()
+        self.gateway.live_runs = LiveRunStore(clock=lambda: wall, monotonic=time.monotonic)
+        self.finish_a_run(start=int(wall) - 20 * 60 - 30)
+
+    def test_a_run_intervals_has_not_listed_is_read_first_and_said_to_be_the_only_record(self):
+        self.fake.activities = [{"id": "i4001", "type": "Run", "start_date_local": "2026-08-11T07:00:00",
+                                 "moving_time": 1200, "distance": 3360.0, "average_speed": 2.8,
+                                 "average_heartrate": 140}]
+        self.run_at_now()
+        answer = self.read(TOKEN_A, "startCoachSession")
+        self.assertEqual("watch_run", next(iter(answer)))
+        handed = answer["watch_run"]
+        self.assertEqual(("not_yet", "latest_run"), (handed["in_intervals"], next(iter(handed))))
+        self.assertIn("Intervals' latest run is 2026-08-11, not this one", handed["latest_run"])
+        self.assertEqual(20.0, handed["timer_minutes"])
+
+    def test_once_intervals_lists_the_run_the_read_carries_one_source(self):
+        self.fake.activities = [{"id": "i4002", "type": "Run", "start_date_local": "2026-08-13T07:39:35",
+                                 "moving_time": 1190, "distance": 3355.0, "average_speed": 2.8,
+                                 "average_heartrate": 139}]
+        self.run_at_now()
+        handed = self.read(TOKEN_A, "startCoachSession")["watch_run"]
+        self.assertEqual({"source", "started_at", "in_intervals", "note"}, set(handed))
+        # The id the same run carries in recent_actuals, so the model can find it there.
+        self.assertEqual("intervals:i4002", handed["in_intervals"])
+
+    def test_a_read_that_built_no_context_claims_neither_way(self):
+        self.run_at_now()
+        handed = self.read(TOKEN_A)["watch_run"]
+        self.assertEqual("unknown", handed["in_intervals"])
+        self.assertNotIn("latest_run", handed)
 
     def test_the_run_does_not_wait_on_an_intervals_permission(self):
         self.finish_a_run()
@@ -444,6 +590,8 @@ class TrainingProductBoundaryTests(unittest.TestCase):
                 for call in (lambda: gateway.route("watch_connect", owner, TOKEN_A, {"code": "K7P4QX9A"}),
                              lambda: gateway.start_watch_pairing({"secret": SECRET}),
                              lambda: gateway.poll_watch_pairing({"code": "K7P4QX9A", "secret": SECRET}),
+                             lambda: gateway.redeem_phone_pairing({"code": "K7P4QX9A"}),
+                             lambda: gateway.route("watch_connect", owner, TOKEN_A, {}),
                              lambda: gateway.live_run_writer("synthetic-watch")):
                     with self.assertRaises(GatewayError) as refused:
                         call()
@@ -459,13 +607,13 @@ class TrainingProductBoundaryTests(unittest.TestCase):
                     self.assertNotIn("watch_run", answer)
                     self.assertNotIn("fixture-1", json.dumps(answer))
 
-    def test_the_plugin_catalogue_is_the_one_it_already_had(self):
+    def test_the_plugin_catalogue_matches_its_profile_without_watch_pairing(self):
         for health_data in (False, True):
             with self.subTest(health_data=health_data):
                 served = product_scope.surface(health_data, product="training")
                 self.assertNotIn("connectWatch", served.tools_by_name)
         self.assertEqual(
-            "17bf23893bb519c0e85be9894b1a5007532c63527930a9c567070202bc99fb37",
+            profile_training.TOOL_CATALOGUE_SHA256,
             product_scope.surface(False, product="training").tool_catalogue_sha256(),
         )
 

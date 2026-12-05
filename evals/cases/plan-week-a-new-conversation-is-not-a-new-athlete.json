@@ -26,7 +26,7 @@
     "long_term_goals.goals[].metric",
     "long_term_goals.goals[].target",
     "long_term_goals.goals[].target_date",
-    "training_preferences.preferences[].statement",
+    "training_notes.notes[].statement",
     "body_measurements.measurements[].weight_kg",
     "strength_execution.sessions[].exercise",
     "strength_execution.sessions[].sets[].weight_kg",

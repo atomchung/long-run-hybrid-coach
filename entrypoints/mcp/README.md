@@ -60,7 +60,15 @@ registration (`POST /oauth/register`) mints the client a `client_id` of its own,
 the redirect URIs it registered sealed inside it: the id *is* the registration, so there
 is no client table, and it never expires. No client secret is issued — the Intervals one
 stays in this process, and the Intervals client id is this gateway's credential upstream
-rather than anything an MCP client may present.
+rather than anything an MCP client may present. A client metadata document URL presented
+as the `client_id` (Claude's "Use Claude's published identity" option) is not a
+registration this gateway sealed, and is refused as `unauthorized_client`; in Claude, the
+working option is "Register automatically".
+
+Anyone holding only the address can find the setup guide without a token: the root
+answers with what this server is and links to it, a `GET` on `/mcp` is still `405` but
+names it in the body, and the two discovery documents carry it as RFC 9728
+`resource_documentation` and RFC 8414 `service_documentation`.
 
 A registered redirect URI is either **on loopback** — `127.0.0.1`, `[::1]` or `localhost`,
 under `http` or `https`, on any port — or **`https://` on an origin that normalizes to a

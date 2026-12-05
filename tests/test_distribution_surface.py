@@ -91,7 +91,7 @@ _MARKDOWN_LINK = re.compile(r"\]\(([^)]+)\)")
 TRAINING_VOCABULARY = (
     "primary adaptation",
     "maintenance direction",
-    "progression percentage",
+    "actual fast minutes or clean reps",
     "easy run",
     "conversational",
     "heart-rate ceiling",
@@ -121,29 +121,16 @@ class CanonicalSkillTests(unittest.TestCase):
                 )
 
     def test_the_review_order_keeps_the_two_progress_claims_apart(self):
-        """Issue #467, in the file the issue was filed against.
-
-        Step 4's single sentence -- "if the protocol has not been run, progress is
-        unproven" -- was read as governing every progress claim, so a visible,
-        direction-consistent execution trend came back as unanswerable. The distinction
-        is pinned as clauses rather than as sentences: rewording is free, dropping one
-        is the regression.
-        """
+        """The Skill routes the two readings to the canonical training judgment."""
         text = " ".join(SKILL.read_text(encoding="utf-8").split())
-
         for phrase in (
-            "Two claims, and neither stands in for the other",
-            # the outcome boundary that was right and stays
-            "Training exactly as prescribed is not evidence that the outcome moved",
-            "no wearable number takes its place",
-            # the reading the collapse suppressed
-            "comparable sessions",
-            "Several of them moving the same way is a direction",
-            # neither direction of substitution
-            "A protocol nobody ran does not make the trend unknown",
-            "a trend does not make the outcome proven",
-            # the guard against the opposite failure
-            "One occurrence is not a trend",
+            "how execution is trending, and whether the declared outcome has been measured",
+            "goal_context.measurement_protocol",
+            "`measurement_evidence` says which readings are in",
+            "execution trend from `cycle_sessions`",
+            "comparisons in `coaching_guidance`",
+            "which result is still open",
+            "repeat measurement in the plan preview",
         ):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, text)

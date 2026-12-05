@@ -53,12 +53,20 @@ identity registry before and after, on the answered call, the refused one, and a
 
 Two things those calls still do, stated rather than hidden behind the hint:
 
-- **A process log line.** Every authenticated MCP request emits one `mcp_authentication` security
-  event to the same stream the rest of the process logs to. It carries no owner-scoped row, no
-  athlete data and no request content — `security_log.py` fixes its six fields in advance — and it
-  is not stored in any database this product owns. A server that could not write a log line could
-  not be operated; that is the reading this repository works to, and it is the one place where its
-  answer is a judgment rather than a measurement.
+- **A process log line, and on the full product a 90-day record kept by the transport.** Every
+  authenticated MCP request emits one `mcp_authentication` security event to the same stream the rest
+  of the process logs to. It carries no owner-scoped row, no athlete data and no request content —
+  `security_log.py` fixes its six fields in advance — and it is not stored in any database this
+  product owns. The full product's transport additionally keeps one operational row per tool call for
+  90 days in `request-events.db` (`request_events.py`, issue #556): time, the account's keyed log
+  handle, tool, outcome code, the field path a request or plan validation refusal named, a client class
+  (`unverified` or null), protocol revision, Intervals call count and duration. It holds no argument,
+  result, conversation, plan or health content, and it is written by the transport after the response
+  has gone out, not by a tool: no tool writes it, nothing a tool reads reads it, and the identity
+  registry and the owner store stay byte-identical across a read (`McpToolAnnotationTests`). The
+  Plugin entry (`chatgpt-app-submission.training.json`) keeps none and never opens the file. A server
+  that could not write a log line could not be operated; that is the reading this repository works to,
+  and it is the one place where its answer is a judgment rather than a measurement.
 - **A provider read.** `inspectIntervalsPermissions`, `prepareCoachDecision` and
   `prepareWorkoutDelivery` issue GET requests to intervals.icu, which leave the athlete's account
   unchanged but do cost a round trip against their provider rate limit.
@@ -230,7 +238,7 @@ Three of these are worth stating in words rather than leaving in a cell:
   purity tests remain separate from annotation truth; a preview still commits no plan and
   writes no workout.
 - **What is left is this repository's reading, not a granted exemption.** The process log
-  line and the in-memory preview retention described above are stated so a reviewer can
+  line, the full product's 90-day transport record and the in-memory preview retention described above are stated so a reviewer can
   weigh them. No platform has been asked about them and none has answered: nothing here
   records an exemption from the hint rules, and a rejection citing either would be a new
   fact, not a contradiction of a receipt.

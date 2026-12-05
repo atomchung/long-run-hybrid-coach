@@ -5,10 +5,12 @@
   "now": "2026-08-13T00:00:00+00:00",
   "provider_requests": [
     "GET /activities?oldest=2026-07-03&newest=2026-08-13",
-    "GET /wellness?oldest=2026-07-03&newest=2026-08-13",
+    "GET /activity/i-quality-indoor-01/file",
     "GET /activity/i-quality-indoor-01/intervals",
     "GET /activity/i-quality-indoor-01/streams?types=heartrate,velocity_smooth,cadence,stance_time",
-    "GET /sport-settings"
+    "GET /pace-curves?type=Run&curves=r.2026-07-03.2026-08-13",
+    "GET /sport-settings",
+    "GET /wellness?oldest=2026-07-03&newest=2026-08-13"
   ],
   "raised": null,
   "response": {
@@ -188,6 +190,34 @@
           "window_start": null
         }
       ],
+      "best_efforts": {
+        "effort_fields": [
+          "distance_m",
+          "pace_sec_per_km",
+          "date",
+          "activity_id",
+          "recorded_indoors"
+        ],
+        "efforts": [
+          [
+            1000,
+            489,
+            "2026-08-13",
+            "intervals:i-quality-indoor-01",
+            true
+          ],
+          [
+            5000,
+            489,
+            "2026-08-13",
+            "intervals:i-quality-indoor-01",
+            true
+          ]
+        ],
+        "source": "intervals-icu-api",
+        "window_end": "2026-08-13",
+        "window_start": "2026-07-03"
+      },
       "body_measurements": null,
       "constraints": {
         "availability_source": null,
@@ -284,6 +314,7 @@
           "activity": null,
           "activity_evidence": "none_found",
           "cost": "moderate",
+          "cycle_start": "2026-08-10",
           "date": "2026-08-10",
           "match_status": "completed",
           "planned_minutes": 55,
@@ -296,6 +327,7 @@
           "activity": null,
           "activity_evidence": "none_found",
           "cost": "easy",
+          "cycle_start": "2026-08-10",
           "date": "2026-08-11",
           "match_status": "completed",
           "planned_minutes": 56,
@@ -308,6 +340,7 @@
           "activity": null,
           "activity_evidence": "none_found",
           "cost": "easy",
+          "cycle_start": "2026-08-10",
           "date": "2026-08-12",
           "match_status": "completed",
           "planned_minutes": 20,
@@ -341,11 +374,13 @@
         "measurement_protocol": "Repeat the same controlled 5K route in comparable conditions at Day 0 and Day 28",
         "plan_id": "fixture-plan-001",
         "plan_version": 2,
-        "primary_goal": "threshold — improve repeatable 5K performance while maintaining lower-body strength"
+        "primary_goal": "threshold — improve repeatable 5K performance while maintaining lower-body strength",
+        "serves": null
       },
       "long_term_goals": null,
       "measurement_evidence": null,
       "movement_history": null,
+      "other_activities": null,
       "privacy": {
         "contains_connection_state": false,
         "contains_credentials": false,
@@ -584,12 +619,39 @@
           "source": "coach-loop-state-store"
         }
       ],
+      "step_execution": {
+        "row_fields": [
+          "pass",
+          "timer_sec",
+          "distance_m",
+          "pace_sec_per_km",
+          "average_hr",
+          "max_hr"
+        ],
+        "sessions": [],
+        "source": "intervals-icu-api",
+        "unreadable": [
+          {
+            "activity_id": "intervals:i-quality-indoor-01",
+            "date": "2026-08-13",
+            "planned_session_id": "run-quality-01",
+            "reason": "no lap carries a workout step"
+          }
+        ],
+        "window_end": "2026-08-13",
+        "window_start": "2026-07-03"
+      },
       "strength_execution": null,
       "subjective_states": null,
       "timezone": "Asia/Taipei",
       "training_breaks": null,
+      "training_habits": {
+        "days": null,
+        "sports": null,
+        "weekly_hours": null
+      },
       "training_history": null,
-      "training_preferences": null,
+      "training_notes": null,
       "unknowns": [
         "available_days_not_confirmed",
         "session_minutes_not_confirmed",
@@ -597,10 +659,89 @@
         "sleep_data_unavailable",
         "hrv_data_unavailable",
         "resting_hr_unavailable",
+        "step_execution: the structured run intervals:i-quality-indoor-01 on 2026-08-13: no lap carries a workout step; its segments are in segment_execution",
         "strength_execution: no local strength log configured; recent lift execution unverified",
-        "recovery_signals: the connected account holds no recovery readings for this window and none were supplied; recent recovery state unverified",
+        "recovery_signals: no device recovery readings from the connected account or the athlete for this window",
         "training_history: no long-range athlete-reported training history recorded; a multi-month or year-over-year trend is not observable -- do not infer one from the last six weeks alone"
-      ]
+      ],
+      "week_edges": {
+        "after": [
+          {
+            "date": "2026-08-17",
+            "latest_same_weekday": {
+              "date": "2026-08-10",
+              "prescribed": [
+                {
+                  "body_stress": "full",
+                  "cost": "moderate",
+                  "session_id": "strength-full-01",
+                  "sport": "strength"
+                }
+              ]
+            },
+            "prescribed": null,
+            "weekday": "mon"
+          },
+          {
+            "date": "2026-08-18",
+            "latest_same_weekday": {
+              "date": "2026-08-11",
+              "prescribed": [
+                {
+                  "body_stress": "lower",
+                  "cost": "easy",
+                  "session_id": "run-easy-01",
+                  "sport": "running"
+                }
+              ]
+            },
+            "prescribed": null,
+            "weekday": "tue"
+          }
+        ],
+        "before": [
+          {
+            "date": "2026-08-07",
+            "prescribed": null,
+            "recorded": [],
+            "weekday": "fri"
+          },
+          {
+            "date": "2026-08-08",
+            "prescribed": null,
+            "recorded": [],
+            "weekday": "sat"
+          },
+          {
+            "date": "2026-08-09",
+            "prescribed": null,
+            "recorded": [],
+            "weekday": "sun"
+          }
+        ]
+      },
+      "weekly_training": {
+        "provider_weeks_from": "2026-07-06",
+        "row_fields": [
+          "week_start",
+          "sport",
+          "sessions",
+          "minutes",
+          "sessions_missing_minutes"
+        ],
+        "rows": [
+          [
+            "2026-08-10",
+            "running",
+            1,
+            68,
+            0
+          ]
+        ],
+        "unmapped_rows": [],
+        "window_end": "2026-08-13",
+        "window_start": "2026-07-06"
+      }
     },
     "context_id": "ctx-20260813-080000",
     "delivery": {
@@ -1136,8 +1277,9 @@
       "sleep_data_unavailable",
       "hrv_data_unavailable",
       "resting_hr_unavailable",
+      "step_execution: the structured run intervals:i-quality-indoor-01 on 2026-08-13: no lap carries a workout step; its segments are in segment_execution",
       "strength_execution: no local strength log configured; recent lift execution unverified",
-      "recovery_signals: the connected account holds no recovery readings for this window and none were supplied; recent recovery state unverified",
+      "recovery_signals: no device recovery readings from the connected account or the athlete for this window",
       "training_history: no long-range athlete-reported training history recorded; a multi-month or year-over-year trend is not observable -- do not infer one from the last six weeks alone"
     ],
     "validation": {

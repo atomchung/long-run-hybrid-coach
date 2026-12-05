@@ -97,6 +97,24 @@ def _walk(node: Any, key: str, into: set[str]) -> None:
             node.get("segment_fields"), list
         ):
             _walk_segment_rows(node["segment_fields"], node["segment_rows"], into)
+        # `best_efforts` is the same positional shape under its own pair of names
+        # (issue #563): without this a pace it carries as `pace_sec_per_km` would be
+        # reported as a figure the context did not carry.
+        if isinstance(node.get("efforts"), list) and isinstance(
+            node.get("effort_fields"), list
+        ):
+            _walk_segment_rows(node["effort_fields"], node["efforts"], into)
+        # The step rows declare their columns once, at the top, for rows that sit inside
+        # each session's steps -- a step's own rows, or each repeated step's (issues
+        # #562, #575).
+        if isinstance(node.get("row_fields"), list) and isinstance(node.get("sessions"), list):
+            for session in node["sessions"]:
+                for step in (session.get("steps") or []) if isinstance(session, dict) else []:
+                    if not isinstance(step, dict):
+                        continue
+                    for held in [step, *(step.get("steps") or [])]:
+                        if isinstance(held, dict) and isinstance(held.get("rows"), list):
+                            _walk_segment_rows(node["row_fields"], held["rows"], into)
         return
     if isinstance(node, list):
         for value in node:

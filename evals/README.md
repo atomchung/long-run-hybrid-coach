@@ -24,6 +24,10 @@ tracks the remaining measurement evidence, not a harness still to be built.
 Nothing identifying an athlete or reproducing their training history is committed, and
 an eval never writes the real PlanState.
 
+For a worked comparison across training-reference revisions, see the
+[goal-linked training baseline](baselines/goal-linked-training.md). The [Opus prior-exchange comparison](baselines/goal-linked-opus.md) replays the full earlier recommendation and tests how the next decision changes under four alternatives. The [goal and dose comparison](baselines/goal-gap-and-next-dose.md) follows progression, incomplete work and goal attainment across two model families.
+The [return to running comparison](baselines/return-to-running.md) requires historical retrieval and explained dosing to pass independently per model.
+
 ## A case
 
 One JSON file per case in [`cases/`](cases), named after its `case_id`. The case is
@@ -46,11 +50,12 @@ the unit — a suite selects cases, it does not contain them.
 failures that repeat across cases; it cannot catch the one thing only this scenario
 knows — that here the evidence supports moving the sets rather than the load.
 
-An `evidence_fields` path names a CoachContext field unless it opens with one of two
+An `evidence_fields` path names a CoachContext field unless it opens with one of three
 prefixes, which pick the other thing a read hands back: `plan.` for the PlanState beside
-the context, and `pre_plan_observations.` for what an account with no plan gets instead
-of one — the training the provider already holds, and anything the athlete stated before
-there was a plan to hold it. The last is the only evidence a first plan has, so a
+the context, `watch_run.` for the run a paired watch sent before Intervals listed it, and
+`pre_plan_observations.` for what an account with no plan gets instead of one — the
+training the provider already holds, and anything the athlete stated before there was a
+plan to hold it. The last is the only evidence a first plan has, so a
 `plan_cycle` case about the first plan names its fields there.
 
 ## A suite

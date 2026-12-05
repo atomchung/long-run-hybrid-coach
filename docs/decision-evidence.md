@@ -20,6 +20,9 @@ naming which evidence a decision reads does not take it back.
 Verified against `main` at `df27358`, 2026-08-29; the weekly-volume and
 `training_breaks` lines below were added with issue #101/#222's read-time merge.
 
+For examples of choosing a session and interpreting progress for a specific goal, see
+[Choosing training for a goal](training-goals.md).
+
 ## The layer vocabulary, and where it does not line up
 
 Six `mode` values exist in `contracts/decision-event.schema.json`. Three have a
@@ -70,8 +73,8 @@ holds, plus anything reported before a plan existed — and the athlete's answer
 to the gaps it leaves. Nothing else exists: no `plan`, no `cycle_sessions`, no
 `goal_context`, no `athlete_baseline` the product wrote.
 
-**Supporting.** `athlete_evidence` alongside it: stated long-term goals, stated
-preferences, imported history.
+**Supporting.** `athlete_evidence` alongside it: stated long-term goals, habits,
+notes for a period, imported history.
 
 **Must not participate.** Any inferred baseline. `orchestration.md` is explicit —
 ask for the gaps that change the answer, "never fill one in". A threshold pace
@@ -178,7 +181,18 @@ never as a ratio. `constraints` for what the athlete stated about this week.
 `review_frame.week_start`/`week_end` — Monday to Sunday, because every other
 window in the context is a rolling span ending at `as_of` and a review framed on
 one of those answers a different question. `goal_context.primary_goal` for what
-the week is for. `training_preferences` as a stated starting point.
+the week is for. `training_habits` as where planning starts, `training_notes` for what
+stands over the week, and `weekly_training` for the weeks a habit is read against.
+`week_edges` for the days the week's Monday follows and its Sunday leads into: a week
+checked only Monday to Sunday copies a fixed menu across the seam without seeing it.
+Measured in `evals/ab/suites/week-boundary-ab.json` (issue #602): the same facts were
+already in `recent_actuals` and `cycle_sessions` and no answer used them at the seam
+(0 of 3 either way); named beside the week, 3 of 3 named the weekend before Monday and
+1 of 3 the Monday after Sunday. Laid out as one undifferentiated date line with the
+cycle's weekly drafts instead, they were not used -- the drafts were copied as settled.
+The Monday after Sunday moved only when the proposal was asked to say it: `week.intent`
+is described as including how the week's last days meet the next week's first (3 of 3);
+planning two weeks at once did not move it (0 of 3).
 
 **Supporting.** `recent_actuals` from `detail_horizon_start`, `segment_execution`
 (28-day window, full detail from 14 days, and only for runs the plan prescribed
@@ -244,7 +258,7 @@ used to be gone with the conversation (issue #358). A cycle review can reach its
 conclusion without it; what it could not do before was see that the athlete had said
 anything at all three weeks ago. `strength_execution`, `movement_history`,
 `reported_activities`, `training_history` (unwindowed monthly buckets),
-`training_preferences`, `athlete_baseline`.
+`training_habits`, `training_notes`, `athlete_baseline`.
 
 **Must not participate.**
 
@@ -290,14 +304,17 @@ whether the cycle's two readings are in. Without the measurement, progress is
 unproven and nothing substitutes: no wearable proxy, no completion rate.
 `review_frame.cycle_day`, uncapped, which past the cycle length is what says the
 measurement has come due. `cycle_sessions[]` across the block.
-`long_term_goals` — the cycle goal is one 28-day step toward these and is never a
+`long_term_goals` — the cycle goal is one 28-day step toward these (`goal_context.serves` names which) and is never a
 second copy of them.
 
 **Supporting.** `training_history` for the year-scale question `recent_actuals`
 structurally cannot answer, and `training_breaks` for the one it also cannot: a stop
 that begins inside one month and ends inside another leaves both months reading as
 light and the stop itself in neither. `evidence_expectations`, `freshness`,
-`athlete_baseline`, `body_measurements`.
+`athlete_baseline`, `body_measurements`. `best_efforts` beside the threshold claim
+(issue #563): the fastest 1, 5 and 10 km the provider recorded over the window, each
+with its source run, so a claim no recent run came near is visible -- read as efforts,
+never as a measured threshold.
 
 **Must not participate.** A wearable proxy standing in for the declared
 protocol. A high completion rate as the headline. An absent stream as a reason to

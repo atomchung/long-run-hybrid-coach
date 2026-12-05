@@ -23,6 +23,8 @@ def check_profile(profile: ProductProfile, root: Path = ROOT) -> list[str]:
         problems.append("tool catalogue differs from the reviewed fingerprint")
     if sha256_text(surface.instructions()) != profile.instructions_sha256:
         problems.append("instructions differ from the reviewed fingerprint")
+    if sha256_text(surface.training_judgment()) != profile.training_judgment_sha256:
+        problems.append("training judgment differs from the reviewed fingerprint")
     packet_path = root / profile.submission_packet
     packet = json.loads(packet_path.read_text(encoding="utf-8"))
     declared = packet.get("tools", {})

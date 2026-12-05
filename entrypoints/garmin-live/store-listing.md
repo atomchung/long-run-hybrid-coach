@@ -1,36 +1,35 @@
 # Connect IQ Store listing
 
-The text and choices the developer dashboard asks for once an `.iq` validates (form read on
-2026-11-28). The beta and the store app use the same listing. The icons, and
-`resources/drawables/launcher.png` (70 x 70, the largest launcher size among the listed
-watches; the resource compiler scales it down for the rest), come from `store_assets.py`
-beside the sprite generator.
+The English and Traditional Chinese descriptions below are for PacePal Run.
+The Connect IQ developer dashboard showed the following fields and limits after the
+beta package validated on 2026-11-28.
 
-- **Developer display name:** paceandstaystrong.com. It may not contain spaces; it can be
-  changed later under the dashboard's Settings tab, and must stay unique.
-- **Title:** Long Run Hybrid Coach (at most 50 characters per language; the beta adds " Beta").
-- **Languages:** English and 繁體中文, each with its own title and description (at most 4000
-  characters).
-- **Category:** 跑步 (Running); it has no subcategories.
-- **Collects user data:** yes, with the privacy URL
-  https://paceandstaystrong.com/privacy.html#watch-field
-- **ANT+ profiles:** no. **Region restrictions:** no. **Requires payment:** no.
-- **Cover image:** required, 500 x 500, JPG, GIF or PNG under 300 KB: `store_icon_1024.png`
-  scaled to 500.
-- **Screenshots:** at least one, each under 150 KB. Take them from the simulator with
-  `build.py --demo`. The beta carries the cover image in their place.
-- **Hero image:** optional, 1440 x 720, under 2048 KB. **On-device store icons:** optional,
-  128 x 128 with a reduced palette. **Preview video:** optional, YouTube or Vimeo.
-- **Activity types:** the whole running group (run, treadmill, street, trail, track, indoor,
-  virtual, obstacle, ultra).
-- **Public contact email:** the address on https://paceandstaystrong.com/support.html
-- **Review notifications:** yes. **Add support for new compatible devices:** no for the beta.
+- **Title:** PacePal Run (PacePal Run Beta for the beta package). Each language had a
+  50-character title limit and a 4,000-character description limit.
+- **Developer display name:** the beta used `paceandstaystrong.com`. The dashboard
+  required a unique name without spaces and allowed changes under Settings.
+- **Category:** Running, with no subcategories. The beta selected the running activity
+  types: run, treadmill, street, trail, track, indoor, virtual, obstacle and ultra.
+- **Collects user data:** yes. **Privacy policy:** https://paceandstaystrong.com/privacy.html#watch-field
+- **ANT+ profiles:** none. **Region restrictions:** none. **Requires payment:** no.
+- **Public support email:** the address on https://paceandstaystrong.com/support.html
+- **Website:** https://paceandstaystrong.com
+- **Cover image:** required, 500 × 500, JPG, GIF or PNG under 300 KB.
+- **Screenshots:** at least one, each under 150 KB. Use the running screen from the simulator
+  (`build.py --demo`). The November beta upload used the cover image as a placeholder.
+- **Optional media:** 1440 × 720 hero image under 2048 KB, 128 × 128 on-device store
+  icons with a reduced palette, and a YouTube or Vimeo preview video.
+- **Beta upload choices:** review notifications on, automatic support for new compatible
+  devices off.
+
+The watch launcher is `resources/drawables/launcher.png` (70 × 70; the resource compiler
+scales it for smaller launcher sizes).
 
 ## Description (English)
 
 Ask your AI coach about the run the moment you stop the watch.
 
-Coach is a running data field. While you run it sends your run to Long Run Hybrid Coach, so the
+PacePal Run is a running data field. While you run it sends your run to Long Run Hybrid Coach, so the
 coach in your AI chat can recap it as soon as you stop, without waiting for the activity to sync.
 
 On the watch:
@@ -46,8 +45,11 @@ What you need:
 - The Garmin Connect app on your phone during the run. Without it nothing is sent, and the run
   reaches the coach the usual way, through Intervals.icu.
 
-Pairing: add Coach as a data screen in Run. Before your first run it shows an 8-character code.
-Tell the coach "connect my watch" and the code.
+Pairing: add PacePal Run as a data screen in Run. Tell the coach "connect my watch": it gives you a
+code to paste into PacePal Run's settings in the Connect IQ app, and the watch pairs by itself. Or
+turn on "Show pairing code on the watch" in those settings, open Run and tell the coach the
+8-character code the field shows. Until you pair, the field shows no code, so it also works as a
+plain running screen.
 
 What is sent: about every five seconds while the timer runs, heart rate, cadence, speed, time,
 distance, altitude, ascent, descent, power and completed workout steps. No location. The service
@@ -62,7 +64,7 @@ Support: paceandstaystrong.com/support.html
 
 停錶那一刻，就能問 AI 教練這一趟跑得怎麼樣。
 
-Coach 是跑步用的資料欄位。跑步時它把這一趟送到 Long Run Hybrid Coach，停錶後在 AI 對話裡就能請教練回顧，
+PacePal Run 是跑步用的資料欄位。跑步時它把這一趟送到 Long Run Hybrid Coach，停錶後在 AI 對話裡就能請教練回顧，
 不用等活動同步。
 
 手錶上會看到：
@@ -75,7 +77,9 @@ Coach 是跑步用的資料欄位。跑步時它把這一趟送到 Long Run Hybr
   登入要用 Intervals.icu 帳號。設定步驟：paceandstaystrong.com。ChatGPT Plugin 版不能配對手錶。
 - 跑步時手機上要有 Garmin Connect App。沒有手機就不會送出，這一趟照原本的方式經 Intervals.icu 到教練那裡。
 
-配對：在「跑步」加一頁 Coach 資料欄位。第一次跑步前它會顯示 8 碼代碼，在對話裡跟教練說「連接我的手錶」加上代碼。
+配對：在「跑步」加一頁 PacePal Run 資料欄位。在對話裡跟教練說「連接我的手錶」，教練會給你一組代碼，貼到 Connect IQ App 裡
+PacePal Run 的設定，手錶會自己完成配對。也可以在同一個設定打開「在錶上顯示配對代碼」，開啟跑步，把欄位顯示的 8 碼代碼告訴教練。
+沒配對時欄位不顯示代碼，單純當跑步畫面用也可以。
 
 送出什麼：計時進行中約每五秒一筆，心率、步頻、速度、時間、距離、海拔、爬升、下降、功率與完成的課表步驟數。
 不送位置。服務只保留你最近的一趟，24 小時。隱私說明：paceandstaystrong.com/zh/privacy.html

@@ -19,6 +19,7 @@ from unittest import mock
 
 from garmin_coach_loop import athlete_evidence, privacy_request
 from garmin_coach_loop import gateway as gateway_module
+from garmin_coach_loop import store as store_module
 from garmin_coach_loop.identity import lookup_or_create_owner, record_token_fingerprint
 from garmin_coach_loop.mcp_transport import RETIRED_TOOLS, TOOLS_BY_NAME
 from garmin_coach_loop.privacy_request import PrivacyRequestError
@@ -248,9 +249,14 @@ class FirstPlanPublicFlowTests(PublicFlowCase):
 
     def test_duplicate_identical_first_apply_replays(self):
         prepared = self.prepare_first_plan()
-        first = self.tool("applyCoachDecision", apply_from_prepare(prepared))
-        committed = self.snapshot(self.state_dir)
-        replayed = self.tool("applyCoachDecision", apply_from_prepare(prepared))
+        # The replay retries the delivery operation the fake read-back leaves unverified,
+        # and the attempt stamps that retry to the second. A wall clock made this fail
+        # whenever the two applies fell in different seconds (issue #614); the store's own
+        # stamp is held still so the comparison is about the replay, not the clock.
+        with mock.patch.object(store_module, "_utc_stamp", lambda: "2026-08-13T00:00:00Z"):
+            first = self.tool("applyCoachDecision", apply_from_prepare(prepared))
+            committed = self.snapshot(self.state_dir)
+            replayed = self.tool("applyCoachDecision", apply_from_prepare(prepared))
         self.assertTrue(replayed["idempotent_replay"], replayed)
         self.assertEqual(first["plan_id"], replayed["plan_id"])
         self.assertEqual(committed, self.snapshot(self.state_dir))
@@ -394,7 +400,7 @@ class FirstPlanAvailabilityReplayTests(PublicFlowCase):
         self.tool("applyCoachDecision", apply_from_prepare(prepared))
         changed = self.tool(
             "recordAthleteAvailability",
-            {"recurring": {"available_days": ["tue", "thu"]}},
+            {"recurring": {"basis": "athlete_stated", "available_days": ["tue", "thu"]}},
         )
         self.assertEqual(["tue", "thu"], changed["recurring"]["available_days"])
 
@@ -429,7 +435,7 @@ class FirstPlanAvailabilityReplayTests(PublicFlowCase):
         self.gateway._held.clear()
         self.tool(
             "recordAthleteAvailability",
-            {"recurring": {"available_days": ["tue", "thu"]}},
+            {"recurring": {"basis": "athlete_stated", "available_days": ["tue", "thu"]}},
         )
 
         replayed = self.tool("applyCoachDecision", apply_from_prepare(prepared))
@@ -478,6 +484,7 @@ class WarmPlanPublicFlowTests(PublicFlowCase):
                 "plan_id": session["plan_state"]["plan_id"],
                 "plan_version": session["plan_state"]["plan_version"],
                 "context": {"context_id": session["context"]["context_id"]},
+                "publish_new_workouts": False,
                 "change_request": WEEKLY_CHANGE,
             },
         )
@@ -505,6 +512,42 @@ class WarmPlanPublicFlowTests(PublicFlowCase):
         )
         self.assertEqual(preview_row["after"]["prescription"], replaced["prescription"])
         self.assertEqual(preview_row["after"]["planned_minutes"], replaced["planned_minutes"])
+
+    def test_four_paced_bouts_survive_preview_confirmation_and_calendar_delivery(self):
+        fixture = Path(__file__).resolve().parents[1] / "evals/baselines/interval-pace-followup.json"
+        exchange = json.loads(fixture.read_text())
+        answer = exchange["authored_fields"]["steady-pace"]
+        self.assertIn("4 × 3", exchange["previous_coach_message"]["steady-pace"])
+        plan = answer["plan"]
+        plan["steps"][-2]["name"] = "第四趟快跑"
+        change = copy.deepcopy(WEEKLY_CHANGE)
+        change["sessions"][0].update(
+            label="interval_run", purpose="四趟三分鐘快跑", adaptation="vo2", cost="hard",
+            priority="anchor", plan=plan, planned_minutes=38, coach_note=answer["coach_note"],
+        )
+        state = self.tool("startCoachSession", {"all_clear": True})
+        prepared = self.tool("prepareCoachDecision", {
+            "plan_id": state["plan_state"]["plan_id"], "plan_version": state["plan_state"]["plan_version"],
+            "context": {"context_id": state["context"]["context_id"]},
+            "publish_new_workouts": True, "change_request": change,
+        })
+        self.assertTrue(prepared["confirmation_required"])
+        workout = next(row for row in prepared["preview"]["calendar_delivery"]["workouts"]
+                       if row["session_id"] == "run-quality-01")
+        self.assertEqual("間歇跑 3x(3分+2分)+3分 38分", workout["workout"]["name"])
+        self.assertEqual(plan["steps"], workout["workout"]["steps"])
+        self.assertFalse(self.fake.bulk_calls)
+        self.assertEqual(self.before["version"], read_current_plan(self.state_dir)["current_plan"]["version"])
+
+        applied = self.tool("applyCoachDecision", apply_from_prepare(prepared))
+        self.assertEqual("passed", applied["status"], applied)
+        stored = read_current_plan(self.state_dir)["current_plan"]
+        prescribed = next(s for s in stored["week"]["sessions"] if s["session_id"] == "run-quality-01")
+        self.assertEqual(plan, prescribed["plan"])
+        event = next(e for e in self.fake.bulk_calls if e["name"] == workout["workout"]["name"])
+        self.assertEqual(workout["delivered_description"], event["description"])
+        self.assertIn("3x\n- 快跑 3m 4:55-5:05/km Pace", event["description"])
+        self.assertIn("第四趟快跑 3m 4:55-5:05/km Pace", event["description"])
 
     def test_warm_effect_and_event_commit_without_a_new_projection(self):
         prepared = self.prepare_week_change()
@@ -654,6 +697,7 @@ class DeliveryPublicFlowTests(PublicFlowCase):
                 "plan_id": current["plan_state"]["plan_id"],
                 "plan_version": current["plan_state"]["plan_version"],
                 "context": {"context_id": current["context"]["context_id"]},
+                "publish_new_workouts": False,
                 "change_request": {
                     "summary": "改成完全休息",
                     "reason_codes": ["multi_signal_recovery_down"],

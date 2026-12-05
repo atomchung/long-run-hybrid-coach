@@ -109,7 +109,7 @@ class OwnerDataTestCase(GatewayTestCase):
         """
         for kind, body in (
             ("profile_record", {"timezone": "Asia/Taipei"}),
-            ("availability_record", {"recurring": {"available_days": ["mon", "wed", "fri"]}}),
+            ("availability_record", {"recurring": {"basis": "athlete_stated", "available_days": ["mon", "wed", "fri"]}}),
             (
                 "strength_report",
                 {"exercise": "bench press", "sets": [{"reps": 5, "weight_kg": 60}]},
@@ -687,7 +687,7 @@ class SharedVolumeLowWaterTests(OwnerDataTestCase):
         with self.volume(free_bytes=self.NEARLY_FULL):
             status, payload = self.route(
                 "availability_record",
-                body={"recurring": {"available_days": ["tue", "thu"]}},
+                body={"recurring": {"basis": "athlete_stated", "available_days": ["tue", "thu"]}},
                 token=TOKEN_A,
             )
 
@@ -714,7 +714,7 @@ class SharedVolumeLowWaterTests(OwnerDataTestCase):
         with self.volume(free_bytes=store.VOLUME_LOW_WATER_BYTES):
             status, payload = self.route(
                 "availability_record",
-                body={"recurring": {"available_days": ["tue", "thu"]}},
+                body={"recurring": {"basis": "athlete_stated", "available_days": ["tue", "thu"]}},
                 token=TOKEN_A,
             )
 
@@ -726,7 +726,7 @@ class SharedVolumeLowWaterTests(OwnerDataTestCase):
         with self.volume(free_bytes=None):
             status, payload = self.route(
                 "availability_record",
-                body={"recurring": {"available_days": ["tue", "thu"]}},
+                body={"recurring": {"basis": "athlete_stated", "available_days": ["tue", "thu"]}},
                 token=TOKEN_A,
             )
 

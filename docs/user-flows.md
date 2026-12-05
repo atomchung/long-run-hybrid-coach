@@ -164,8 +164,8 @@ about something else, or an athlete who changes direction mid-conversation, cost
 call and never a restart. Nothing about this limits what the coach may consider or
 recommend, and the athlete is never asked to choose a mode.
 
-What that is worth, measured: a heavy account's whole CoachContext is 63,782 characters,
-a day-and-week read 34,862, and correcting something the athlete stated 11,192. The
+What that is worth, measured: a heavy account's whole CoachContext is 64,521 characters,
+a day-and-week read 40,467, and correcting something the athlete stated 11,192. The
 ceiling is the point — a single result too large for a client to accept is a turn that
 does not happen at all.
 
@@ -226,7 +226,7 @@ What each layer *refuses* is the load-bearing half.
 ### The same sentence, four answers
 
 [`evals/cases/`](../evals/cases) is where those stop being principles and start being
-executable. Fifty-six cases carrying all five coaching modes, each naming the evidence
+executable. Sixty-three cases carrying all five coaching modes, each naming the evidence
 fields it reads and what the answer must state. The modes and the layers above are close
 but not one-to-one — eval cases still name a first plan `plan_cycle` even though
 `init_store` writes no DecisionEvent, and a cycle review writes `review_cycle` — and
@@ -258,9 +258,10 @@ stored, is in
 | The athlete says | It goes to |
 | --- | --- |
 | where they are, which language | `recordAthleteProfile` |
-| which days they can train | `recordAthleteAvailability` |
+| which days they can train, about how much time a week, which sports | `recordAthleteAvailability` (`recurring`; a week's change is `week`) |
 | an aim past this cycle | `recordLongTermGoal` |
-| a habit — "Friday is my quality day" | `recordTrainingPreference` |
+| something to plan around for a while — a break, travel, a busy stretch, a stretch of doing less, "log body part, not load" | `recordTrainingPreference` (a note with a start day and a review day) |
+| pain or a symptom today | `startCoachSession`'s `red_flags` |
 | sets they lifted | `recordStrengthExecution` |
 | a planned strength session was done | `confirmPrescribedStrength` |
 | a weight or body fat reading | `recordBodyMeasurement` |
@@ -294,11 +295,11 @@ to have something to confirm is worse than answering.
 
 ## Delivery, withdrawal, and two independent axes
 
-Every session in the week reaches the calendar — running and strength alike. What differs
-is how much structure each can carry: a run is an executable workout the watch can follow,
-a strength session is a titled calendar entry carrying its prescription as text. The
-product never implies it sent a structure it did not build, so a strength read-back that
-contains one fails closed.
+Every session in the week reaches the calendar except rest, which is never sent: an empty
+day is the rest day. What differs is how much structure each can carry: a run is an
+executable workout the watch can follow, every other sport is a titled calendar entry
+carrying its prescription as text. The product never implies it sent a structure it did
+not build, so a calendar entry's read-back that contains one fails closed.
 
 Withdrawal is the same gate in the other direction, for a delivered workout the current
 plan no longer describes. Only events this product wrote are ever removed, and a past

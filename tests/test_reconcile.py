@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest import mock
 
 from tests import fit_fixtures
+from tests.test_intervals_source import EMPTY_PACE_CURVES
 from garmin_coach_loop.context_builder import (
     ALL_DAYS,
     DEFAULT_SESSION_MINUTES,
@@ -63,6 +64,7 @@ def make_context() -> dict:
         "maintenance_goal": plan["cycle"]["maintenance_adaptation"],
         "measurement_protocol": plan["goal"]["measurement_protocol"],
         "measurement": plan["goal"].get("measurement") or None,
+        "serves": plan["goal"].get("serves"),
     }
     context["measurement_evidence"] = None
     context["athlete_baseline"] = copy.deepcopy(plan["athlete_baseline"])
@@ -918,6 +920,8 @@ class TrailRunEndToEndReconciliationTests(unittest.TestCase):
                 return json.dumps([]).encode("utf-8")
             if request.full_url.endswith("/sport-settings"):
                 return json.dumps([]).encode("utf-8")
+            if "/pace-curves?" in request.full_url:
+                return json.dumps(EMPTY_PACE_CURVES).encode("utf-8")
             raise AssertionError(f"unexpected intervals.icu URL in test: {request.full_url}")
 
         return fetch

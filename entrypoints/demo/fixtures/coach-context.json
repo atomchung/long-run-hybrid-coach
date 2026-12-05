@@ -54,7 +54,8 @@
       "reference_session_id": "run-measure-ref",
       "measurement_week_start": "2026-09-14",
       "compare": "Same measured 10K loop at the same effort; compare elapsed time and average heart rate"
-    }
+    },
+    "serves": null
   },
   "review_frame": {
     "week_start": "2026-09-07",
@@ -1240,18 +1241,29 @@
       }
     ]
   },
-  "training_preferences": {
+  "training_habits": {
+    "days": null,
+    "weekly_hours": null,
+    "sports": null
+  },
+  "training_notes": {
     "source": "athlete_reported",
-    "preferences": [
-      {
-        "topic": "quality day",
-        "statement": "I like the hard run early in the week.",
-        "recorded_at": "2026-08-24T09:02:00+08:00"
-      },
+    "notes": [
       {
         "topic": "strength",
         "statement": "I want to keep lifting at least once a week.",
-        "recorded_at": "2026-08-24T09:03:00+08:00"
+        "starts_on": "2026-08-24",
+        "review_on": null,
+        "recorded_at": "2026-08-24T09:03:00+08:00",
+        "review_due": false
+      },
+      {
+        "topic": "quality day",
+        "statement": "I like the hard run early in the week.",
+        "starts_on": "2026-08-24",
+        "review_on": null,
+        "recorded_at": "2026-08-24T09:02:00+08:00",
+        "review_due": false
       }
     ]
   },

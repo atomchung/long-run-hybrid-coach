@@ -270,6 +270,7 @@ def _session(tool: mcp_transport.Tool) -> mcp_transport.Tool:
 
 
 def _prepare_decision(tool: mcp_transport.Tool) -> mcp_transport.Tool:
+    text = _once(tool.description, "Report current symptoms in red_flags. ", "")
     schema = copy.deepcopy(tool.input_schema)
     properties = schema["properties"]
     _drop(properties, *_EXCLUDED_FIELDS["decision_prepare"])
@@ -280,7 +281,11 @@ def _prepare_decision(tool: mcp_transport.Tool) -> mcp_transport.Tool:
     field["description"] = _once(
         field["description"], "recovery_trends.hrv or recent_actuals", "recent_actuals"
     )
-    return dataclasses.replace(tool, input_schema=schema)
+    # The week-intent description (issue #602) reaches the full product only. The Plugin's
+    # catalogue is the reviewed one and moves with a Plugin release, not with the full
+    # product's (AGENTS.md "Version numbers").
+    _drop(change["week"]["properties"]["intent"], "description")
+    return dataclasses.replace(tool, description=text, input_schema=schema)
 
 
 def _subjective_state(tool: mcp_transport.Tool) -> mcp_transport.Tool:
@@ -348,7 +353,19 @@ def _long_term_goal(tool: mcp_transport.Tool) -> mcp_transport.Tool:
     return dataclasses.replace(tool, description=text, input_schema=schema)
 
 
+def _training_note(tool: mcp_transport.Tool) -> mcp_transport.Tool:
+    # Without red_flags there is no symptom path to point at; what a note is stays.
+    text = _once(
+        tool.description,
+        "Pain or a symptom today goes to startCoachSession's red_flags; a note holds an "
+        "arrangement the athlete plans around.",
+        "A note holds an arrangement the athlete plans around.",
+    )
+    return dataclasses.replace(tool, description=text)
+
+
 _TOOL_EDITS: dict[str, Callable[[mcp_transport.Tool], mcp_transport.Tool]] = {
+    "recordTrainingPreference": _training_note,
     "startCoachSession": _session,
     "prepareCoachDecision": _prepare_decision,
     "applyCoachDecision": _apply_decision,
@@ -403,7 +420,7 @@ def instructions_without_health(text: str) -> str:
     )
 
 
-_BODY_COMPOSITION_HEADING = "\n\n## Body composition is a lens, not a target\n"
+_BODY_COMPOSITION_HEADING = "\n\n## Body composition goals and trends\n"
 
 
 def judgment_without_health(text: str) -> str:

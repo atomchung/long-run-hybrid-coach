@@ -1,4 +1,6 @@
 import Toybox.Lang;
+import Toybox.Time;
+import Toybox.Time.Gregorian;
 
 // What the field shows, worked out from Activity.Info. Nothing here draws, so the on-device
 // tests can check it without a screen.
@@ -34,6 +36,15 @@ module RunMath {
             return h.format("%d") + ":" + m.format("%02d") + ":" + sec.format("%02d");
         }
         return m.format("%d") + ":" + sec.format("%02d");
+    }
+
+    // Epoch seconds as the watch's local HH:MM, or "--:--" for none.
+    function wallClock(seconds) {
+        if (!(seconds instanceof Lang.Number)) {
+            return "--:--";
+        }
+        var info = Gregorian.info(new Time.Moment(seconds), Time.FORMAT_SHORT);
+        return info.hour.format("%02d") + ":" + info.min.format("%02d");
     }
 
     // Seconds per kilometre or mile as m:ss; "--:--" when not moving or slower than 99:59.
@@ -82,6 +93,25 @@ module RunMath {
             return (flagAhead > FLAG_NEAR) ? :ahead : :down;
         }
         return :rest;
+    }
+
+    // The account address as the two lines the field shows it on: what comes before the last
+    // "@", then the "@" and the domain. A value with no "@" in the middle stays one line.
+    function accountLines(value) as Lang.Array {
+        var at = null;
+        var rest = value;
+        var offset = 0;
+        var found = rest.find("@");
+        while (found != null) {
+            at = offset + found;
+            offset = at + 1;
+            rest = value.substring(offset, value.length());
+            found = rest.find("@");
+        }
+        if (at == null || at == 0 || at == value.length() - 1) {
+            return [value, null];
+        }
+        return [value.substring(0, at), value.substring(at, value.length())];
     }
 
     // Largest whole number not above value, for scroll positions that can be negative.
