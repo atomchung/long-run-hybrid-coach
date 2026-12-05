@@ -6079,6 +6079,12 @@ class CoachGateway:
         week = body.get("week")
         if recurring is None and week is None:
             raise _invalid("recurring, week, or both are required")
+        # Older MCP clients could send only days the athlete explicitly named.
+        # Keep that input valid while clients refresh their tool catalogue.
+        if isinstance(recurring, dict) and recurring and recurring.keys() <= {
+            "available_days", "unavailable_days",
+        }:
+            recurring = {**recurring, "basis": "athlete_stated"}
         return {
             "status": "passed",
             **self._envelope(),

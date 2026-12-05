@@ -10310,6 +10310,24 @@ class AthleteEvidenceRouteTests(GatewayTestCase):
         self.assertEqual("recurring", payload["effective_this_week"]["basis"])
         self.assertEqual("2026-08-10", payload["effective_this_week"]["week_start"])
 
+    def test_cached_availability_schema_still_records_athlete_stated_days(self):
+        status, payload = self.availability(
+            {"recurring": {"available_days": ["mon", "wed"], "unavailable_days": ["sun"]}}
+        )
+
+        self.assertEqual(200, status, payload)
+        self.assertEqual(["mon", "wed"], payload["recurring"]["available_days"])
+        self.assertEqual(["sun"], payload["recurring"]["unavailable_days"])
+        self.assertEqual("athlete_stated", payload["training_habits"]["days"]["basis"])
+
+    def test_new_habit_slots_still_require_explicit_basis(self):
+        status, payload = self.availability(
+            {"recurring": {"available_days": ["mon"], "sports": ["running"]}}
+        )
+
+        self.assertEqual(400, status, payload)
+        self.assertIn("recurring.basis", payload["detail"])
+
     def test_a_strength_report_is_stored_once_however_many_times_it_arrives(self):
         body = {
             "date": "2026-08-12",
