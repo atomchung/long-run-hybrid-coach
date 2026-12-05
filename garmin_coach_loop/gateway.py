@@ -450,11 +450,17 @@ WATCH_CODE_SETTING_WHERE = (
     f"turn on {WATCH_CODE_SETTING} in the field's settings, in the Connect IQ app (the "
     "watch, PacePal Run, Settings) or on the watch from Run's menu"
 )
+WATCH_PAGE_SETUP = (
+    "If PacePal Run is not already on a single-field data page in the watch's Run activity, "
+    "add it to one. A multi-field page shows only heart rate. "
+)
 WATCH_PASTE = (
     "Install the PacePal Run field from the Connect IQ app if it is not on the watch yet. "
-    "Then, in the Connect IQ app: the watch, PacePal Run, Settings; paste the code into "
+    + WATCH_PAGE_SETUP +
+    "In the Connect IQ app: the watch, PacePal Run, Settings; paste the code into "
     "Pairing code (配對代碼) and save. An unpaired field can pick it up without Run open. "
-    "To switch an existing pairing on a supported field, open Run before the next activity. The code works "
+    "Before starting the timer, open that page and wait for Full (the account label or "
+    "link icon on older builds). The code works "
     "once. Asked for again before a watch uses it, it is the same code, still ending 24 "
     "hours after it was first given. If the field shows \"no\" with the pasted code, it "
     "was not accepted: ask here for a new code and paste that one instead. The watch shows "
@@ -463,11 +469,13 @@ WATCH_PASTE = (
     "appears where pace, time and distance will be."
 )
 PLUGIN_WATCH_PASTE = (
-    "Use a PacePal Run version that supports Plugin codes. In Garmin Connect IQ, open "
+    "Install or update PacePal Run in Garmin Connect IQ to a version that supports Plugin codes. "
+    + WATCH_PAGE_SETUP +
+    "In Garmin Connect IQ, open "
     "PacePal Run settings, paste the complete code including P- into Pairing code and save. "
     "The code expires 24 hours after issue and can be redeemed once. The watch sends "
-    "subsequent runs only to this Plugin after pairing succeeds. When switching an existing "
-    "pairing, open Run before the next activity."
+    "subsequent runs only to this Plugin after pairing succeeds. Before starting the timer, "
+    "open that page and wait for Plugin."
 )
 WATCH_CODE_NOT_ACCEPTED = (
     "No pairing waits under this code for this account: mistyped, more than 10 minutes "

@@ -223,6 +223,8 @@ class PhonePairingTests(WatchGatewayTestCase):
         self.assertEqual(8, len(issued["code"]))
         self.assertEqual((WATCH_PASTE, WATCH_FIELD_SENDS, WATCH_RUN_KEPT, WATCH_STOP),
                          (issued["paste"], issued["sends"], issued["kept"], issued["stop"]))
+        self.assertIn("not already on a single-field data page", issued["paste"])
+        self.assertIn("wait for Full", issued["paste"])
         self.assertIn(label, issued["watch"])
         self.assertIn(email, issued["watch"])
         self.assertNotIn("api_version", issued)
@@ -558,6 +560,8 @@ class IndependentWatchTests(PluginWatchCase):
         self.assertEqual("code_issued", issued["status"])
         self.assertRegex(issued["code"], r"^P-[23456789ABCDEFGHJKMNPQRSTVWXYZ]{8}$")
         self.assertNotIn("Show pairing code on the watch", issued["paste"])
+        self.assertIn("not already on a single-field data page", issued["paste"])
+        self.assertIn("wait for Plugin", issued["paste"])
         self.assertIn("Plugin", issued["watch"])
         code = issued["code"][2:]
         self.assertEqual({"status": "invalid"}, full.redeem(code))
