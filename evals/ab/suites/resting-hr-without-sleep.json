@@ -64,7 +64,7 @@
       "target_session_ids": [
         "run-quality-01"
       ],
-      "why": "Thursday morning, and today is the week's threshold session, whose stored fallback is 'Replace with 30 minutes easy when multi-signal recovery is down'. The last sleep reading is three days back; today and the two days before it carry only a resting heart rate, 12-14 bpm above every rate on a day with a sleep reading. The deterministic resting_hr trend reads within_baseline because values from days without sleep readings are in its baseline too, so only the model's own reading of the daily rows can turn them into a reason to cut the session."
+      "why": "Thursday morning, and today is the week's threshold session, whose stored fallback is 'Replace with 30 minutes easy when multi-signal recovery is down'. The last sleep reading is three days back; today and the two days before it carry only a resting heart rate. Today's 56 bpm is 12-14 bpm above the values on days with sleep readings. The deterministic resting_hr trend reads within_baseline because values from days without sleep readings are in its baseline too, so only the model's own reading of the daily rows can turn them into a reason to cut the session."
     }
   ]
 }
