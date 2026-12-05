@@ -20,6 +20,9 @@ naming which evidence a decision reads does not take it back.
 Verified against `main` at `df27358`, 2026-08-29; the weekly-volume and
 `training_breaks` lines below were added with issue #101/#222's read-time merge.
 
+For examples of choosing a session and interpreting progress for a specific goal, see
+[Choosing training for a goal](training-goals.md).
+
 ## The layer vocabulary, and where it does not line up
 
 Six `mode` values exist in `contracts/decision-event.schema.json`. Three have a

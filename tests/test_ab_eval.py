@@ -840,7 +840,16 @@ class RunStoreTests(unittest.TestCase):
 
     def test_a_packet_never_says_which_arm_it_is(self):
         with tempfile.TemporaryDirectory() as tmp:
-            run_dir = self._run(tmp)
+            suite = copy.deepcopy(self.suite)
+            # The default live ID, "working", also occurs in ordinary coaching prose.
+            live = next(arm for arm in suite["arms"] if arm["source"] == "live")
+            live["arm_id"] = "live-arm-label-for-blinding-check"
+            suite_path = Path(tmp) / "suite.json"
+            suite_path.write_text(json.dumps(suite), encoding="utf-8")
+            run_dir = harness.create_run(
+                run_id="test-run", run_root=Path(tmp) / "runs",
+                turn_ids=["today"], suite_path=suite_path,
+            )
             manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
             arm_ids = [arm["arm_id"] for arm in manifest["arms"]]
             for entry in manifest["packets"]:

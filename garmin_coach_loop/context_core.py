@@ -263,6 +263,10 @@ class SourceDomain:
     # ``segment_execution`` because each session is aligned to its prescription rather
     # than the provider's grouping of every recent run.
     step_execution: dict[str, Any] | None = None
+    historical_interval_runs: dict[str, Any] | None = None
+    # Observed seconds per bpm, by activity id. The assembler uses the matched
+    # prescription to derive the ceiling comparison; the distribution stays private.
+    run_heart_rate_seconds: dict[str, dict[int, int]] | None = None
 
 
 # --------------------------------------------------------------------------------------
@@ -2896,6 +2900,30 @@ def _without_inapplicable_nulls(actual: dict[str, Any]) -> dict[str, Any]:
     return {key: value for key, value in actual.items() if key not in dropped}
 
 
+def _run_ceiling_evidence(
+    session: dict[str, Any], seconds_by_bpm: dict[int, int] | None,
+) -> dict[str, int | float] | None:
+    """Compare the whole recorded run to its one prescribed heart-rate ceiling."""
+    if not seconds_by_bpm or session.get("sport") != "running":
+        return None
+    plan = session.get("plan") or {}
+    steps = plan.get("steps") or []
+    if plan.get("kind") != "time_axis" or len(steps) != 1 or steps[0].get("kind") != "work":
+        return None
+    target = steps[0].get("target") or {}
+    bpm = target.get("ceiling_bpm")
+    if target.get("kind") != "hr_ceiling" or type(bpm) is not int or bpm < 1:
+        return None
+    above = sum(seconds for rate, seconds in seconds_by_bpm.items() if rate > bpm)
+    observed = sum(seconds_by_bpm.values())
+    return {
+        "bpm": bpm,
+        "seconds_above": above,
+        "observed_seconds": observed,
+        "percent_above": round(100 * above / observed, 1),
+    }
+
+
 def _actual_day_sports(recent_actuals: list[dict[str, Any]]) -> set[tuple[Any, Any]]:
     """The ``(date, sport)`` pairs the provider's actuals cover.
 
@@ -3339,6 +3367,19 @@ def assemble_context(
             recent_actuals, domain.recent_actuals, plan["plan_id"], denied_activity_matches
         )
 
+    sessions_by_id = {session["session_id"]: session for session in match_pool}
+    run_heart_rate_seconds = domain.run_heart_rate_seconds or {}
+    for actual in recent_actuals:
+        if actual.get("match_confidence") not in STRONG_ATTACHMENTS:
+            continue
+        session = sessions_by_id.get(actual.get("planned_session_id"))
+        if session is not None:
+            ceiling = _run_ceiling_evidence(
+                session, run_heart_rate_seconds.get(actual.get("activity_id"))
+            )
+            if ceiling is not None:
+                actual["hr_ceiling"] = ceiling
+
     # What this cycle prescribed, day by day, beside what came back for it. The plan holds
     # one week, so without the commit chain behind this the record resets every Monday:
     # neither "too many missed" nor "this load keeps not being finished" can be asked at
@@ -3423,6 +3464,13 @@ def assemble_context(
                 "average_hr": actual.get("average_hr"),
                 "subjective_feel": actual.get("subjective_feel"),
             }
+            if "max_hr" in actual:
+                activity["max_hr"] = actual["max_hr"]
+            ceiling = actual.get("hr_ceiling") if earlier is None else _run_ceiling_evidence(
+                session, run_heart_rate_seconds.get(actual.get("activity_id"))
+            )
+            if ceiling is not None:
+                activity["hr_ceiling"] = ceiling
             # A past week's activity keeps its numbers and drops its id (issue #240
             # §3): naming things at a review runs on session_id -- the join a reduced
             # recent_actuals row also carries via planned_session_id -- and the id of
@@ -3874,6 +3922,8 @@ def assemble_context(
         del context["best_efforts"]
     if session_assessments:
         context["session_assessments"] = session_assessments
+    if domain.historical_interval_runs is not None:
+        context["historical_interval_runs"] = domain.historical_interval_runs
     validation = validate_coach_context(context)
     if validation["status"] != "passed":
         # Bug guard: the builder above is expected to always produce a valid context, but

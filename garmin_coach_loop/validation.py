@@ -1337,6 +1337,27 @@ def _validate_segment_execution(value: Any, field: str, errors: list[str]) -> No
         _validate_segment_execution_activity(raw, f"{field}.activities[{index}]", errors)
 
 
+def _validate_activity_heart_rate(activity: dict[str, Any], field: str, errors: list[str]) -> None:
+    if "max_hr" in activity:
+        _integer(activity["max_hr"], f"{field}.max_hr", errors, minimum=1)
+    if "hr_ceiling" not in activity:
+        return
+    field = f"{field}.hr_ceiling"
+    reading = _mapping(activity["hr_ceiling"], field, errors)
+    _keys(reading, field, ("bpm", "seconds_above", "observed_seconds", "percent_above"), errors)
+    above = reading.get("seconds_above")
+    observed = reading.get("observed_seconds")
+    _integer(reading.get("bpm"), f"{field}.bpm", errors, minimum=1)
+    _integer(above, f"{field}.seconds_above", errors, minimum=0)
+    _integer(observed, f"{field}.observed_seconds", errors, minimum=1)
+    percent = reading.get("percent_above")
+    _number(percent, f"{field}.percent_above", errors)
+    if type(percent) in (int, float) and not 0 <= percent <= 100:
+        errors.append(f"{field}.percent_above must be between 0 and 100")
+    if type(above) is int and type(observed) is int and above > observed:
+        errors.append(f"{field}.seconds_above cannot exceed observed_seconds")
+
+
 def _validate_run_drift_end(value: Any, field: str, errors: list[str]) -> None:
     end = _mapping(value, field, errors)
     _keys(end, field, RUN_DRIFT_END_FIELDS[:1], errors, optional=frozenset(RUN_DRIFT_END_FIELDS[1:]))
@@ -2047,6 +2068,46 @@ BEST_EFFORT_ROW_FIELDS = (
 )
 
 
+def _validate_historical_interval_runs(value: Any, errors: list[str]) -> None:
+    field = "context.historical_interval_runs"
+    block = _mapping(value, field, errors)
+    counts = ("candidates", "inspected", "usable")
+    _keys(block, field, ("source", "window_start", "window_end", *counts,
+                         "partial", "latest_observed", "longest_format_repeated_on_separate_dates",
+                         "longest_single_bout_session"), errors)
+    _nonempty(block.get("source"), f"{field}.source", errors)
+    for name in ("window_start", "window_end"):
+        _date(block.get(name), f"{field}.{name}", errors)
+    for name in counts:
+        _integer(block.get(name), f"{field}.{name}", errors)
+    if not isinstance(block.get("partial"), bool):
+        errors.append(f"{field}.partial must be boolean")
+    pair = "longest_format_repeated_on_separate_dates"
+    repeated = _list(block.get(pair), f"{field}.{pair}", errors)
+    if len(repeated) not in (0, 2):
+        errors.append(f"{field}.{pair} must be empty or hold two sessions")
+    rows = [("latest_observed", block.get("latest_observed"))]
+    if block.get("longest_single_bout_session") is not None:
+        rows.append(("longest_single_bout_session", block["longest_single_bout_session"]))
+    rows.extend((f"{pair}[{i}]", row) for i, row in enumerate(repeated))
+    for key, item in rows:
+        path = f"{field}.{key}"
+        row = _mapping(item, path, errors)
+        ranges = ("work_moving_sec", "recovery_moving_sec", "pace_sec_per_km")
+        _keys(row, path, ("date", "activity_id", "reps", "recorded_indoors", *ranges),
+              errors)
+        _date(row.get("date"), f"{path}.date", errors)
+        _nonempty(row.get("activity_id"), f"{path}.activity_id", errors)
+        _integer(row.get("reps"), f"{path}.reps", errors, minimum=2)
+        _bool_or_null(row.get("recorded_indoors"), f"{path}.recorded_indoors", errors)
+        for name in ranges:
+            span = _list(row.get(name), f"{path}.{name}", errors)
+            if len(span) != 2:
+                errors.append(f"{path}.{name} must hold a minimum and maximum")
+            for number in span:
+                _integer(number, f"{path}.{name}", errors, minimum=1)
+
+
 def _validate_best_efforts(value: Any, field: str, errors: list[str]) -> None:
     """The provider's fastest continuous efforts at a few distances, or ``null`` when the
     read failed (issue #563).
@@ -2219,6 +2280,7 @@ def validate_coach_context(context: dict[str, Any]) -> dict[str, Any]:
             "evidence_expectations",
             "other_activities",
             "best_efforts",
+            "historical_interval_runs",
             "week_edges",
             "session_assessments",
         ),
@@ -2469,6 +2531,8 @@ def validate_coach_context(context: dict[str, Any]) -> dict[str, Any]:
         "distance_km",
         "average_pace_sec_per_km",
         "average_hr",
+        "max_hr",
+        "hr_ceiling",
         # The athlete's own name for a strength session, straight from the provider
         # ("chest day"). Optional because only a provider that carries one emits it,
         # and a source without it is not thereby wrong.
@@ -2541,6 +2605,7 @@ def validate_coach_context(context: dict[str, Any]) -> dict[str, Any]:
             minimum=1,
         )
         _number_or_null(actual.get("average_hr"), f"{field}.average_hr", errors, minimum=1)
+        _validate_activity_heart_rate(actual, field, errors)
         _string_or_null(actual.get("session_label"), f"{field}.session_label", errors)
         _bool_or_null(actual.get("recorded_indoors"), f"{field}.recorded_indoors", errors)
         _enum(actual.get("completion"), f"{field}.completion", {"completed", "partial", "skipped"}, errors)
@@ -2634,6 +2699,8 @@ def validate_coach_context(context: dict[str, Any]) -> dict[str, Any]:
         "subjective_feel",
         "session_label",
         "recorded_indoors",
+        "max_hr",
+        "hr_ceiling",
     )
     for index, raw in enumerate(cycle_sessions):
         field = f"context.cycle_sessions[{index}]"
@@ -2734,6 +2801,7 @@ def validate_coach_context(context: dict[str, Any]) -> dict[str, Any]:
             minimum=1,
         )
         _number_or_null(activity.get("average_hr"), f"{field}.activity.average_hr", errors, minimum=1)
+        _validate_activity_heart_rate(activity, f"{field}.activity", errors)
         _number_or_null(
             activity.get("elevation_gain_m"), f"{field}.activity.elevation_gain_m", errors, minimum=0
         )
@@ -2778,6 +2846,8 @@ def validate_coach_context(context: dict[str, Any]) -> dict[str, Any]:
     _validate_other_activities(
         context.get("other_activities"), "context.other_activities", errors
     )
+    if "historical_interval_runs" in context:
+        _validate_historical_interval_runs(context["historical_interval_runs"], errors)
     _validate_best_efforts(context.get("best_efforts"), "context.best_efforts", errors)
     _validate_evidence_expectations(
         context.get("evidence_expectations"), "context.evidence_expectations", errors

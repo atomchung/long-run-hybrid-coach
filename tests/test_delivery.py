@@ -1580,6 +1580,46 @@ class ComposedSessionTitleTests(unittest.TestCase):
         self.assertEqual("爬坡跑 8x1分 50分", session_title(session, "zh-Hant"))
         self.assertEqual("Hills 8x1min 50 min", session_title(session, "en"))
 
+    def test_split_interval_set_shows_the_executed_sequence_in_both_languages(self):
+        jog = dict(_step(seconds=120), name="Jog")
+        for target in (
+            {"kind": "open"},
+            {"kind": "pace", "unit": "sec_per_km",
+             "low_seconds_per_km": 295, "high_seconds_per_km": 305},
+        ):
+            fast = dict(_step(seconds=180), name="快跑", target=target)
+            for name in ("快跑", "快跑（第 4 趟）", "第四趟快跑", "Fast (final rep)", "快跑後放鬆"):
+                standalone = dict(fast, name=name)
+                for main, zh, en in (
+                    ([_repeat(3, fast, jog), standalone],
+                     "3x(3分+2分)+3分", "3x(3min+2min)+3min"),
+                    ([standalone, _repeat(3, jog, fast)],
+                     "3分+3x(2分+3分)", "3min+3x(2min+3min)"),
+                ):
+                    with self.subTest(name=name, main=main):
+                        session = _run("interval_run", 38, _step(seconds=600), *main, _step(seconds=600))
+                        self.assertEqual(f"間歇跑 {zh} 38分", session_title(session, "zh-Hant"))
+                        self.assertEqual(f"Intervals {en} 38 min", session_title(session, "en"))
+
+    def test_recovery_jog_before_intervals_does_not_become_the_main_set(self):
+        jog = dict(_step(seconds=120), name="Jog")
+        fast = dict(_step(seconds=180), name="Fast")
+        session = _run("interval_run", 42, _step(seconds=600), jog,
+                       _repeat(4, fast, jog), _step(seconds=600))
+        self.assertEqual("間歇跑 2分+4x(3分+2分) 42分", session_title(session, "zh-Hant"))
+
+    def test_matching_steps_on_both_ends_remain_in_their_prescribed_order(self):
+        jog, fast = _step(seconds=120), _step(meters=800)
+        session = _run("interval_run", 40, jog, _repeat(3, fast, jog), fast)
+        self.assertEqual("Intervals 2min+3x(800m+2min)+800m 40 min", session_title(session, "en"))
+
+    def test_an_adjacent_bout_with_another_target_stays_separate(self):
+        fast = _step(seconds=180)
+        jog = _step(seconds=120)
+        other = dict(fast, target={"kind": "hr_ceiling", "ceiling_bpm": 140})
+        session = _run("interval_run", 22, _repeat(3, fast, jog), other)
+        self.assertEqual("Intervals 3x3min 22 min", session_title(session, "en"))
+
     def test_a_run_with_no_repeat_states_only_its_minutes(self):
         session = _run("tempo_run", 30, _step(seconds=600), _step(seconds=1200))
         self.assertEqual("節奏跑 30分", session_title(session, "zh-Hant"))

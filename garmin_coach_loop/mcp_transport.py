@@ -348,8 +348,8 @@ _SESSION_PLAN: dict[str, Any] = {
         {
             "type": "object",
             "description": (
-                "What the watch executes for a running session. One target kind per "
-                "session -- never mix pace and heart rate."
+                "The watch runs every listed step. Put the base workout here and describe "
+                "optional extra work alongside the preview. Use pace or heart rate per session."
             ),
             "required": ["kind", "steps"],
             "properties": {
@@ -798,6 +798,34 @@ _COACH_CHANGE_REQUEST: dict[str, Any] = {
                         "first days of the week after it."
                     ),
                 },
+            },
+        },
+    },
+}
+
+# The common properties still describe both operations. Without a plan_id, the
+# preview starts a plan and the conditional schema requires the fields that
+# cannot be inherited from an existing plan.
+_FIRST_PLAN_CHANGE_REQUIREMENTS: dict[str, Any] = {
+    "required": ["summary", "evidence", "goal", "cycle", "week", "sessions"],
+    "properties": {
+        "decision_scope": {"enum": ["cycle"]},
+        "cycle": {
+            "required": [
+                "start", "primary_adaptation", "planned_evidence",
+                "adjust_conditions", "stop_conditions", "outlook",
+            ],
+            "properties": {"outlook": {"minItems": 3}},
+        },
+        "week": {"required": ["intent"]},
+        "sessions": {
+            "minItems": 1,
+            "items": {
+                "required": [
+                    "sport", "scheduled_date", "purpose", "adaptation", "body_stress",
+                    "cost", "priority", "planned_minutes", "plan", "fallback",
+                ],
+                "properties": {"operation": {"enum": ["add"]}},
             },
         },
     },
@@ -1764,8 +1792,9 @@ TOOLS: tuple[Tool, ...] = (
                         "What this turn is reading for, from the athlete's own question "
                         "-- name as many as it needs. today: what to train today. week: "
                         "plan or review a week. cycle: reassess the 28-day direction. "
-                        "strength: lifting. session_detail: why comparable sessions went "
-                        "the way they did. recovery: sleep, HRV, resting heart rate. "
+                        "strength: lifting. session_detail: timed steps and peak heart rate "
+                        "when recorded. Drift compares each signal's first and last third "
+                        "of samples. recovery: sleep, HRV, resting heart rate. "
                         "history: months rather than weeks. records: what the athlete "
                         "stated themselves. \"all\" is every group.\n\n"
                         "This only decides what comes back first. It never limits what "
@@ -3142,8 +3171,21 @@ TOOLS: tuple[Tool, ...] = (
             "already delivered. "
             "When preview.calendar_delivery is present it carries target_account: name "
             "that account, email first, in the same confirmation. "
-            "After a fresh coaching read returned no_plan_state, send only "
-            "change_request, with every session carrying operation \"add\"."
+            "First plan after no_plan_state: omit plan_id and context. Report current "
+            "symptoms in red_flags. Use this change_request shape:\n"
+            "{decision_scope: cycle, summary, evidence: [{field, observation}], "
+            "goal: {outcome, measurement_protocol}, cycle: {start, primary_adaptation, "
+            "planned_evidence, adjust_conditions, stop_conditions, outlook: "
+            "three [{week_start, intent, key_sessions, relation_to_primary}]}, week: {intent}, "
+            "sessions: [{operation: add, sport, scheduled_date, purpose, adaptation, "
+            "body_stress, cost, priority, planned_minutes, plan, fallback: {action, description}}]}. "
+            "Use body_stress lower/upper/full/systemic, cost easy/moderate/hard, "
+            "priority anchor/flexible/optional, and fallback action move/reduce/replace/rest. "
+            "Running plan: "
+            "{kind: time_axis, steps: [{kind: work, name, duration: {kind: time, seconds}, "
+            "target: {kind: open}}]}. Strength plan: {kind: movement_list, movements: "
+            "[{exercise, display_name, sets, reps, load_kg, assist_kg, load_basis}]}. "
+            "Use load_basis bodyweight/measured_baseline/pending_confirmation."
         ),
         input_schema={
             "type": "object",
@@ -3189,6 +3231,8 @@ TOOLS: tuple[Tool, ...] = (
                 },
                 "change_request": _COACH_CHANGE_REQUEST,
             },
+            "if": {"not": {"required": ["plan_id"]}},
+            "then": {"properties": {"change_request": _FIRST_PLAN_CHANGE_REQUIREMENTS}},
         },
     ),
     Tool(

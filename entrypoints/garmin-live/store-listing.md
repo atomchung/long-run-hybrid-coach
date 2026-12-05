@@ -1,19 +1,29 @@
 # Connect IQ Store listing
 
-The text and choices the developer dashboard asks for once an `.iq` validates. The beta and
-the store app use the same listing. The upload form shows image sizes only after an `.iq`
-validates, so the images below the text are added then. The
-icons, and `resources/drawables/launcher.png` (70 x 70, the largest launcher size among the
-listed watches; the resource compiler scales it down for the rest), come from
-`store_assets.py` beside the sprite generator.
+The English and Traditional Chinese descriptions below are for PacePal Run.
+The Connect IQ developer dashboard showed the following fields and limits after the
+beta package validated on 2026-11-28.
 
-- **Developer display name:** chosen in the dashboard; it may not contain spaces.
-- **App name:** PacePal Run
-- **Activity types:** Running.
-- **Requires payment:** no.
-- **Privacy policy:** https://paceandstaystrong.com/privacy.html#watch-field
-- **Support email (public):** the address on https://paceandstaystrong.com/support.html
+- **Title:** PacePal Run (PacePal Run Beta for the beta package). Each language had a
+  50-character title limit and a 4,000-character description limit.
+- **Developer display name:** the beta used `paceandstaystrong.com`. The dashboard
+  required a unique name without spaces and allowed changes under Settings.
+- **Category:** Running, with no subcategories. The beta selected the running activity
+  types: run, treadmill, street, trail, track, indoor, virtual, obstacle and ultra.
+- **Collects user data:** yes. **Privacy policy:** https://paceandstaystrong.com/privacy.html#watch-field
+- **ANT+ profiles:** none. **Region restrictions:** none. **Requires payment:** no.
+- **Public support email:** the address on https://paceandstaystrong.com/support.html
 - **Website:** https://paceandstaystrong.com
+- **Cover image:** required, 500 × 500, JPG, GIF or PNG under 300 KB.
+- **Screenshots:** at least one, each under 150 KB. Use the running screen from the simulator
+  (`build.py --demo`). The November beta upload used the cover image as a placeholder.
+- **Optional media:** 1440 × 720 hero image under 2048 KB, 128 × 128 on-device store
+  icons with a reduced palette, and a YouTube or Vimeo preview video.
+- **Beta upload choices:** review notifications on, automatic support for new compatible
+  devices off.
+
+The watch launcher is `resources/drawables/launcher.png` (70 × 70; the resource compiler
+scales it for smaller launcher sizes).
 
 ## Description (English)
 

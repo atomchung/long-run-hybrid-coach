@@ -419,7 +419,7 @@ def session_title(session: Any, language: str = DEFAULT_LANGUAGE) -> str | None:
     word when the session carries none; only running and strength sessions carry a label.
     Then come numbers the plan already holds, one space between each: for
     strength, the first movement and its measured load (``strength_title_suffix``); for
-    every other sport, the first repeat's count and rep duration and the session's
+    every other sport, the first repeated set and the session's
     ``planned_minutes``. The same kind of session reads the same way every week, and a
     stored ``plan.name`` never reaches the calendar.
 
@@ -478,20 +478,42 @@ def _title_duration_text(duration: Any, words: dict[str, str]) -> str:
     return words["title_duration_sec"].format(seconds=seconds)
 
 
+def _same_step_settings(step: Any, child: Any) -> bool:
+    """The same watch settings can describe a hard interval or a recovery jog."""
+    return (isinstance(step, dict) and isinstance(child, dict)
+            and step.get("kind") == child.get("kind") == "work"
+            and step.get("duration") == child.get("duration")
+            and step.get("target") == child.get("target"))
+
+
 def _repeat_title_text(plan: Any, words: dict[str, str]) -> str:
-    """``4x2分``: the first top-level repeat's count and its first step's duration."""
+    """Keep the first set compact. Show a split alternating set in execution order."""
     steps = plan.get("steps") if isinstance(plan, dict) else None
-    for step in steps if isinstance(steps, list) else []:
+    if not isinstance(steps, list):
+        return ""
+    for index, step in enumerate(steps):
         if not isinstance(step, dict) or step.get("kind") != "repeat":
             continue
         children = step.get("steps")
-        first = children[0] if isinstance(children, list) and children else None
-        duration = _title_duration_text(
-            first.get("duration") if isinstance(first, dict) else None, words
-        )
+        if not isinstance(children, list) or not children:
+            return ""
+        first = children[0]
+        duration = _title_duration_text(first.get("duration"), words) if isinstance(first, dict) else ""
         if not duration:
             return ""
-        return words["title_repeat"].format(count=step.get("repetitions"), duration=duration)
+        count = step.get("repetitions")
+        if len(children) == 2 and isinstance(children[1], dict):
+            second = children[1]
+            before = index > 0 and _same_step_settings(steps[index - 1], second)
+            after = index + 1 < len(steps) and _same_step_settings(steps[index + 1], first)
+            if before or after:
+                # B (A B)xN and A (B A)xN are the same shape. Neither the matching
+                # settings nor a free-text step name establishes which leg is hard.
+                other = _title_duration_text(second.get("duration"), words)
+                block = words["title_repeat"].format(count=count, duration=f"({duration}+{other})")
+                parts = ([other] if before else []) + [block] + ([duration] if after else [])
+                return "+".join(parts)
+        return words["title_repeat"].format(count=count, duration=duration)
     return ""
 
 

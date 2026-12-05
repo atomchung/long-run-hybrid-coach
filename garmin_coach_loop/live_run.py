@@ -10,7 +10,9 @@ to disk, and nothing here is read by a count, a plan match or a delivery.
 The one thing read the other way is the plan: the first accepted running sample of a
 session gets ``planned_steps`` on its receipt, the step count of today's delivered running
 workout, so the watch can tell when the last step is done. The caller supplies that read;
-this module only caches the answer for the session and writes nothing back.
+this module only caches the answer for the session and writes nothing back. A read also
+hands ``hand_off`` the context it just built, so the recap can say whether Intervals lists
+the same run yet; that too only reads.
 
 The summary is arithmetic over those samples. What a number means for this runner is the
 model's call; the only limits here are the ones that define a stop and a walk.
@@ -26,6 +28,7 @@ from collections import OrderedDict
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
+from zoneinfo import ZoneInfo
 
 
 SAMPLE_INTERVAL_SECONDS = 5
@@ -52,10 +55,24 @@ MAX_CLASSIFIED_GAP_SECONDS = 3 * SAMPLE_INTERVAL_SECONDS
 # As in the provider's run_drift: thirds of a shorter run differ by warm-up.
 MIN_THIRDS_SECONDS = 15 * 60
 SESSION_ID = re.compile(r"[A-Za-z0-9_-]{1,80}")
+SOURCE = "pacepal_run_watch_field"
 NOTE = (
-    f"Recorded during the run; held {RETENTION_SECONDS // 3600} h after last_sample_at. "
-    "Totals and plan matching use Intervals only, which may list this same run once synced."
+    "Sent by the PacePal Run data field on the athlete's watch during the run, every five "
+    "seconds through their phone, and readable as soon as the timer stops: until Intervals "
+    "lists this run it is the only record of it. Held "
+    f"{RETENTION_SECONDS // 3600} h after last_sample_at. Plan completion is matched from "
+    "Intervals only. state no_new_samples: the watch stopped sending without a pause or end "
+    "-- saved straight after stopping, or the phone lost the watch -- so last_sample_at is "
+    "the latest moment this record covers."
 )
+# A running watch sends every five seconds; silence this long is no longer a run in progress
+# that this record can vouch for.
+SILENT_AFTER_SECONDS = 30
+# How close an Intervals run must be to the watch's to be the same run, on the athlete's
+# own day: the two read one recording, so they differ by rounding and by how each counts a
+# stop, never by a different run's worth.
+SAME_RUN_MINUTES = (3.0, 0.10)
+SAME_RUN_KM = (0.3, 0.05)
 
 
 def watch_step_count(steps: list[dict[str, Any]]) -> int:
@@ -437,12 +454,16 @@ class LiveRunStore:
                 # A run the summary cannot be built from is still reported, without totals,
                 # rather than failing the whole Coach read it rides on.
                 summary = {}
+            age = round(current.age_at_arrival + elapsed)
+            state = latest["state"]
+            if state == "running" and age > SILENT_AFTER_SECONDS:
+                state = "no_new_samples"
             return {
-                "source": "garmin_watch",
+                "source": SOURCE,
                 "note": NOTE,
-                "state": latest["state"],
+                "state": state,
                 "last_sample_at": _iso(latest["observed_at"]),
-                "age_seconds": round(current.age_at_arrival + elapsed),
+                "age_seconds": age,
                 **summary,
             }
 
@@ -451,3 +472,78 @@ class LiveRunStore:
         with self._lock:
             self._expire(self._monotonic())
             self._owners.pop(owner_id, None)
+
+
+def _close(watch: float, provider: Any, floor: float, share: float) -> bool:
+    if isinstance(provider, bool) or not isinstance(provider, (int, float)):
+        return False
+    return abs(watch - provider) <= max(floor, share * watch)
+
+
+def _local_start(recap: dict[str, Any], timezone_name: Any) -> dt.datetime | None:
+    started = recap.get("started_at")
+    if not isinstance(started, str) or not isinstance(timezone_name, str):
+        return None
+    try:
+        moment = dt.datetime.fromisoformat(started.replace("Z", "+00:00"))
+        return moment.astimezone(ZoneInfo(timezone_name))
+    except (ValueError, KeyError, OSError):
+        return None
+
+
+def hand_off(recap: dict[str, Any] | None, context: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The watch run as one read should carry it, given the context that read was built from.
+
+    One run reaches the model from one source at a time. Once Intervals lists the same run
+    -- the athlete's same day, a moving time and distance within rounding of the watch's --
+    the watch's copy shrinks to the line naming that activity, because Intervals reads the
+    watch's own recording whole and two sets of totals for one run invite mixing them.
+    Before then the watch's copy is the only record, and a leading ``latest_run`` line says
+    so in words, with the date of the latest run Intervals does hold, so neither "wait for
+    the sync" nor a review of the previous run reads as the answer.
+
+    Unknown stays unknown: no context built by this read, an activity read that was not
+    fresh, a run whose start, time and distance cannot be compared, or more than one run
+    that could be it -- each returns the watch's copy whole, with ``in_intervals:
+    "unknown"`` and no line claiming either way.
+    """
+    if recap is None:
+        return None
+    unknown = {**recap, "in_intervals": "unknown"}
+    if not isinstance(context, dict):
+        return unknown
+    freshness = context.get("freshness")
+    if not isinstance(freshness, dict) or freshness.get("activities") != "fresh":
+        return unknown
+    start = _local_start(recap, context.get("timezone"))
+    minutes = recap.get("moving_minutes")
+    km = recap.get("distance_km")
+    if start is None or not isinstance(minutes, (int, float)):
+        return unknown
+    runs = [row for row in context.get("recent_actuals") or []
+            if isinstance(row, dict) and row.get("sport") == "running"]
+    day = start.date().isoformat()
+    same = [
+        row for row in runs
+        if row.get("date") == day
+        and _close(minutes, row.get("duration_minutes"), *SAME_RUN_MINUTES)
+        and (km is None or row.get("distance_km") is None
+             or _close(km, row.get("distance_km"), *SAME_RUN_KM))
+    ]
+    if len(same) > 1:
+        return unknown
+    if same:
+        return {
+            "source": SOURCE,
+            "started_at": recap.get("started_at"),
+            "in_intervals": same[0].get("activity_id"),
+            "note": "The same run Intervals lists under in_intervals; read it there.",
+        }
+    dates = sorted((row["date"] for row in runs if isinstance(row.get("date"), str)), reverse=True)
+    latest = (f"Intervals' latest run is {dates[0]}, not this one."
+              if dates else "Intervals lists no run in the read window.")
+    line = (f"Latest run: started {start.strftime('%Y-%m-%d %H:%M')} ({context['timezone']}), "
+            f"recorded by PacePal Run only; Intervals has not listed it yet. {latest} "
+            "The plan matches this run only once Intervals lists it.")
+    return {"latest_run": line, **recap, "in_intervals": "not_yet"}
+

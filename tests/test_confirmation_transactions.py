@@ -513,6 +513,42 @@ class WarmPlanPublicFlowTests(PublicFlowCase):
         self.assertEqual(preview_row["after"]["prescription"], replaced["prescription"])
         self.assertEqual(preview_row["after"]["planned_minutes"], replaced["planned_minutes"])
 
+    def test_four_paced_bouts_survive_preview_confirmation_and_calendar_delivery(self):
+        fixture = Path(__file__).resolve().parents[1] / "evals/baselines/interval-pace-followup.json"
+        exchange = json.loads(fixture.read_text())
+        answer = exchange["authored_fields"]["steady-pace"]
+        self.assertIn("4 × 3", exchange["previous_coach_message"]["steady-pace"])
+        plan = answer["plan"]
+        plan["steps"][-2]["name"] = "第四趟快跑"
+        change = copy.deepcopy(WEEKLY_CHANGE)
+        change["sessions"][0].update(
+            label="interval_run", purpose="四趟三分鐘快跑", adaptation="vo2", cost="hard",
+            priority="anchor", plan=plan, planned_minutes=38, coach_note=answer["coach_note"],
+        )
+        state = self.tool("startCoachSession", {"all_clear": True})
+        prepared = self.tool("prepareCoachDecision", {
+            "plan_id": state["plan_state"]["plan_id"], "plan_version": state["plan_state"]["plan_version"],
+            "context": {"context_id": state["context"]["context_id"]},
+            "publish_new_workouts": True, "change_request": change,
+        })
+        self.assertTrue(prepared["confirmation_required"])
+        workout = next(row for row in prepared["preview"]["calendar_delivery"]["workouts"]
+                       if row["session_id"] == "run-quality-01")
+        self.assertEqual("間歇跑 3x(3分+2分)+3分 38分", workout["workout"]["name"])
+        self.assertEqual(plan["steps"], workout["workout"]["steps"])
+        self.assertFalse(self.fake.bulk_calls)
+        self.assertEqual(self.before["version"], read_current_plan(self.state_dir)["current_plan"]["version"])
+
+        applied = self.tool("applyCoachDecision", apply_from_prepare(prepared))
+        self.assertEqual("passed", applied["status"], applied)
+        stored = read_current_plan(self.state_dir)["current_plan"]
+        prescribed = next(s for s in stored["week"]["sessions"] if s["session_id"] == "run-quality-01")
+        self.assertEqual(plan, prescribed["plan"])
+        event = next(e for e in self.fake.bulk_calls if e["name"] == workout["workout"]["name"])
+        self.assertEqual(workout["delivered_description"], event["description"])
+        self.assertIn("3x\n- 快跑 3m 4:55-5:05/km Pace", event["description"])
+        self.assertIn("第四趟快跑 3m 4:55-5:05/km Pace", event["description"])
+
     def test_warm_effect_and_event_commit_without_a_new_projection(self):
         prepared = self.prepare_week_change()
         effect = copy.deepcopy(retained_transaction(self.gateway, self.owner_id, prepared["proposal"])["effect"])

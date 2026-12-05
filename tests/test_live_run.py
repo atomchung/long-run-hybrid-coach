@@ -1,11 +1,16 @@
 """Synthetic watch samples. No provider, network, disk store, or wall-clock sleeps."""
 import concurrent.futures
 import itertools
+import json
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from garmin_coach_loop import live_run
 from garmin_coach_loop.live_run import LiveRunStore, RETENTION_SECONDS
+
+CONTRACT = json.loads((Path(__file__).resolve().parents[1] / "contracts" / "watch-run.schema.json")
+                      .read_text(encoding="utf-8"))
 
 
 class WatchRun:
@@ -84,11 +89,26 @@ class LiveRunTest(unittest.TestCase):
         self.watch.control("ended")
         self.advance(30)
         recap = self.watch.recap()
-        self.assertEqual("garmin_watch", recap["source"])
+        self.assertEqual("pacepal_run_watch_field", recap["source"])
         self.assertIn("24 h after last_sample_at", recap["note"])
-        self.assertIn("Intervals", recap["note"])
+        self.assertIn("PacePal Run", recap["note"])
+        self.assertIn("only record", recap["note"])
         self.assertEqual(("ended", "2027-01-15T08:00:00Z", "2027-01-15T08:01:01Z", 30),
                          (recap["state"], recap["started_at"], recap["last_sample_at"], recap["age_seconds"]))
+
+    def test_a_run_that_went_quiet_is_not_reported_as_running(self):
+        """A save straight after stopping can cancel the pause in flight; the record then
+        says when it last heard, not that the run is still going."""
+        self.watch.run_for(1)
+        self.advance(30)
+        self.assertEqual("running", self.watch.recap()["state"])
+        self.advance(1)
+        quiet = self.watch.recap()
+        self.assertEqual(("no_new_samples", 31), (quiet["state"], quiet["age_seconds"]))
+        self.assertIn("no_new_samples", quiet["note"])
+        self.watch.control("paused")
+        self.advance(120)
+        self.assertEqual("paused", self.watch.recap()["state"])
 
     def test_age_includes_travel_time_even_after_server_clock_moves_back(self):
         self.store.ingest("a", self.sample(observed_at=self.watch.wall - 12))
@@ -380,6 +400,101 @@ def session(day="2026-08-13", *, sport="running", state="intervals_accepted", ki
 
 def plan_of(*sessions):
     return {"week": {"sessions": list(sessions)}}
+
+
+def intervals_run(activity_id, date, minutes=20, km=3.36, sport="running"):
+    return {"activity_id": activity_id, "date": date, "sport": sport,
+            "duration_minutes": minutes, "distance_km": km}
+
+
+def built(*actuals, timezone="Asia/Taipei", activities="fresh"):
+    return {"timezone": timezone, "freshness": {"activities": activities},
+            "recent_actuals": list(actuals)}
+
+
+class HandOffTest(unittest.TestCase):
+    """One run reaches the model from one source: the watch until Intervals lists it."""
+
+    def setUp(self):
+        self.watch = WatchRun()
+        self.watch.run_for(20)
+        self.watch.control("ended")
+        # 2027-01-15T08:00:00Z: 16:00 in Taipei, 22:00 the day before in Honolulu.
+        self.recap = self.watch.recap()
+
+    def test_once_intervals_lists_the_run_the_watch_copy_is_one_line(self):
+        handed = live_run.hand_off(self.recap, built(intervals_run("i9", "2027-01-15", 20, 3.36)))
+        self.assertEqual({"source", "started_at", "in_intervals", "note"}, set(handed))
+        self.assertEqual(("i9", "2027-01-15T08:00:00Z"), (handed["in_intervals"], handed["started_at"]))
+        # Rounding apart -- Intervals' own moving time and distance -- is still the same run.
+        near = live_run.hand_off(self.recap, built(intervals_run("i9", "2027-01-15", 22, 3.5)))
+        self.assertEqual("i9", near["in_intervals"])
+
+    def test_before_intervals_lists_it_a_leading_line_says_so_and_names_the_last_one(self):
+        # The same distance a day earlier is the previous run, never this one.
+        handed = live_run.hand_off(self.recap, built(intervals_run("i8", "2027-01-14"),
+                                                     intervals_run("i7", "2027-01-11")))
+        self.assertEqual("latest_run", next(iter(handed)))
+        self.assertEqual("not_yet", handed["in_intervals"])
+        line = handed["latest_run"]
+        for words in ("2027-01-15 16:00 (Asia/Taipei)", "PacePal Run only", "2027-01-14, not this one",
+                      "only once Intervals lists it"):
+            self.assertIn(words, line)
+        self.assertEqual({**self.recap, "in_intervals": "not_yet"},
+                         {key: value for key, value in handed.items() if key != "latest_run"})
+        # A different run the same day is not this one either; no runs at all is said plainly.
+        other = live_run.hand_off(self.recap, built(intervals_run("i9", "2027-01-15", 45, 8.0)))
+        self.assertEqual("not_yet", other["in_intervals"])
+        empty = live_run.hand_off(self.recap, built(intervals_run("s1", "2027-01-15", 20, None, "strength")))
+        self.assertIn("lists no run in the read window", empty["latest_run"])
+
+    def test_the_day_is_the_athletes_not_utc(self):
+        hawaii = built(intervals_run("i9", "2027-01-14"), timezone="Pacific/Honolulu")
+        self.assertEqual("i9", live_run.hand_off(self.recap, hawaii)["in_intervals"])
+        utc_day = built(intervals_run("i9", "2027-01-15"), timezone="Pacific/Honolulu")
+        self.assertIn("2027-01-14 22:00 (Pacific/Honolulu)", live_run.hand_off(self.recap, utc_day)["latest_run"])
+
+    def test_what_cannot_be_told_claims_neither_way(self):
+        two = built(intervals_run("i8", "2027-01-15"), intervals_run("i9", "2027-01-15", 21, 3.4))
+        for context in (None, {}, built(activities="failed"), built(activities="stale"),
+                        built(timezone="Not/AZone"), built(timezone=None), two):
+            with self.subTest(context=context):
+                handed = live_run.hand_off(self.recap, context)
+                self.assertEqual({**self.recap, "in_intervals": "unknown"}, handed)
+        no_start = {key: value for key, value in self.recap.items() if key != "started_at"}
+        self.assertEqual("unknown", live_run.hand_off(no_start, built())["in_intervals"])
+        self.assertIsNone(live_run.hand_off(None, built()))
+
+    def test_every_key_the_model_reads_is_in_the_contract(self):
+        """The contract is where an eval case resolves a watch_run path; a key it lacks is
+        one no case can name and no reader has a description for."""
+        # A run that went quiet with three workout steps done: every optional key present.
+        self.watch = WatchRun()
+        self.watch.run_for(20, steps_done=3)
+        self.watch.advance(40)
+        properties = CONTRACT["properties"]
+        rows = {key: CONTRACT["properties"][key]["items"]["properties"]
+                for key in ("every_10_minutes", "stopped_or_walking")}
+        third = CONTRACT["$defs"]["span"]["anyOf"][0]["properties"]
+        for context in (built(intervals_run("i8", "2027-01-14")), built(intervals_run("i9", "2027-01-15")), None):
+            handed = live_run.hand_off(self.watch.recap(), context)
+            with self.subTest(in_intervals=handed["in_intervals"]):
+                self.assertLessEqual(set(handed), set(properties))
+                self.assertLessEqual(set(CONTRACT["required"]), set(handed))
+                for key, allowed in rows.items():
+                    for row in handed.get(key) or []:
+                        self.assertLessEqual(set(row), set(allowed), key)
+                for key in ("first_third", "last_third"):
+                    self.assertLessEqual(set(handed.get(key) or {}), set(third), key)
+                if "state" in handed:
+                    self.assertIn(handed["state"], properties["state"]["enum"])
+        self.assertIn("workout_steps_done", live_run.hand_off(self.watch.recap(), None))
+
+    def test_handing_off_never_changes_the_recap_it_was_given(self):
+        before = dict(self.recap)
+        live_run.hand_off(self.recap, built(intervals_run("i9", "2027-01-15")))
+        live_run.hand_off(self.recap, built())
+        self.assertEqual(before, self.recap)
 
 
 class PlannedStepsTest(unittest.TestCase):

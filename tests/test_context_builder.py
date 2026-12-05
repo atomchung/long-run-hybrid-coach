@@ -2127,8 +2127,8 @@ class StrengthExecutionEvidenceGroupTests(unittest.TestCase):
                 "execution unverified"
             )
             expected_recovery_unknown = (
-                "recovery_signals: no local health db configured; recent recovery "
-                "state unverified"
+                "recovery_signals: no local health db configured and no device recovery "
+                "readings available for this window"
             )
             self.assertIn(expected_strength_unknown, new_unknowns)
             self.assertIn(expected_recovery_unknown, new_unknowns)

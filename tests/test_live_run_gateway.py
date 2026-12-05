@@ -11,7 +11,7 @@ import unittest
 from dataclasses import replace
 from pathlib import Path
 
-from garmin_coach_loop import connected_account, product_scope
+from garmin_coach_loop import connected_account, product_scope, profile_training
 from garmin_coach_loop.gateway import (
     LIVE_RUN_PATH, MCP_PATH, WATCH_FIELD_SENDS, WATCH_PAIRING_PATH, WATCH_PAIRING_POLL_PATH,
     WATCH_PAIRING_REDEEM_PATH, WATCH_PASTE, WATCH_ROUTES, WATCH_RUN_KEPT, WATCH_STOP, CoachGateway,
@@ -373,12 +373,46 @@ class WatchRunReadTests(WatchGatewayTestCase):
         for tool in ("getCoachState", "startCoachSession"):
             with self.subTest(tool=tool):
                 recap = self.read(TOKEN_A, tool)["watch_run"]
-                self.assertEqual(("garmin_watch", "ended", 20.0, 3.36, 140),
+                self.assertEqual(("pacepal_run_watch_field", "ended", 20.0, 3.36, 140),
                                  (recap["source"], recap["state"], recap["timer_minutes"], recap["distance_km"],
                                   recap["average_hr"]))
         # An account with no paired watch reads exactly what it read before watches existed.
         self.assertNotIn("watch_run", self.read(TOKEN_B))
         self.assertNotIn("watch_run", self.read(TOKEN_B, "startCoachSession"))
+
+    def run_at_now(self):
+        """A run that ended just before the gateway's own now, so its day is in the read."""
+        wall = NOW.timestamp()
+        self.gateway.live_runs = LiveRunStore(clock=lambda: wall, monotonic=time.monotonic)
+        self.finish_a_run(start=int(wall) - 20 * 60 - 30)
+
+    def test_a_run_intervals_has_not_listed_is_read_first_and_said_to_be_the_only_record(self):
+        self.fake.activities = [{"id": "i4001", "type": "Run", "start_date_local": "2026-08-11T07:00:00",
+                                 "moving_time": 1200, "distance": 3360.0, "average_speed": 2.8,
+                                 "average_heartrate": 140}]
+        self.run_at_now()
+        answer = self.read(TOKEN_A, "startCoachSession")
+        self.assertEqual("watch_run", next(iter(answer)))
+        handed = answer["watch_run"]
+        self.assertEqual(("not_yet", "latest_run"), (handed["in_intervals"], next(iter(handed))))
+        self.assertIn("Intervals' latest run is 2026-08-11, not this one", handed["latest_run"])
+        self.assertEqual(20.0, handed["timer_minutes"])
+
+    def test_once_intervals_lists_the_run_the_read_carries_one_source(self):
+        self.fake.activities = [{"id": "i4002", "type": "Run", "start_date_local": "2026-08-13T07:39:35",
+                                 "moving_time": 1190, "distance": 3355.0, "average_speed": 2.8,
+                                 "average_heartrate": 139}]
+        self.run_at_now()
+        handed = self.read(TOKEN_A, "startCoachSession")["watch_run"]
+        self.assertEqual({"source", "started_at", "in_intervals", "note"}, set(handed))
+        # The id the same run carries in recent_actuals, so the model can find it there.
+        self.assertEqual("intervals:i4002", handed["in_intervals"])
+
+    def test_a_read_that_built_no_context_claims_neither_way(self):
+        self.run_at_now()
+        handed = self.read(TOKEN_A)["watch_run"]
+        self.assertEqual("unknown", handed["in_intervals"])
+        self.assertNotIn("latest_run", handed)
 
     def test_the_run_does_not_wait_on_an_intervals_permission(self):
         self.finish_a_run()
@@ -573,13 +607,13 @@ class TrainingProductBoundaryTests(unittest.TestCase):
                     self.assertNotIn("watch_run", answer)
                     self.assertNotIn("fixture-1", json.dumps(answer))
 
-    def test_the_plugin_catalogue_is_the_one_it_already_had(self):
+    def test_the_plugin_catalogue_matches_its_profile_without_watch_pairing(self):
         for health_data in (False, True):
             with self.subTest(health_data=health_data):
                 served = product_scope.surface(health_data, product="training")
                 self.assertNotIn("connectWatch", served.tools_by_name)
         self.assertEqual(
-            "fe5e3557613f9c2a1b4e31133cec93c4757cc86e561a5cc86d90a02ec257faf1",
+            profile_training.TOOL_CATALOGUE_SHA256,
             product_scope.surface(False, product="training").tool_catalogue_sha256(),
         )
 

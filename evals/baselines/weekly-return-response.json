@@ -1,0 +1,92 @@
+{
+  "question": "這週的跑步我記好了，接下來一週怎麼練？",
+  "scheduled_session": {
+    "adaptation": "vo2",
+    "body_stress": "lower",
+    "cost": "hard",
+    "execution": {
+      "delivery_state": "not_published",
+      "external_id": null,
+      "publish_supported": true
+    },
+    "fallback": {
+      "action": "replace",
+      "description": "Replace with 30 minutes easy when multi-signal recovery is down"
+    },
+    "hard": true,
+    "match_status": "planned",
+    "plan": {
+      "kind": "time_axis",
+      "name": "Aerobic intervals",
+      "steps": [
+        {
+          "duration": {
+            "kind": "time",
+            "seconds": 720
+          },
+          "kind": "work",
+          "name": "Warm-up",
+          "target": {
+            "kind": "open"
+          }
+        },
+        {
+          "kind": "repeat",
+          "repetitions": 4,
+          "steps": [
+            {
+              "duration": {
+                "kind": "time",
+                "seconds": 180
+              },
+              "kind": "work",
+              "name": "Interval",
+              "target": {
+                "kind": "open"
+              }
+            },
+            {
+              "duration": {
+                "kind": "time",
+                "seconds": 120
+              },
+              "kind": "work",
+              "name": "Jog recovery",
+              "target": {
+                "kind": "open"
+              }
+            }
+          ]
+        },
+        {
+          "duration": {
+            "kind": "time",
+            "seconds": 480
+          },
+          "kind": "work",
+          "name": "Cool-down",
+          "target": {
+            "kind": "open"
+          }
+        }
+      ]
+    },
+    "planned_minutes": 40,
+    "prescription": "Warm-up 12分\n4趟：Interval 3分、Jog recovery 2分\nCool-down 8分",
+    "priority": "anchor",
+    "purpose": "Sustain controlled hard aerobic effort",
+    "scheduled_date": "2026-09-10",
+    "session_id": "run-quality-weekly",
+    "sport": "running",
+    "time_window": "morning"
+  },
+  "outlook_intent": "原來的安排是下週延續同一套間歇，和這週比較。",
+  "outlook_key_session": "4 趟 3 分鐘有氧間歇，趟間慢跑 2 分鐘。",
+  "completed_work": "同一跑道和配速，完成 4 趟 3 分鐘，分段 561、560、562、561 公尺，各慢跑恢復 2 分鐘。最後一趟呼吸和步伐仍受控。",
+  "earlier_response": "落在平常的費力感，隔天走樓梯如常。",
+  "latest_response": {
+    "normal-recovery": "隔天走樓梯和平常一樣，今天腿感正常。",
+    "heavy-legs": "隔天走樓梯時雙腿比平常沉，今天仍覺得累。"
+  },
+  "latest_effort": "這次用力感比上週輕鬆。"
+}
