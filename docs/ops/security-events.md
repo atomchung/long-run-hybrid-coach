@@ -11,6 +11,21 @@ This file is how an operator finds them. `deploy-gateway.md` covers standing the
 up; `verify-production-status.md` covers whether it is healthy. This one covers the
 question that comes after an incident report: *what actually happened at the boundary.*
 
+## Notifying Intervals.icu
+
+If the service operator learns of actual or reasonably suspected unauthorized access
+to or disclosure of Intervals.icu API data or credentials that could affect Intervals.icu
+or its users, record when the operator became aware and notify the contact listed in
+[API Terms §8.3](https://www.intervals.icu/api-terms/#clause-8-3) without undue delay.
+Aim to notify within 24 hours of awareness wherever reasonably possible. An earlier
+legal deadline takes precedence.
+
+Send the facts available at the time, including which Coach service was affected, the
+known or suspected impact and any containment already in place. Keep credentials and
+raw athlete records out of the message. Record the time and recipient privately, and
+send material updates as the investigation progresses. Assess any separate obligations
+to inform affected people or regulators.
+
 ## The shape of one event
 
 One line per event, on the process's normal log stream, under the logger name
