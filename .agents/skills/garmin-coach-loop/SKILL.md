@@ -18,7 +18,8 @@ a client has not put there rather than assuming it arrived:
 
 - **The operations this entry exposes** — the command surface, the delivery
   boundary, and the sequencing above them: which call answers a question, where
-  exactly one confirmation stands before a write, and how to read a refusal. Their
+  exactly one confirmation stands before changing a prescription or calendar, and
+  how to read a refusal. Their
   own descriptions, and the `coach_orchestration` prompt served beside them, are
   canonical for all of it.
 - **The field descriptions in what comes back** — where a field carries one, read
@@ -73,11 +74,10 @@ file exists to prevent. Nothing below applies until a connection exists.
    change with nothing before it, so every session is added and nothing is kept,
    moved or reduced. The entry's own operations say exactly how; this file only
    says not to stop here.
-3. Reconciliation has already run. Completions the provider paired, or that the
-   product delivered itself, are applied by code: never ask the athlete to
-   confirm one, and never ask which entry point they used. Report an ambiguous
-   match rather than resolving it by guess. A session whose day passed without an
-   outcome is an ordinary state, not a question for the athlete.
+3. Use a provider pairing as evidence for which session was trained. Same-day
+   evidence is usable when the precise link is uncertain. Continue coaching from
+   the known training and ask about missing details only when the answer changes
+   the next decision.
 4. Judge the evidence yourself. `cycle_sessions` carries this cycle's passed days,
    each with what came back beside what was prescribed; today is not in it, so
    read today from `current_calendar` and `recent_actuals`. What an absence or a

@@ -63,7 +63,7 @@
         "destructiveHint": false
       },
       "justifications": {
-        "read_only_justification": "Reads the stored plan summary: no provider request, no reconciliation, and no owner-scoped record of the call. Like every authenticated request, the service writes one process log line (request line plus one security event) naming no athlete data and stored in no database; see docs/distribution/openai-review-conformance.md.",
+        "read_only_justification": "Reads the stored plan summary by default. With read supplied, it fetches fresh training evidence from Intervals.icu and computes reconciliation candidates without applying them. The current evidence is held temporarily in process memory. Neither path writes training records. Like every authenticated request, the service writes one process log line (request line plus one security event) naming no athlete data and stored in no database; see docs/distribution/openai-review-conformance.md.",
         "open_world_justification": "Operates on private product state or reads the connected provider without publishing or changing third-party state.",
         "destructive_justification": "Does not overwrite or delete training records."
       }
@@ -207,7 +207,7 @@
         "destructiveHint": false
       },
       "justifications": {
-        "read_only_justification": "Projects the requested change and returns the before/after preview with a signed proposal. The signed proposal names exact plan and calendar effects retained with the preview in bounded process memory for one hour; no durable plan or provider write occurs until applyCoachDecision, and uncommitted effects are lost on restart. Like every authenticated request, the service writes one process log line (request line plus one security event) naming no athlete data and stored in no database; see docs/distribution/openai-review-conformance.md.",
+        "read_only_justification": "Previews new session assessments and any proposed prescription or calendar changes. A signed proposal binds the exact effects held in process memory for one hour. A repeat assessment with identical evidence and judgment yields no proposal. Only applyCoachDecision can persist these effects. Like every authenticated request, the service writes one process log line (request line plus one security event) naming no athlete data and stored in no database; see docs/distribution/openai-review-conformance.md.",
         "open_world_justification": "Operates on private product state or reads the connected provider without publishing or changing third-party state.",
         "destructive_justification": "Does not perform the proposed overwrite or withdrawal; those effects require confirmation at apply."
       }
@@ -219,7 +219,7 @@
         "destructiveHint": true
       },
       "justifications": {
-        "read_only_justification": "Commits the confirmed plan and performs only the exact approved product-owned calendar effects, retaining unfinished effects for retry.",
+        "read_only_justification": "Stores a new or revised session assessment in decision history. Saving an assessment alone uses its proposal without athlete confirmation and leaves the prescription and calendar unchanged. Prescription changes and calendar effects require confirmation of the exact preview. Unfinished approved effects remain available for retry.",
         "open_world_justification": "Changes the athlete’s Intervals.icu calendar or the exact previewed export prerequisite only after confirmation.",
         "destructive_justification": "Can replace or withdraw previously product-owned future workouts after confirmation of that exact preview."
       }

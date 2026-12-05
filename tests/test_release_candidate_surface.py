@@ -54,7 +54,7 @@ RELEASE_CANDIDATE_TOOL_CATALOGUE_SHA256 = FULL_PROFILE.tool_catalogue_sha256
 # a reviewer approved are no longer the bytes being served.
 RELEASE_CANDIDATE_INSTRUCTIONS_SHA256 = FULL_PROFILE.instructions_sha256
 RELEASE_CANDIDATE_SKILL_SHA256 = (
-    "f2b16b1a3b8fd530cd10991b5d46e3279f49348a8b538653a2e15342b1885cce"
+    "c5695f6b9e1889a0b6ef5a5647ecb12ed8b4e73b2c0276b4d69240363d78e1e4"
 )
 
 # The Plugin entry: the surface a deployment with health data off serves, which is

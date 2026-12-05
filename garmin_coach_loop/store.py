@@ -82,7 +82,8 @@ STORE_SCHEMA_VERSION = "1.0"
 # recovery bookkeeping for the post-commit availability write, the same way
 # `confirmed_delivery` is bookkeeping for calendar effects. It is not a PlanState field
 # and does not move this number.
-WRITER_CONTRACT_VERSION = 7
+# 8: decision events can carry the coach's session assessments.
+WRITER_CONTRACT_VERSION = 8
 
 # One delivery may be writing to Intervals at a time, and while it is, the plan it was
 # bound to may not change underneath it (archived issue #110). The reservation lives in a file
@@ -3271,6 +3272,8 @@ def history_store(state_dir: Path | str, *, session_id: str | None = None) -> di
             "reason_codes": event.get("reason_codes", []),
             "created_at": event.get("created_at"),
             "summary": (event.get("change") or {}).get("summary"),
+            **({"session_assessments": event["session_assessments"]}
+               if event.get("session_assessments") else {}),
             "sessions_added": diff["sessions_added"],
             "sessions_removed": diff["sessions_removed"],
             "sessions_modified": diff["sessions_modified"],

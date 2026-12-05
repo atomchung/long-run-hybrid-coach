@@ -12,7 +12,8 @@ This module closes that gap deterministically and narrowly:
 - only an attached actual (``match_confidence`` in ``ATTACHED_MATCH_CONFIDENCES`` -- the
   provider's own pairing, or the product's ownership of an unambiguous day) with
   ``completion == "completed"`` is written;
-- ``probable`` matches and non-completed completions are reported, never guessed;
+- ``same_day`` is evidence for the coach's review. It neither updates the plan
+  nor creates a confirmation item. ``probable`` pairs can be resolved explicitly;
 - unmatched actionable sessions keep their current status and are listed;
 - every write is one ``planned_actual_reconciled`` DecisionEvent per session, riding the
   same review_week/adjust shape a human reconciliation already used (store commit 7),
@@ -58,9 +59,11 @@ ATHLETE_CONFIRMED_ACTIVITY_MATCH = "athlete_confirmed_activity_match"
 ATHLETE_DENIED_ACTIVITY_MATCH = "athlete_denied_activity_match"
 
 
-def denied_activity_match_event_ids(state_dir: Path | str) -> set[str]:
+def denied_activity_match_event_ids(
+    state_dir: Path | str, *, history: dict[str, Any] | None = None
+) -> set[str]:
     """Return denied pair ids already recorded in the append-only decision history."""
-    history = history_store(state_dir)
+    history = history if history is not None else history_store(state_dir)
     return {
         revision["event_id"]
         for revision in history["revisions"]
@@ -69,13 +72,15 @@ def denied_activity_match_event_ids(state_dir: Path | str) -> set[str]:
     }
 
 
-def confirmed_activity_matches(state_dir: Path | str, plan_id: str) -> list[dict[str, str]]:
+def confirmed_activity_matches(
+    state_dir: Path | str, plan_id: str, *, history: dict[str, Any] | None = None
+) -> list[dict[str, str]]:
     """Recover affirmed identities from the validated append-only decision chain.
 
     The evidence field carries both identities, and the event id binds that exact pair.
     No stored provider measurements are replayed: a context must find the actual again.
     """
-    history = history_store(state_dir)
+    history = history if history is not None else history_store(state_dir)
     pairs: list[dict[str, str]] = []
     for revision in history["revisions"]:
         if revision.get("reason_codes") != [ATHLETE_CONFIRMED_ACTIVITY_MATCH]:
@@ -139,11 +144,9 @@ def propose_reconciliation(
 
     Returns ``{"proposals": [...], "ambiguous": [...], "unmatched_planned": [...]}``.
     A proposal pairs one actionable session with the single attached completed actual
-    that backs it. Ambiguous entries (probable matches, or attached-but-not-completed
-    completions such as partial) carry a reason and are never written. A probable match
-    also carries the session's own date, sport and planned minutes beside the actual's
-    duration (issue #30) -- enough for a one-sentence question without a second lookup
-    by id; the write it would take stays exactly as gated as before.
+    that backs it. Ambiguous entries carry facts for review or an optional explicit
+    resolution. A unique same-day candidate stays beside the prescription in context
+    without creating a reconciliation item.
     """
     sessions = (plan.get("week") or {}).get("sessions") or []
     actuals = context.get("recent_actuals") or []
@@ -168,6 +171,7 @@ def propose_reconciliation(
     }
     week_session_ids = set(sessions_by_id)
     by_session: dict[str, list[dict[str, Any]]] = {}
+    review_candidates: set[str] = set()
     ambiguous: list[dict[str, Any]] = []
     for actual in actuals:
         if not isinstance(actual, dict):
@@ -176,23 +180,24 @@ def propose_reconciliation(
         confidence = actual.get("match_confidence")
         if not isinstance(sid, str) or not sid or sid not in week_session_ids:
             continue
+        if confidence in {"probable", "same_day"} and denied_event_ids and activity_match_event_id(
+            plan["plan_id"], sid, actual.get("activity_id"), confirmed=False
+        ) in denied_event_ids:
+            continue
         if confidence in ATTACHED_MATCH_CONFIDENCES:
             by_session.setdefault(sid, []).append(actual)
+        elif confidence == "same_day":
+            review_candidates.add(sid)
         elif confidence == "probable" and sid not in settled:
-            if denied_event_ids and activity_match_event_id(
-                plan["plan_id"], sid, actual.get("activity_id"), confirmed=False
-            ) in denied_event_ids:
-                continue
             session = sessions_by_id[sid]
             ambiguous.append(
                 {
                     "session_id": sid,
                     "activity_id": actual.get("activity_id"),
-                    "reason": "match_confidence is probable; a human confirms, this tool does not guess",
-                    # What a one-sentence question needs and nothing more -- "Tuesday's
-                    # 45-minute easy run, is this the 40-minute run that came back?" --
-                    # without asking the reader to cross-reference session_id/activity_id
-                    # against the rest of the context first.
+                    "reason": (
+                        "Same-day candidate. Exact linkage is uncertain. "
+                        "Ask only if the answer would change the next coaching decision."
+                    ),
                     "scheduled_date": session.get("scheduled_date"),
                     "sport": session.get("sport"),
                     "planned_minutes": session.get("planned_minutes"),
@@ -235,9 +240,8 @@ def propose_reconciliation(
                     "reason": "attached actual exists but its completion is not completed",
                 }
             )
-        elif any(entry.get("session_id") == sid for entry in ambiguous):
-            # A probable match already put this session in ambiguous -- listing it as
-            # "unmatched" too would claim two contradictory things about one session.
+        elif sid in review_candidates or any(entry.get("session_id") == sid for entry in ambiguous):
+            # Review candidates are already visible beside the prescription.
             continue
         else:
             unmatched_planned.append({"session_id": sid, "scheduled_date": session.get("scheduled_date")})

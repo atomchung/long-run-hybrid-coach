@@ -48,6 +48,7 @@ from .context_core import (
 from .reconcile import confirmed_activity_matches, denied_activity_match_event_ids
 from .store import (
     cycle_sessions as store_cycle_sessions,
+    history_store,
     recent_chain_sessions as store_recent_chain_sessions,
     status_store,
 )
@@ -505,9 +506,10 @@ def build_context_with_domain(
     # confirmation whose cycle cannot be read is not evidence that it belongs to this
     # one, so it is left out too and the build goes on.
     current_cycle_start = (plan.get("cycle") or {}).get("start")
+    history = history_store(state_dir)
     confirmed_matches = [
         pair
-        for pair in confirmed_activity_matches(state_dir, plan["plan_id"])
+        for pair in confirmed_activity_matches(state_dir, plan["plan_id"], history=history)
         if pair.get("cycle_start") == current_cycle_start
     ]
     # The weeks before this cycle began (issue #575). The chain is read back across the
@@ -639,6 +641,13 @@ def build_context_with_domain(
     reported_recovery_start = window.window28_end - dt.timedelta(
         days=athlete_evidence.REPORTED_RECOVERY_WINDOW_DAYS - 1
     )
+    assessments = {}
+    assessment_start = review_horizon_start(plan, window.as_of.date()).isoformat()
+    for revision in history["revisions"]:
+        for record in revision.get("session_assessments") or []:
+            if assessment_start <= record["date"] <= window.as_of.date().isoformat():
+                key = (record["date"], record["cycle_start"], record["session_id"])
+                assessments[key] = {**record, "assessed_at": revision["created_at"]}
     report = assemble_context(
         request,
         plan,
@@ -654,8 +663,9 @@ def build_context_with_domain(
         # are shown as rows.
         earlier_cycle_sessions=earlier_sessions,
         earlier_rows_since=planning_window_start,
-        denied_activity_matches=denied_activity_match_event_ids(state_dir),
+        denied_activity_matches=denied_activity_match_event_ids(state_dir, history=history),
         confirmed_activity_matches=confirmed_matches,
+        session_assessments=[assessments[key] for key in sorted(assessments)],
         # Read from the same evidence file as everything below, and scoped to this plan:
         # a session id names a session only inside the plan that wrote it.
         session_not_trained=athlete_evidence.confirmed_session_outcomes(

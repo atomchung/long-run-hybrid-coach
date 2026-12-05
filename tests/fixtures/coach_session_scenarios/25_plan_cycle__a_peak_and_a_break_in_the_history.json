@@ -70,8 +70,8 @@
           "field": "easy_hr_ceiling",
           "observations": 1,
           "observed": {
-            "average_hr_high": 142.0,
-            "average_hr_low": 142.0
+            "average_hr_high": 146.0,
+            "average_hr_low": 146.0
           },
           "window_end": "2026-08-17",
           "window_start": "2026-07-07"
@@ -370,7 +370,7 @@
             "distance_km": 8.0,
             "duration_minutes": 53,
             "elevation_gain_m": null,
-            "match_confidence": "probable",
+            "match_confidence": "same_day",
             "recorded_indoors": false,
             "subjective_feel": null
           },
@@ -432,7 +432,7 @@
             "distance_km": 12.0,
             "duration_minutes": 84,
             "elevation_gain_m": null,
-            "match_confidence": "probable",
+            "match_confidence": "same_day",
             "recorded_indoors": false,
             "subjective_feel": null
           },
@@ -494,12 +494,12 @@
           "average_pace_sec_per_km": 397,
           "body_stress": "lower",
           "completion": "completed",
-          "cost": "easy",
+          "cost": "moderate",
           "date": "2026-08-11",
           "distance_km": 8.0,
           "duration_minutes": 53,
           "elevation_gain_m": null,
-          "match_confidence": "probable",
+          "match_confidence": "same_day",
           "paired_event_id": null,
           "planned_session_id": "run-easy-01",
           "recorded_indoors": false,
@@ -513,12 +513,12 @@
           "average_pace_sec_per_km": 420,
           "body_stress": "lower",
           "completion": "completed",
-          "cost": "moderate",
+          "cost": "easy",
           "date": "2026-08-16",
           "distance_km": 12.0,
           "duration_minutes": 84,
           "elevation_gain_m": null,
-          "match_confidence": "probable",
+          "match_confidence": "same_day",
           "paired_event_id": null,
           "planned_session_id": "run-long-01",
           "recorded_indoors": false,
@@ -1468,17 +1468,7 @@
       "present": true
     },
     "reconciliation": {
-      "ambiguous": [
-        {
-          "activity_id": "intervals:i-history-02",
-          "actual_minutes": 84,
-          "planned_minutes": 86,
-          "reason": "match_confidence is probable; a human confirms, this tool does not guess",
-          "scheduled_date": "2026-08-16",
-          "session_id": "run-long-01",
-          "sport": "running"
-        }
-      ],
+      "ambiguous": [],
       "applied": [],
       "dry_run": false,
       "status": "passed",

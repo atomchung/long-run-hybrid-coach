@@ -149,6 +149,7 @@ from .reconcile import (
     activity_match_event_id,
     apply_reconciliation,
     build_activity_match_bundle,
+    propose_reconciliation,
 )
 from .release_identity import (
     DEPLOYMENT_ENVIRONMENT_ENV_VAR,
@@ -344,6 +345,9 @@ HELD_SAFETY_REPORT = "safety_report"
 # it -- and held only so an expansion can tell what the first read already handed
 # back. Without it `readCoachEvidence` either resends the plan every time or never.
 HELD_SESSION_READ = "session_read"
+# First-use notices should not repeat when the training evidence expires. Cap the
+# unpersisted owner/origin markers across this process, oldest first.
+MAX_PENDING_CLIENT_DISCLOSURES = 1024
 # The keys a ``context`` argument may carry and still be a *reference* to a held
 # CoachContext rather than one resent whole: the identity block a model can read off the
 # top of a response it could not echo (#355, step 3). Any other key present makes it a
@@ -1002,7 +1006,7 @@ def read_chunked_body(stream: Any, *, limit: int, drain_limit: int) -> bytes:
     raise _invalid("too many trailer fields")
 
 
-_READ_RESULT_KINDS = frozenset({"session", "evidence_read"})
+_READ_RESULT_KINDS = frozenset({"session", "state", "evidence_read"})
 
 
 def _read_result_context_id(answer: dict[str, Any]) -> str | None:
@@ -1050,6 +1054,8 @@ def _refuse_oversized_read(kind: str, answer: dict[str, Any]) -> None:
     """
     if kind not in _READ_RESULT_KINDS or answer.get("status") != "passed":
         return
+    if kind == "state" and "context" not in answer:
+        return
     projected = mcp_transport.model_facing_read_payload(kind, answer)
     characters = mcp_transport.client_result_characters(projected)
     if characters <= mcp_transport.MAX_CLIENT_RESULT_CHARACTERS:
@@ -1070,7 +1076,7 @@ def _object_field(body: dict[str, Any], field: str) -> dict[str, Any]:
 
 
 _CONTEXT_REQUIRED = (
-    "context is required: send the CoachContext startCoachSession returned, or -- when "
+    "context is required: send the CoachContext from a fresh coaching read, or -- when "
     'this client cannot resend it -- send context as {"context_id": ...} carrying the '
     "context_id inside that CoachContext; the gateway keeps each CoachContext it "
     f"returned resolvable that way for {CONTEXT_RETENTION_SECONDS // 60} minutes"
@@ -1078,7 +1084,7 @@ _CONTEXT_REQUIRED = (
 _CONTEXT_NOT_HELD = (
     "no CoachContext with that context_id is held for this athlete -- it was returned "
     f"more than {CONTEXT_RETENTION_SECONDS // 60} minutes ago, by an earlier deployment, "
-    "or not at all; call startCoachSession and prepare the change against the "
+    "or not at all; call getCoachState with read and prepare the change against the "
     "CoachContext it returns"
 )
 
@@ -2588,7 +2594,7 @@ _FIRST_PLAN_ASK = (
 # now. So these reads send the model to the read that drafts it.
 _FIRST_PLAN_READ_TRAINING = (
     "Answer their question first. If they asked for a plan or what to train, call "
-    "startCoachSession in this same turn: this answer did not read their training, and "
+    'getCoachState with read ["today", "week"] in this same turn: this answer did not read their training, and '
     "that call does and says how to ask for what is missing beside a default first plan "
     "they can try. Otherwise offer replies as one-line answers they can send back."
 )
@@ -2830,6 +2836,7 @@ class CoachGateway:
         # instead of resend, per owner, most recent last. Process memory and nothing
         # else; see `_hold`.
         self._held: dict[str, list[_Held]] = {}
+        self._pending_client_disclosures: dict[tuple[str, str], None] = {}
         self._retention_lock = threading.Lock()
 
     # -- infrastructure ---------------------------------------------------------------
@@ -3001,8 +3008,8 @@ class CoachGateway:
             answer = product_scope.visible_answer(
                 self.config.health_data, handler(owner_id, token, body)
             )
-            if kind == "session":
-                disclosure = self._client_disclosure(owner_id, token, client_origin)
+            if client_origin and (kind in {"session", "decision_apply"} or (kind == "state" and "read" in body)):
+                disclosure = self._first_use_disclosure(owner_id, token, client_origin, kind)
                 if disclosure is not None:
                     answer = {**answer, "client_disclosure": disclosure}
             if kind in {"session", "state"} and self.config.watch_pairing:
@@ -3034,7 +3041,8 @@ class CoachGateway:
             # conflict. Forget this connection whichever endpoint observed the 401,
             # including a delivery write. An open reservation is left in extra so a
             # reconnect can resume the same approved set rather than author a new one.
-            self._forget_connection(token)
+            if kind != "state":
+                self._forget_connection(token)
             raise GatewayError(
                 HTTPStatus.BAD_GATEWAY,
                 "provider_error",
@@ -3060,7 +3068,7 @@ class CoachGateway:
             # (AGENTS.md invariant 3). Whether the provider refused the *credential* is
             # carried along, because that is the one failure the caller can fix.
             upstream = getattr(exc, "upstream_status", None)
-            if upstream == HTTPStatus.UNAUTHORIZED:
+            if upstream == HTTPStatus.UNAUTHORIZED and kind != "state":
                 self._forget_connection(token)
             raise GatewayError(
                 HTTPStatus.BAD_GATEWAY,
@@ -3424,8 +3432,36 @@ class CoachGateway:
             LOGGER.warning("recorded scopes unavailable for a client disclosure: %s", exc)
             return None
 
+    def _first_use_disclosure(
+        self, owner_id: str, token: str, origin: str, kind: str
+    ) -> dict[str, Any] | None:
+        key = (owner_id, origin)
+        with self._retention_lock:
+            already_shown = key in self._pending_client_disclosures
+
+        if kind == "state":
+            if already_shown:
+                return None
+            notice = self._client_disclosure(owner_id, token, origin, record=False)
+            if notice is not None:
+                with self._retention_lock:
+                    if key in self._pending_client_disclosures:
+                        return None
+                    self._pending_client_disclosures[key] = None
+                    if len(self._pending_client_disclosures) > MAX_PENDING_CLIENT_DISCLOSURES:
+                        oldest = next(iter(self._pending_client_disclosures))
+                        del self._pending_client_disclosures[oldest]
+            return notice
+
+        if kind == "decision_apply" and not already_shown:
+            return None
+        # The session or apply has already succeeded. Its existing write boundary
+        # can persist the notice originally returned by a read.
+        notice = self._client_disclosure(owner_id, token, origin)
+        return None if already_shown else notice
+
     def _client_disclosure(
-        self, owner_id: str, token: str, client_origin: str | None
+        self, owner_id: str, token: str, client_origin: str | None, *, record: bool = True
     ) -> dict[str, Any] | None:
         """The one-time notice for a connection held by an unverified source (issue #409).
 
@@ -3455,9 +3491,8 @@ class CoachGateway:
 
         The write is swallowed like the entry origin above: a registry that cannot be
         written costs a repeated notice on the next session, not a failed coaching turn.
-        It is a write, and it is why this is computed for the session route alone -- the
-        one tool in this group that was already a write. A read that recorded having
-        spoken would be the defect issue #408 has just finished removing.
+        A fresh state read can request the notice with record=False. Only an existing
+        write operation records a durable disclosure.
         """
         if not client_origin:
             return None
@@ -3466,9 +3501,12 @@ class CoachGateway:
         try:
             if client_origin_disclosed(self.config.identity_db_path, owner_id, client_origin):
                 return None
-            record_client_origin_disclosure(
-                self.config.identity_db_path, owner_id, client_origin
-            )
+            if record:
+                record_client_origin_disclosure(
+                    self.config.identity_db_path, owner_id, client_origin
+                )
+                with self._retention_lock:
+                    self._pending_client_disclosures.pop((owner_id, client_origin), None)
         except (IdentityError, OSError) as exc:
             LOGGER.warning("client disclosure not recorded: %s", exc)
         return {
@@ -3956,11 +3994,14 @@ class CoachGateway:
         most, in memory only, reachable by no bearer once the identity rows are gone,
         and stated in `docs/ops/privacy-requests.md` rather than left as a silence.
 
-        It stays as the seam the tests restart a gateway through -- "this process
-        forgot" is otherwise only reachable by reaching into `_held`.
+        A pending first-use disclosure has no one-hour expiry. It is bounded by the
+        marker cache and disappears on process restart. A new owner cannot reach it.
         """
         with self._retention_lock:
             self._held.pop(owner_id, None)
+            for key in tuple(self._pending_client_disclosures):
+                if key[0] == owner_id:
+                    del self._pending_client_disclosures[key]
 
     def _forget_resumes_of(self, owner_id: str, attempt_id: str) -> None:
         """Drop every held set that exists to finish this reservation.
@@ -5222,7 +5263,9 @@ class CoachGateway:
 
     # -- coach routes -----------------------------------------------------------------
 
-    def start_session(self, owner_id: str, token: str, body: dict[str, Any]) -> dict[str, Any]:
+    def start_session(
+        self, owner_id: str, token: str, body: dict[str, Any], *, read_only: bool = False
+    ) -> dict[str, Any]:
         """Read the latest evidence and return the current state, exactly as the CLI does.
 
         This is ``refresh-context``: fetch the provider domain with this request's own
@@ -5397,7 +5440,13 @@ class CoachGateway:
         # by an interrupted delivery fences every PlanState commit, and reconciliation is
         # made of commits, so the write is deferred rather than attempted.
         unresolved = _unresolved_delivery_view(state_dir)
-        if unresolved is None:
+        if read_only:
+            observed = propose_reconciliation(read_current_plan(state_dir)["current_plan"], report["context"])
+            reconciliation = {
+                "status": "read_only", "applied": [],
+                "ambiguous": observed["ambiguous"], "unmatched_planned": observed["unmatched_planned"],
+            }
+        elif unresolved is None:
             reconciliation = apply_reconciliation(state_dir, report["context"])
             if reconciliation["status"] != "passed":
                 raise GatewayError(
@@ -5973,23 +6022,10 @@ class CoachGateway:
         }
 
     def get_state(self, owner_id: str, token: str, body: dict[str, Any]) -> dict[str, Any]:
-        """The current stored PlanState, summarized. Zero writes, zero provider calls.
-
-        ``start_session`` answers "what is the plan" by first asking Intervals what
-        changed and reconciling what it finds -- exactly right for a coaching turn, and
-        exactly wrong for a status check that only wants what the store already holds.
-        This route never builds a provider request, never calls
-        ``apply_reconciliation``, and never opens the store for anything but a read:
-        ``read_current_plan`` opens the manifest's current commit and checks its own
-        hashes, the same primitive a busy read path uses, and nothing here can append to
-        it. The annotation test in tests/test_mcp_gateway.py proves this by hashing the
-        owner directory before and after the call.
-
-        Deliberately thinner than ``start_session``'s ``plan_state.current_plan``: a
-        summary is what a status check needs, and the full PlanState is one
-        ``startCoachSession`` away for whatever reads it next.
-        """
-        _only_fields(body, ())
+        """Read the stored summary, or refresh provider evidence without a write."""
+        _only_fields(body, ("read", "guidance_received", "guidance_digest"))
+        if "read" in body:
+            return self.start_session(owner_id, token, body, read_only=True)
         state_dir = self._state_dir(owner_id)
         if not (state_dir / "store.json").is_file():
             return {
@@ -6830,6 +6866,7 @@ class CoachGateway:
     INITIALIZATION_ONLY_FIELDS = ("availability",)
     # What a change may say about a plan that is already there, and a first plan cannot.
     CHANGE_ONLY_FIELDS = ("goal_effect", "next_review_condition", "reason_codes")
+    FIRST_PLAN_CHANGE_FORBIDDEN = ("session_assessments",)
 
     # First-plan sessions are all adds. `operation` must be "add" and is then
     # dropped. `session_id` and `measures` name a plan that does not exist yet:
@@ -6862,6 +6899,8 @@ class CoachGateway:
             errors.messages.append(
                 "a first plan requires change_request.decision_scope cycle"
             )
+        if any(field in request for field in CoachGateway.FIRST_PLAN_CHANGE_FORBIDDEN):
+            errors.messages.append("a first plan has no prescribed sessions to assess")
         sessions = request.get("sessions")
         added: list[dict[str, Any]] = []
         if not isinstance(sessions, list):
@@ -7569,6 +7608,8 @@ class CoachGateway:
         _refuse_first_plan_red_flags(body)
         context = self._context_for_prepare(owner_id, body)
         change_request = _object_field(body, "change_request")
+        if "session_assessments" in change_request and _context_reference(body) is None:
+            raise _invalid("session_assessments require the context_id from the coaching evidence read")
         plan_id = _string_field(body, "plan_id")
         plan_version = _integer_field(body, "plan_version")
 
@@ -7593,7 +7634,18 @@ class CoachGateway:
                 "validation_failed",
                 extra={"validation": _validation_summary(validation)},
             )
-        calendar = self._prepare_calendar(owner_id, token, before, after, body, issued_at)
+        assessment_only = "session_assessments" in change_request and not projection["material_change"]
+        if assessment_only and not event.get("session_assessments"):
+            return {
+                "status": "passed", **self._envelope(), "plan_id": current["plan_id"],
+                "base_version": current["current_version"], "resulting_version": current["current_version"],
+                "confirmation_required": False, "preview": projection["preview"],
+                "validation": _validation_summary(validation),
+            }
+        calendar = (
+            None if assessment_only
+            else self._prepare_calendar(owner_id, token, before, after, body, issued_at)
+        )
         if calendar is not None:
             projection["preview"]["calendar_delivery"] = delivery_preview(calendar)
         claims = _decision_claims(
@@ -7609,7 +7661,7 @@ class CoachGateway:
                 # trains the athlete to confirm without reading.
                 confirmation_required=projection["material_change"] or bool((calendar or {}).get("effects")),
             )
-        publish = self._publish_new_workouts(body)
+        publish = False if assessment_only else self._publish_new_workouts(body)
         claims.update(request_hash=canonical_hash(change_request), publish_new_workouts=publish)
         if calendar is not None:
             claims["delivery_hash"] = canonical_hash(calendar)
@@ -7816,6 +7868,11 @@ class CoachGateway:
             if opened["expired"]:
                 raise GatewayError(HTTPStatus.CONFLICT, "proposal_expired", unreadable)
         elif _evidence_digest(fresh) != claims.get("evidence_digest"):
+            if change_request.get("session_assessments"):
+                raise GatewayError(
+                    HTTPStatus.CONFLICT, "assessment_evidence_changed",
+                    "Read the latest coaching evidence and assess the session again before saving.",
+                )
             raise self._superseded_decision(owner_id, token, recovery, change_request=change_request,
                 bound_context=context, prepared_context=fresh, dropped=dropped,
                 moved=_moved_evidence(context, fresh), reason="the evidence has moved since this preview")
@@ -7838,6 +7895,8 @@ class CoachGateway:
             "status": "passed", **self._envelope(), "plan_id": result["plan_id"],
             "plan_version": result["current_version"], "event_id": event.get("event_id"),
             "idempotent_replay": result["idempotent_replay"],
+            **({"session_assessments": event["session_assessments"]}
+               if event.get("session_assessments") else {}),
             "validation": _validation_summary(result.get("validation")),
         }, context=fresh or validation_context, account=account)
 

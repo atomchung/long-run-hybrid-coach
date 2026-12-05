@@ -563,6 +563,29 @@ _COACH_CHANGE_REQUEST: dict[str, Any] = {
     ),
     "properties": {
         "decision_scope": DECISION_SCOPE_SCHEMA,
+        "session_assessments": {
+            "type": "array",
+            "description": (
+                "New or revised judgments from ordinary coaching, grounded in the prescription, "
+                "recorded training and anything the athlete volunteered. An association by date "
+                "is evidence for judgment; ambiguity about the association does not require a question. "
+                "Send just week scope and these rows to save the assessment with the prescription "
+                "unchanged. An assessment-only preview with a proposal needs no athlete confirmation. "
+                "If preparing a real plan change, include the rows with that same change request."
+            ),
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["session_id", "date", "outcome", "basis"],
+                "properties": {
+                    "session_id": {"type": "string"},
+                    "date": {"type": "string", "format": "date"},
+                    "outcome": {"enum": ["achieved", "partial", "unmet", "unknown"]},
+                    "basis": {"type": "string", "maxLength": 400,
+                              "description": "In the athlete's language, explain what the evidence supports and name any material unknown."},
+                },
+            },
+        },
         "availability": {
             "type": "object",
             "description": (
@@ -1320,6 +1343,10 @@ _EVIDENCE_READ_OUTPUT = _output(
 
 _STATE_OUTPUT = _output(
     {
+        **{key: _SESSION_OUTPUT["properties"][key] for key in (
+            "plan_state", "context", "evidence_index", "pre_plan_observations",
+            "reconciliation", "validation", "client_disclosure", "coaching_guidance", "guidance_digest",
+        )},
         "plan_id": {"type": ["string", "null"]},
         "plan_version": {"type": ["integer", "null"]},
         "cycle": {"type": ["object", "null"]},
@@ -1580,6 +1607,10 @@ _DECISION_APPLY_OUTPUT = _output(
         "plan_id": {"type": "string"},
         "plan_version": {"type": "integer"},
         "idempotent_replay": {"type": "boolean"},
+        "session_assessments": {
+            "type": "array",
+            "description": "Coach judgments saved with this decision, separate from training observations.",
+        },
         "validation": {"type": "object"},
         "warnings": {"type": "array"},
     }
@@ -1738,8 +1769,9 @@ TOOLS: tuple[Tool, ...] = (
             affects_intervals=False,
         ),
         description=(
-            "Call before answering any today, this-week, plan, or reassessment "
-            "question; the returned PlanState is the only durable memory across "
+            "Use for recording supplied recovery evidence or explicit symptoms while refreshing "
+            "the session. For an ordinary coaching read call getCoachState with read. "
+            "The returned PlanState is the only durable plan across "
             "conversations and holds the current prescription, beside stored athlete "
             "evidence. Say what the turn is reading for in read, and the response "
             "carries that evidence and names the rest. It also carries "
@@ -1995,7 +2027,7 @@ TOOLS: tuple[Tool, ...] = (
             affects_intervals=False,
         ),
         description=(
-            "Call when the answer needs evidence startCoachSession did not load -- the "
+            "Call when the answer needs evidence the fresh coaching read did not load -- the "
             "question turned out to be about something else, the athlete changed "
             "direction, or they asked about months and the read was about today. Name "
             "the group the answer turns on; naming every group the index lists costs "
@@ -2011,7 +2043,7 @@ TOOLS: tuple[Tool, ...] = (
                 "context_id": {
                     "type": "string",
                     "description": (
-                        "The context_id from the startCoachSession response being "
+                        "The context_id from the fresh coaching response being "
                         "expanded. Kept for an hour; after that, read the session again."
                     ),
                 },
@@ -2068,26 +2100,36 @@ TOOLS: tuple[Tool, ...] = (
         name="getCoachState",
         kind="state",
         output_schema=_STATE_OUTPUT,
-        redactions=_ENVELOPE_REDACTIONS,
-        # Genuinely read-only, unlike startCoachSession: no provider request is built and
-        # apply_reconciliation is never called, so the store cannot change underneath it.
-        # This route never contacts Intervals at all -- affects_intervals is false here
-        # for that reason, where the session and permission reads earn the same value by
-        # reading the provider and leaving it unchanged.
+        redactions=_ENVELOPE_REDACTIONS + (("context_id",),) + _PRE_PLAN_REDACTIONS,
+        # A fresh read can contact Intervals and compute match candidates. Neither
+        # the local plan nor the provider is changed by this tool.
         annotations=_hints(
-            "Read the stored plan summary",
+            "Read the plan and optional current training evidence",
             read_only=True,
             destructive=False,
             idempotent=True,
             affects_intervals=False,
         ),
         description=(
-            "Call for a plain status check: current plan id, version, week and delivery "
-            "summary -- zero writes, zero Intervals calls, and it cannot reconcile. Use "
-            "startCoachSession instead whenever the answer needs fresh evidence."
+            "Before an ordinary coaching answer, call with read to get the current prescription "
+            "and fresh actual training without writing. Judge execution against the session goal. "
+            "Save a new or revised judgment through prepareCoachDecision and applyCoachDecision, "
+            "bundled with any plan change. Ask about missing evidence only when it changes the "
+            "next decision. Omit read for a stored status summary without provider calls."
         ),
-        # Takes nothing: the bearer alone decides whose store this reads.
-        input_schema={"type": "object", "properties": {}},
+        input_schema={
+            "type": "object",
+            "additionalProperties": False,
+            "properties": {
+                "read": {
+                    "type": "array",
+                    "items": {"type": "string", "enum": [*ALL_GROUPS, READ_ALL]},
+                    "description": "Evidence for this turn, such as today, week, cycle, or strength.",
+                },
+                "guidance_received": {"type": "boolean"},
+                "guidance_digest": {"type": "string"},
+            },
+        },
     ),
     Tool(
         name="inspectIntervalsPermissions",
@@ -3116,8 +3158,9 @@ TOOLS: tuple[Tool, ...] = (
             affects_intervals=False,
         ),
         description=(
-            "Call with one small change_request whenever the plan should move -- a "
-            "week adjustment, cycle reassessment, or first plan. Returns the exact before/after "
+            "Call with one change_request to save a coaching assessment or change the plan. "
+            "An assessment-only proposal can be applied without asking in chat. "
+            "A plan change returns the exact before/after "
             "values to show the athlete before asking for one confirmation, and writes "
             "nothing. "
             "The preview includes new, undelivered sessions unless publish_new_workouts is "
@@ -3162,11 +3205,9 @@ TOOLS: tuple[Tool, ...] = (
                     "type": "object",
                     "additionalProperties": True,
                     "description": (
-                        "Which CoachContext to preview against, named rather than "
-                        'resent: {"context_id": "<the context_id inside '
-                        'startCoachSession\'s context>"}. Sending the whole object back '
-                        "instead is still accepted and buys nothing. Omit for a first "
-                        "plan, where startCoachSession returns no context to name."
+                        'Name the fresh coaching context as {"context_id": "..."}. '
+                        "Required for session assessments. Omit for a first plan, "
+                        "where there is no context to name."
                     ),
                 },
                 "red_flags": {
@@ -3201,7 +3242,7 @@ TOOLS: tuple[Tool, ...] = (
         # A plan commit is append-only, but its approved calendar projection can
         # replace or delete product-owned events. A stored approval resumes on retry.
         annotations=_hints(
-            "Apply the previewed plan change and calendar effects",
+            "Save the coaching decision and any approved calendar effects",
             read_only=False,
             destructive=True,
             idempotent=True,
@@ -3209,7 +3250,7 @@ TOOLS: tuple[Tool, ...] = (
         ),
         description=(
             (
-            'Commit the exact plan and calendar effects from prepareCoachDecision using its proposal. '
+            'Save exactly what prepareCoachDecision previewed, using its proposal. '
             'Set confirmed true when its preview requires confirmation. Report new symptoms through '
             'startCoachSession before applying. Retry incomplete committed calendar effects with the '
             'same proposal without another yes; a missing uncommitted preview requires prepare again.'
@@ -3522,7 +3563,7 @@ def oversized_read_refusal(
             f"The snapshot is held; call readCoachEvidence with context_id {context_id} "
         )
     else:
-        where = "Call startCoachSession "
+        where = "Call getCoachState with read "
     detail = (
         f"this read is {characters} characters, over the {MAX_CLIENT_RESULT_CHARACTERS} "
         f"a client can accept in one result. {where}for the group the answer turns on "

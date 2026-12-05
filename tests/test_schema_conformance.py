@@ -125,6 +125,7 @@ FIRST_PLAN_INVENTORY: dict[tuple[Any, ...], dict[str, tuple[str, str]]] = {
     },
     ("change_request",): {
         "decision_scope": _d(ACCEPTED, "cycle, or omitted for clients on the previous catalogue"),
+        "session_assessments": _d(FORBIDDEN, "a first plan has no prescribed sessions to assess"),
         "availability": _d(ACCEPTED, "first-plan only; echoed in the preview"),
         "summary": _d(ACCEPTED, "carried"),
         "reason_codes": _d(ACCEPTED, _IGNORED_ON_A_FIRST_PLAN),
@@ -141,6 +142,10 @@ FIRST_PLAN_INVENTORY: dict[tuple[Any, ...], dict[str, tuple[str, str]]] = {
     ("change_request", "availability"): {
         "days": _d(ACCEPTED, "preview-only athlete fact"),
         "equipment": _d(ACCEPTED, "preview-only athlete fact"),
+    },
+    ("change_request", "session_assessments", "[]"): {
+        name: _d(FORBIDDEN, "a first plan has no prescribed sessions to assess")
+        for name in ("session_id", "date", "outcome", "basis")
     },
     ("change_request", "evidence", "[]"): {
         "field": _d(ACCEPTED, "carried"),
@@ -388,9 +393,11 @@ RUNTIME_KNOWN: dict[tuple[Any, ...], frozenset[str]] = {
             "athlete_baseline",
             "week",
             *CoachGateway.CHANGE_ONLY_FIELDS,
+            *CoachGateway.FIRST_PLAN_CHANGE_FORBIDDEN,
         }
     ),
     ("change_request", "availability"): frozenset(plan_init._AVAILABILITY_FIELDS),
+    ("change_request", "session_assessments", "[]"): frozenset(plan_change._SESSION_ASSESSMENT_FIELDS),
     ("change_request", "evidence", "[]"): frozenset(("field", "observation")),
     ("change_request", "goal"): frozenset(("outcome", "measurement_protocol", "measurement", "serves")),
     ("change_request", "goal", "measurement"): frozenset(plan_change._MEASUREMENT_FIELDS),

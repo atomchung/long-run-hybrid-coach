@@ -103,6 +103,7 @@ EVIDENCE_GROUPS: dict[str, tuple[str, ...]] = {
     # the athlete has been sleeping and feeling, and whether recent runs held together.
     "today": (
         "recent_actuals",
+        "session_assessments",
         # The latest structured run's repetitions. Here rather than only in
         # session_detail because the question that needs them is usually asked the day
         # after -- "what today" -- and nothing in that question prompts a second read
@@ -131,6 +132,7 @@ EVIDENCE_GROUPS: dict[str, tuple[str, ...]] = {
     # half of it is the #249 failure (issue #563).
     "week": (
         "cycle_sessions",
+        "session_assessments",
         "current_calendar",
         "baseline_evidence",
         "best_efforts",
@@ -152,6 +154,7 @@ EVIDENCE_GROUPS: dict[str, tuple[str, ...]] = {
     # training looked like before this cycle and where it stopped.
     "cycle": (
         "cycle_sessions",
+        "session_assessments",
         "baseline_evidence",
         "best_efforts",
         "historical_interval_runs",
@@ -454,6 +457,7 @@ def plan_is_read(groups: tuple[str, ...]) -> bool:
 # `activities`/`session_dates` below instead.
 _ROWS: dict[str, dict[str, Any]] = {
     "cycle_sessions": {"container": None, "sessions": ("session_id",), "dates": ("date",)},
+    "session_assessments": {"container": None, "sessions": ("session_id",), "dates": ("date",)},
     "current_calendar": {"container": None, "sessions": ("session_id",), "dates": ("date",)},
     "recent_actuals": {
         "container": None,

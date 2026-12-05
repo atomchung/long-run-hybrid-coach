@@ -734,6 +734,16 @@ class SubmissionPacketTests(unittest.TestCase):
                 for name, text in reasons.items():
                     self.assertTrue(text.strip(), name)
 
+    def test_review_packet_explains_fresh_reads_and_assessment_only_writes(self):
+        tools = self.packet["tools"]
+        read = tools["getCoachState"]["justifications"]["read_only_justification"]
+        self.assertIn("stored plan summary", read)
+        self.assertIn("fetches fresh training evidence", read)
+        self.assertNotIn("no provider request", read)
+        apply = tools["applyCoachDecision"]["justifications"]["read_only_justification"]
+        self.assertIn("without athlete confirmation", apply)
+        self.assertIn("Prescription changes and calendar effects require confirmation", apply)
+
     def test_every_case_triggers_only_tools_the_catalogue_has(self):
         names = {tool.name for tool in self.TOOLS}
         for case in self.packet["test_cases"] + self.packet["negative_test_cases"]:

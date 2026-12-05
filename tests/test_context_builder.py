@@ -1165,7 +1165,7 @@ class ContextCoreAssemblyTests(unittest.TestCase):
                     "prescription": "臥推 5×5 @65kg",
                     "activity": {
                         "activity_id": "act-1",
-                        "match_confidence": "probable",
+                        "match_confidence": "same_day",
                         "duration_minutes": 55,
                         "average_hr": 108.0,
                         # No distance, pace or elevation keys: none of the three is a
@@ -1184,8 +1184,7 @@ class ContextCoreAssemblyTests(unittest.TestCase):
         # Nothing anywhere says how much of it got done: three sets against a five-set
         # prescription is a fact for the coach to weigh, not a ratio for code to write.
         self.assertNotIn("completion", report["context"]["cycle_sessions"][0])
-        # A *probable* attachment keeps its full row: the candidate is still being
-        # judged by exactly the figures a reduction would strip.
+        # The calendar-only attachment keeps the full actual for training analysis.
         (attached_row,) = [
             actual
             for actual in report["context"]["recent_actuals"]
@@ -2416,13 +2415,14 @@ def _actual_fixture(
         "body_stress": body_stress,
         "cost": cost,
         "duration_minutes": duration_minutes,
+        "completion": "completed",
     }
 
 
 class PlannedActualMatchingTests(unittest.TestCase):
-    """Provider identity is matched; calendar coincidence is only probable."""
+    """Provider identity and unambiguous calendar evidence are distinct."""
 
-    def test_unique_same_day_candidate_is_probable_not_matched(self):
+    def test_unique_same_day_candidate_attaches_without_provider_pairing(self):
         plan_sessions = [
             _plan_session(
                 "run-test-01",
@@ -2450,9 +2450,9 @@ class PlannedActualMatchingTests(unittest.TestCase):
         self.assertEqual(1, len(result))
         matched = result[0]
         self.assertEqual("run-test-01", matched["planned_session_id"])
-        self.assertEqual("probable", matched["match_confidence"])
-        self.assertEqual("threshold", matched["adaptation"])
-        self.assertEqual("hard", matched["cost"])
+        self.assertEqual("same_day", matched["match_confidence"])
+        self.assertEqual("aerobic_base", matched["adaptation"])
+        self.assertEqual("easy", matched["cost"])
         self.assertEqual("lower", matched["body_stress"])
         # The input list itself must never be mutated in place.
         self.assertEqual("unmatched", actuals[0]["match_confidence"])
@@ -2541,8 +2541,8 @@ class PlannedActualMatchingTests(unittest.TestCase):
         matched = result[0]
         self.assertEqual("run-b", matched["planned_session_id"])
         self.assertEqual("probable", matched["match_confidence"])
-        self.assertEqual("threshold", matched["adaptation"])
-        self.assertEqual("hard", matched["cost"])
+        self.assertEqual("aerobic_base", matched["adaptation"])
+        self.assertEqual("easy", matched["cost"])
 
     def test_no_candidate_stays_unmatched_and_keeps_derived_classification(self):
         # Only a strength session exists that day -- the running actual has zero
@@ -2584,7 +2584,7 @@ class PlannedActualMatchingTests(unittest.TestCase):
 
         self.assertEqual("run-only", by_id["act-close"]["planned_session_id"])
         self.assertEqual("probable", by_id["act-close"]["match_confidence"])
-        self.assertEqual("threshold", by_id["act-close"]["adaptation"])
+        self.assertEqual("aerobic_base", by_id["act-close"]["adaptation"])
 
         self.assertIsNone(by_id["act-far"]["planned_session_id"])
         self.assertEqual("unmatched", by_id["act-far"]["match_confidence"])
@@ -2605,10 +2605,11 @@ class PlannedActualMatchingTests(unittest.TestCase):
         ]
         result = context_core._match_actuals_to_plan(actuals, plan_sessions)
 
-        probable = result[0]
-        self.assertEqual("run-test-01", probable["planned_session_id"])
-        self.assertEqual("probable", probable["match_confidence"])
-        self.assertEqual("threshold", probable["adaptation"])
+        attached = result[0]
+        self.assertEqual("run-test-01", attached["planned_session_id"])
+        self.assertEqual("same_day", attached["match_confidence"])
+        self.assertIsNone(attached["paired_event_id"])
+        self.assertEqual("aerobic_base", attached["adaptation"])
 
     def test_large_duration_gap_among_many_still_only_selects_a_probable_candidate(self):
         plan_sessions = [
@@ -2740,9 +2741,7 @@ class OwnershipBackedAttachmentTests(unittest.TestCase):
 
         self.assertEqual("probable", attached["match_confidence"])
 
-    def test_session_the_product_never_delivered_stays_probable(self):
-        # The real 2026-08-11 strength case: nothing was pushed, so there is no ownership
-        # to reason from and no relaxation can rescue it.
+    def test_session_the_product_never_delivered_still_matches_on_a_unique_day(self):
         plan_sessions = [
             _plan_session("strength-tue-01", sport="strength", planned_minutes=65, adaptation="strength")
         ]
@@ -2750,31 +2749,32 @@ class OwnershipBackedAttachmentTests(unittest.TestCase):
 
         attached = context_core._match_actuals_to_plan(actuals, plan_sessions)[0]
 
-        self.assertEqual("probable", attached["match_confidence"])
+        self.assertEqual("same_day", attached["match_confidence"])
 
-    def test_duration_far_short_of_the_prescription_stays_probable(self):
+    def test_duration_far_short_of_the_prescription_still_matches_on_a_unique_day(self):
         plan_sessions = [_delivered_session("run-quality-01", planned_minutes=55)]
         actuals = [_actual_fixture("act-1", duration_minutes=15)]
 
         attached = context_core._match_actuals_to_plan(actuals, plan_sessions)[0]
 
-        self.assertEqual("probable", attached["match_confidence"])
+        self.assertEqual("same_day", attached["match_confidence"])
 
-    def test_duration_far_beyond_the_prescription_stays_probable(self):
+    def test_duration_far_beyond_the_prescription_still_matches_on_a_unique_day(self):
         plan_sessions = [_delivered_session("run-easy-01", planned_minutes=30)]
         actuals = [_actual_fixture("act-1", duration_minutes=130)]
 
         attached = context_core._match_actuals_to_plan(actuals, plan_sessions)[0]
 
-        self.assertEqual("probable", attached["match_confidence"])
+        self.assertEqual("same_day", attached["match_confidence"])
 
-    def test_unreported_duration_stays_probable(self):
+    def test_unreported_duration_stays_unknown_on_a_unique_match(self):
         plan_sessions = [_delivered_session("run-easy-01", planned_minutes=30)]
         actuals = [_actual_fixture("act-1", duration_minutes=None)]
 
         attached = context_core._match_actuals_to_plan(actuals, plan_sessions)[0]
 
-        self.assertEqual("probable", attached["match_confidence"])
+        self.assertEqual("same_day", attached["match_confidence"])
+        self.assertIsNone(attached["duration_minutes"])
 
     def test_activity_the_provider_paired_elsewhere_stays_probable(self):
         # A pairing that does not name our event is contrary evidence, not silence.

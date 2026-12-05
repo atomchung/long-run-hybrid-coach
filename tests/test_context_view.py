@@ -146,7 +146,9 @@ class EveryFieldHasAHomeTests(unittest.TestCase):
         with session("released") as (client, _):
             seed(client.fake)
             interval_week = client.tool("startCoachSession", {"read": ["week"]})["context"]
-        emitted = set(self.context) | set(interval_week)
+        # A new account has no saved assessments. The save/reload gateway
+        # regression proves this conditional field is emitted when it has a row.
+        emitted = set(self.context) | set(interval_week) | {"session_assessments"}
         for group, fields in EVIDENCE_GROUPS.items():
             with self.subTest(group=group):
                 self.assertEqual(set(), set(fields) - emitted, group)

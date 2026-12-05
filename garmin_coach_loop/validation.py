@@ -93,6 +93,8 @@ ACTIONABLE_MATCH_STATUSES = {"planned", "moved", "replaced"}
 # defined by ``context_core._match_actuals_to_plan``; the rules the "owned" tier rests on
 # live here so the matcher and the reconcile gate cannot drift apart.
 ATTACHED_MATCH_CONFIDENCES = {"matched", "owned"}
+REVIEW_MATCH_CONFIDENCES = ATTACHED_MATCH_CONFIDENCES | {"athlete_confirmed", "probable", "same_day"}
+SESSION_ASSESSMENT_OUTCOMES = {"achieved", "partial", "unmet", "unknown"}
 # The duration band an ownership-backed attachment must fall inside. Wide on the upper
 # side on purpose -- training past the prescription is still that session, and how far
 # past is the coach's judgment, not this rule's. The lower bound is the one doing real
@@ -2148,6 +2150,66 @@ def _validate_best_efforts(value: Any, field: str, errors: list[str]) -> None:
         seen.add(distance)
 
 
+def session_assessment_facts(
+    plan: dict[str, Any], context: dict[str, Any]
+) -> dict[tuple[str, str], dict[str, Any]]:
+    """Date-bound prescription and observed sport totals for a coach assessment."""
+    cycle_start = (plan.get("cycle") or {}).get("start")
+    sessions = {
+        (row["session_id"], row["date"]): row
+        for row in context.get("cycle_sessions") or []
+    }
+    sessions.update({
+        (row["session_id"], row["scheduled_date"]): {**row, "cycle_start": cycle_start}
+        for row in (plan.get("week") or {}).get("sessions") or []
+    })
+    durations: dict[tuple[str, str], list[int | None]] = {}
+    for actual in context.get("recent_actuals") or []:
+        durations.setdefault((actual["date"], actual["sport"]), []).append(actual["duration_minutes"])
+    as_of = str(context.get("as_of", ""))[:10]
+    facts = {}
+    for (sid, date), session in sessions.items():
+        sport = session["sport"]
+        if sport == "rest" or date > as_of:
+            continue
+        observed = durations.get((date, sport), [])
+        facts[(sid, date)] = {
+            "cycle_start": session.get("cycle_start") or cycle_start,
+            "session_id": sid,
+            "date": date,
+            "sport": sport,
+            "planned_minutes": session["planned_minutes"],
+            "observed_day_sport_minutes": (
+                sum(observed) if observed and all(value is not None for value in observed) else None
+            ),
+        }
+    return facts
+
+
+def _validate_session_assessments(value: Any, field: str, errors: list[str], *, stored: bool = False) -> None:
+    if value is None:
+        return
+    for index, raw in enumerate(_list(value, field, errors)):
+        path = f"{field}[{index}]"
+        row = _mapping(raw, path, errors)
+        _keys(row, path, (
+            "cycle_start", "session_id", "date", "sport", "planned_minutes",
+            "observed_day_sport_minutes", "outcome", "basis",
+        ) + (("assessed_at",) if stored else ()), errors)
+        _date(row.get("cycle_start"), f"{path}.cycle_start", errors)
+        _date(row.get("date"), f"{path}.date", errors)
+        _nonempty(row.get("session_id"), f"{path}.session_id", errors)
+        _enum(row.get("sport"), f"{path}.sport", SPORTS - {"rest"}, errors)
+        for key in ("planned_minutes", "observed_day_sport_minutes"):
+            _integer_or_null(row.get(key), f"{path}.{key}", errors)
+        _enum(row.get("outcome"), f"{path}.outcome", SESSION_ASSESSMENT_OUTCOMES, errors)
+        _nonempty(row.get("basis"), f"{path}.basis", errors)
+        if isinstance(row.get("basis"), str) and len(row["basis"]) > 400:
+            errors.append(f"{path}.basis must be at most 400 characters")
+        if stored:
+            _timestamp(row.get("assessed_at"), f"{path}.assessed_at", errors)
+
+
 def validate_coach_context(context: dict[str, Any]) -> dict[str, Any]:
     """Validate sanitized context shape without interpreting unknown as recovery."""
 
@@ -2220,6 +2282,7 @@ def validate_coach_context(context: dict[str, Any]) -> dict[str, Any]:
             "best_efforts",
             "historical_interval_runs",
             "week_edges",
+            "session_assessments",
         ),
     )
     if context.get("schema_version") != COACH_CONTEXT_SCHEMA_VERSION:
@@ -2227,6 +2290,7 @@ def validate_coach_context(context: dict[str, Any]) -> dict[str, Any]:
     _nonempty(context.get("context_id"), "context.context_id", errors)
     _timestamp(context.get("as_of"), "context.as_of", errors)
     _nonempty(context.get("timezone"), "context.timezone", errors)
+    _validate_session_assessments(context.get("session_assessments"), "context.session_assessments", errors, stored=True)
     _validate_athlete_profile(context.get("athlete_profile"), "context.athlete_profile", errors)
 
     sources = _list(context.get("sources"), "context.sources", errors)
@@ -2516,7 +2580,10 @@ def validate_coach_context(context: dict[str, Any]) -> dict[str, Any]:
             _nonempty(actual.get("paired_event_id"), f"{field}.paired_event_id", errors)
         if actual.get("planned_session_id") is not None:
             _nonempty(actual.get("planned_session_id"), f"{field}.planned_session_id", errors)
-        _enum(actual.get("match_confidence"), f"{field}.match_confidence", {"matched", "owned", "athlete_confirmed", "probable", "unmatched", "unknown"}, errors)
+        _enum(
+            actual.get("match_confidence"), f"{field}.match_confidence",
+            REVIEW_MATCH_CONFIDENCES | {"unmatched", "unknown"}, errors,
+        )
         # Null is a real value for these three on an actual, not a missing field: the
         # builders classify running by the athlete's own threshold and strength by what
         # a session is, and for any other sport they state nothing rather than run a
@@ -2720,7 +2787,7 @@ def validate_coach_context(context: dict[str, Any]) -> dict[str, Any]:
         _enum(
             activity.get("match_confidence"),
             f"{field}.activity.match_confidence",
-            {"matched", "owned", "athlete_confirmed", "probable"},
+            REVIEW_MATCH_CONFIDENCES,
             errors,
         )
         _integer_or_null(
@@ -3596,8 +3663,9 @@ def validate_decision_event(event: dict[str, Any]) -> dict[str, Any]:
     )
     # Provenance arrived after events were already stored; see _keys.
     _keys(event, "event", fields, errors,
-          optional=("authored_by", "supersedes", "initiative", "trigger"))
+          optional=("authored_by", "supersedes", "initiative", "trigger", "session_assessments"))
     _validate_event_provenance(event, errors)
+    _validate_session_assessments(event.get("session_assessments"), "event.session_assessments", errors)
     if event.get("schema_version") != DECISION_EVENT_SCHEMA_VERSION:
         errors.append(f"event.schema_version must be {DECISION_EVENT_SCHEMA_VERSION}")
     _nonempty(event.get("event_id"), "event.event_id", errors)
@@ -5188,6 +5256,16 @@ def validate_bundle(
     )
     _check_rest_days_prescribe_nothing(after, errors)
     _check_change_is_material(before, after, event, errors)
+    if event.get("session_assessments") and not errors:
+        facts = session_assessment_facts(before, context)
+        seen = set()
+        for assessment in event["session_assessments"]:
+            key = (assessment["session_id"], assessment["date"])
+            observed = facts.get(key)
+            if key in seen or observed is None or any(assessment[k] != value for k, value in observed.items()):
+                errors.append("event.session_assessments must name distinct sessions and use the supplied evidence")
+                break
+            seen.add(key)
     _check_reconcile_semantics(context, before, after, event, errors)
     _check_athlete_activity_match_semantics(context, before, after, event, errors)
     # Triggered by the evidence in the context, not by the mode the event declares, and
