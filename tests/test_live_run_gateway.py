@@ -1,5 +1,6 @@
 """The watch data field over HTTP: pairing, uploads, and the reads that carry the run."""
 
+import datetime as dt
 import json
 import sqlite3
 import tempfile
@@ -530,8 +531,79 @@ class WatchRateLimitTests(WatchGatewayTestCase):
                          self.tool(TOKEN_B, "connectWatch", {"code": "ZZZZ2222"})["structuredContent"]["status"])
 
 
+class PluginWatchCase(WatchGatewayTestCase):
+    deployment_product = "training"
+
+    def seeded_plan(self):
+        return delivered_today_plan()
+
+
+class IndependentWatchTests(PluginWatchCase):
+    def test_both_product_registries_steps_and_handoff_over_http(self):
+        full = WatchGatewayTestCase()
+        full.setUp()
+        self.addCleanup(full.tearDown)
+        previous = full.pair()
+        self.assertNotIn("watch_run", self.read(TOKEN_A))
+        for path in (WATCH_PAIRING_PATH, WATCH_PAIRING_POLL_PATH):
+            self.assertEqual(404, self.call("POST", path, body={"secret": SECRET})[0])
+        self.assertTrue(self.tool(TOKEN_A, "connectWatch", {"code": full.last_code})["isError"])
+        issued = self.tool(TOKEN_A, "connectWatch")["structuredContent"]
+        self.assertEqual("code_issued", issued["status"])
+        self.assertRegex(issued["code"], r"^P-[23456789ABCDEFGHJKMNPQRSTVWXYZ]{8}$")
+        self.assertNotIn("Show pairing code on the watch", issued["paste"])
+        code = issued["code"][2:]
+        self.assertEqual({"status": "invalid"}, full.redeem(code))
+        self.assertEqual({"status": "invalid"}, self.redeem(issued["code"]))
+        self.assertEqual(issued["code"], self.tool(TOKEN_A, "connectWatch")["structuredContent"]["code"])
+        credential = self.redeem(code)["credential"]
+        self.assertEqual({"status": "invalid"}, self.redeem(code))
+        self.assertNotIn("watch_run", self.read(TOKEN_B))
+
+        clock = int(NOW.timestamp())
+        self.gateway.live_runs = LiveRunStore(clock=lambda: clock, monotonic=time.monotonic)
+        full.gateway.live_runs = LiveRunStore(clock=lambda: clock, monotonic=time.monotonic)
+        sample = running(1, 1200000, clock - 10)
+        self.assertEqual(401, self.call("POST", LIVE_RUN_PATH, token=previous, body=sample)[0])
+        self.assertEqual(401, full.call("POST", LIVE_RUN_PATH, token=credential, body=sample)[0])
+        self.assertIsNone(full.read(TOKEN_A)["watch_run"])
+        self.assertEqual(400, self.call("POST", LIVE_RUN_PATH, token=credential,
+                                        body={**sample, "resting_hr_bpm": 52})[0])
+        status, receipt = self.call("POST", LIVE_RUN_PATH, token=credential, body=sample)
+        self.assertEqual((200, 12), (status, receipt["planned_steps"]))
+        self.assertIsNone(full.read(TOKEN_A)["watch_run"])
+        # The old full-product device still reaches its own plan; the new client
+        # routes to only one service. One registry never revokes the other's devices.
+        status, receipt = full.call("POST", LIVE_RUN_PATH, token=previous, body=sample)
+        self.assertEqual((200, None), (status, receipt["planned_steps"]))
+
+        self.fake.activities = []
+        review = self.read(TOKEN_A, "startCoachSession")["watch_run"]
+        self.assertEqual("not_yet", review["in_intervals"])
+        self.fake.activities = [{"id": "i4002", "type": "Run", "start_date_local": "2026-08-13T07:39:35",
+                                 "moving_time": 1200, "distance": 3360.0, "average_speed": 2.8}]
+        synced = self.read(TOKEN_A, "startCoachSession")["watch_run"]
+        self.assertEqual({"source", "started_at", "in_intervals", "note"}, set(synced))
+        self.assertEqual("intervals:i4002", synced["in_intervals"])
+        self.assertFalse(any("/wellness" in url for _, url in self.fake.calls))
+
+    def test_expired_plugin_code_preserves_working_device_until_new_code_is_redeemed(self):
+        def issue():
+            return self.tool(TOKEN_A, "connectWatch")["structuredContent"]["code"][2:]
+
+        original = self.redeem(issue())["credential"]
+        expires = issue()
+        self.now += dt.timedelta(hours=25)
+        self.assertEqual({"status": "invalid"}, self.redeem(expires))
+        sample = running(1, 5000, int(time.time()))
+        self.assertEqual(200, self.call("POST", LIVE_RUN_PATH, token=original, body=sample)[0])
+        replacement = self.redeem(issue())["credential"]
+        self.assertEqual(401, self.call("POST", LIVE_RUN_PATH, token=original, body=sample)[0])
+        self.assertEqual(200, self.call("POST", LIVE_RUN_PATH, token=replacement, body=sample)[0])
+
+
 class TrainingProductBoundaryTests(unittest.TestCase):
-    """The Plugin entry pairs no watch: no route, no tool, no run in any read."""
+    """The deployment capability gates HTTP routes, the catalogue and the actual reads."""
 
     def gateway_for(self, product, health_data):
         tmp = tempfile.TemporaryDirectory()
@@ -549,13 +621,13 @@ class TrainingProductBoundaryTests(unittest.TestCase):
         return gateway, owner
 
     def closed(self):
-        return (("training", False), ("training", True), ("hybrid", False))
+        return (("hybrid", False),)
 
-    def test_only_the_full_product_with_health_data_pairs_a_watch(self):
-        for product, health_data in (*self.closed(), ("hybrid", True)):
+    def test_watch_capability_of_each_deployment(self):
+        for product, health_data in (*self.closed(), ("hybrid", True), ("training", False), ("training", True)):
             with self.subTest(product=product, health_data=health_data):
                 gateway, _ = self.gateway_for(product, health_data)
-                expected = (product, health_data) == ("hybrid", True)
+                expected = product == "training" or health_data
                 self.assertIs(expected, gateway.config.watch_pairing)
                 self.assertIs(expected, "connectWatch" in gateway.surface.tools_by_name)
 
@@ -607,11 +679,11 @@ class TrainingProductBoundaryTests(unittest.TestCase):
                     self.assertNotIn("watch_run", answer)
                     self.assertNotIn("fixture-1", json.dumps(answer))
 
-    def test_the_plugin_catalogue_matches_its_profile_without_watch_pairing(self):
+    def test_the_plugin_catalogue_offers_only_issuing_a_phone_code(self):
         for health_data in (False, True):
             with self.subTest(health_data=health_data):
                 served = product_scope.surface(health_data, product="training")
-                self.assertNotIn("connectWatch", served.tools_by_name)
+                self.assertEqual({}, served.tools_by_name["connectWatch"].input_schema["properties"])
         self.assertEqual(
             profile_training.TOOL_CATALOGUE_SHA256,
             product_scope.surface(False, product="training").tool_catalogue_sha256(),

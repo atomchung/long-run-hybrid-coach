@@ -25,7 +25,7 @@ class ProductContractEquivalenceTests(unittest.TestCase):
 
     def test_product_defaults_are_served_in_both_actual_protocol_eras(self):
         for product, readings, count in (
-            ("hybrid", self.hybrid, 24), ("training", self.training, 22),
+            ("hybrid", self.hybrid, 24), ("training", self.training, 23),
         ):
             expected = product_scope.surface(
                 product_scope.health_data_default(product), product=product
@@ -37,10 +37,9 @@ class ProductContractEquivalenceTests(unittest.TestCase):
                     self.assertEqual(expected.instructions(), reading["instructions"])
                     self.assertEqual(set(expected.prompts), set(reading["prompt_bodies"]))
                     self.assertEqual(expected.tool_catalogue_sha256(), reading["catalogue_sha256"])
-                    for name in ("recordBodyMeasurement", "connectWatch"):
-                        self.assertEqual(
-                            product == "hybrid", name in {tool["name"] for tool in reading["tools"]}
-                        )
+                    names = {tool["name"] for tool in reading["tools"]}
+                    self.assertEqual(product == "hybrid", "recordBodyMeasurement" in names)
+                    self.assertIn("connectWatch", names)
             self.assertEqual([], gate.compare(readings["legacy"], readings["modern"], label=product))
 
     def test_training_base_is_built_from_the_selected_git_ref(self):
@@ -48,24 +47,22 @@ class ProductContractEquivalenceTests(unittest.TestCase):
         # Git, in its own interpreter, rather than inherit this checkout's objects.
         with mock.patch.object(product_scope, "surface", side_effect=AssertionError("checkout leaked")):
             base = gate.base_surface("HEAD", "training")
-        self.assertEqual(22, len(base["tools"]))
+        self.assertEqual(23, len(base["tools"]))
         self.assertNotIn("recordBodyMeasurement", {tool["name"] for tool in base["tools"]})
 
     def test_health_override_selects_capability_without_changing_product_default(self):
         readings = gate.served_surface("hybrid", health_data=False)
         for era in ("legacy", "modern"):
             with self.subTest(product="hybrid", health_data=False, era=era):
-                self.assertEqual([], gate.compare(self.training[era], readings[era], label=era))
-        # Health data on gives the training product the full surface except the watch,
-        # which only the full product pairs.
+                names = {t["name"] for t in readings[era]["tools"]}
+                self.assertNotIn("connectWatch", names)
+                self.assertNotIn("recordBodyMeasurement", names)
         readings = gate.served_surface("training", health_data=True)
         for era in ("legacy", "modern"):
             with self.subTest(product="training", health_data=True, era=era):
-                names = {tool["name"] for tool in readings[era]["tools"]}
-                self.assertEqual({tool["name"] for tool in self.hybrid[era]["tools"]} - {"connectWatch"}, names)
-                differences = gate.compare(self.hybrid[era], readings[era], label=era)
-                self.assertTrue(differences)
-                self.assertTrue(all("connectWatch" in item or "catalogue" in item for item in differences), differences)
+                tools = {t["name"]: t for t in readings[era]["tools"]}
+                self.assertEqual({t["name"] for t in self.hybrid[era]["tools"]}, set(tools))
+                self.assertEqual({}, tools["connectWatch"]["inputSchema"]["properties"])
 
     def test_training_only_schema_change_is_detected_without_moving_full_catalogue(self):
         original = product_scope.surface(False, product="training")
@@ -88,7 +85,7 @@ class ProductContractEquivalenceTests(unittest.TestCase):
             with self.subTest(era=era):
                 differences = gate.compare(self.training[era], training[era], label=era)
                 self.assertTrue(any("getCoachState.inputSchema changed" in item for item in differences), differences)
-                self.assertEqual(22, len(training[era]["tools"]))
+                self.assertEqual(23, len(training[era]["tools"]))
                 self.assertEqual([], gate.compare(self.hybrid[era], hybrid[era], label=era))
 
     def test_training_only_prompt_change_is_detected_even_when_catalogue_is_equal(self):

@@ -65,21 +65,17 @@ def health_data_setting(value: str | None) -> bool | None:
 
 
 # --------------------------------------------------------------------------------------
-# What only the full product serves
+# Watch pairing
 # --------------------------------------------------------------------------------------
 
-# The watch data field pairs to an account of the full product with health data on, and
-# to nothing else. Any other deployment lists no such tool, answers the watch routes with
-# 404 and carries no watch run in a read, whatever else it is configured to do.
 WATCH_TOOLS = frozenset({"connectWatch"})
 
 
 def watch_pairing(product: str, health_data: bool) -> bool:
-    """Whether a deployment of ``product`` with this health setting pairs watches."""
-    return validate_product(product) == "hybrid" and health_data is True
+    """Training accepts exercise uploads; hybrid preserves its health-on pairing boundary."""
+    return validate_product(product) == "training" or health_data is True
 
 
-# --------------------------------------------------------------------------------------
 # What a deployment without health data never reaches
 # --------------------------------------------------------------------------------------
 
@@ -390,17 +386,14 @@ def tools_without_watch(tools: tuple[mcp_transport.Tool, ...]) -> tuple[mcp_tran
 
 
 def tools_without_health(tools: tuple[mcp_transport.Tool, ...]) -> tuple[mcp_transport.Tool, ...]:
-    """The catalogue without health data: the full tools, less the excluded ones, edited.
-
-    A watch pairs only where health data is on, so its tools go too.
-    """
+    """Filter health evidence independently of a product's watch-pairing routes."""
     names = {tool.name for tool in tools}
     missing = (_EXCLUDED_TOOLS | set(_TOOL_EDITS)) - names
     if missing:
         raise ProductScopeError(f"health-data edits name tools the full surface lacks: {sorted(missing)}")
     return tuple(
         _TOOL_EDITS.get(tool.name, lambda unchanged: unchanged)(tool)
-        for tool in tools_without_watch(tools)
+        for tool in tools
         if tool.name not in _EXCLUDED_TOOLS
     )
 
@@ -516,10 +509,32 @@ FULL_SURFACE = Surface(
 )
 
 
-@functools.cache
-def _full_surface_without_watch() -> Surface:
-    """Health data on, no watch: the full surface less the tools only the full product has."""
-    return dataclasses.replace(FULL_SURFACE, tools=tools_without_watch(FULL_SURFACE.tools))
+def _training_watch_tool(tool: mcp_transport.Tool) -> mcp_transport.Tool:
+    if tool.name == "connectWatch":
+        output = copy.deepcopy(tool.output_schema)
+        props = output["properties"]
+        props["status"] = {"type": "string", "enum": ["code_issued"]}
+        props["code"]["description"] = "Give the entire P-prefixed Plugin code to the athlete."
+        del props["detail"]
+        return dataclasses.replace(
+            tool,
+            description=(
+                "When the athlete asks to connect PacePal Run to this coach, issue a code "
+                "for the field's settings in the Connect IQ app. Call with no arguments. "
+                "Relay the full code, what the field sends, retention, and how to stop. "
+                "Codes displayed on the watch belong to the full Coach."
+            ),
+            input_schema={"type": "object", "properties": {}, "additionalProperties": False},
+            output_schema=output,
+        )
+    if tool.name in {"startCoachSession", "getCoachState"}:
+        output = copy.deepcopy(tool.output_schema)
+        output["properties"]["watch_run"] = {
+            "type": ["object", "null"],
+            "description": "Latest run from this coach's paired field; in_intervals identifies a synced match.",
+        }
+        return dataclasses.replace(tool, output_schema=output)
+    return tool
 
 
 @functools.cache
@@ -537,13 +552,13 @@ def _surface_without_health() -> Surface:
     return surface
 
 
+@functools.cache
 def surface(health_data: bool, *, product: str) -> Surface:
-    """The surface one deployment serves; built eagerly so a stale edit refuses boot.
-
-    ``product`` is required rather than defaulted: a caller that forgot it would be
-    handed the full product's watch tool on a deployment that must never list it.
-    """
+    """Combine the deployment's data setting with its supported pairing directions."""
+    validate_product(product)
+    base = FULL_SURFACE if health_data else _surface_without_health()
+    if product == "training":
+        return dataclasses.replace(base, tools=tuple(_training_watch_tool(tool) for tool in base.tools))
     if not health_data:
-        validate_product(product)
-        return _surface_without_health()
-    return FULL_SURFACE if watch_pairing(product, health_data) else _full_surface_without_watch()
+        return dataclasses.replace(base, tools=tools_without_watch(base.tools))
+    return base

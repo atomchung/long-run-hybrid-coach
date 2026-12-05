@@ -19,8 +19,8 @@ The existing explicit health-data override remains independent of product identi
 | --- | --- | --- | --- |
 | hybrid | on | activity, wellness, calendar, settings | 23 |
 | hybrid | off | activity, wellness, calendar, settings | 22 |
-| training | off | activity, calendar, settings | 22 |
-| training | on | activity, wellness, calendar, settings | 23 |
+| training | off | activity, calendar, settings | 23 |
+| training | on | activity, wellness, calendar, settings | 24 |
 
 Activity and wellness permissions are read-only; calendar and settings are read/write.
 A health override never changes the product's version, registry, store or plan identity.
@@ -69,3 +69,21 @@ This legacy path keeps the original release identity; it never substitutes this 
 new profile into an older release. Deployment configuration must select the same product
 and health setting as the bundle. For profile bundles, `verify` compares the observed
 product, version and health setting before writing a verification receipt.
+
+## Independent Plugin release candidates
+
+The no-watch Plugin 1.4.20 candidate after #619 is retained at
+`018b71f1b8953f8e757e319785e88a9b5e944b78` (22 tools). Use that commit's
+training bundle, packet and catalogue for its staging acceptance and submission.
+The watch-enabled Plugin 1.4.21 candidate has 23 tools. Verify the exact
+commit and training digests on the Plugin's staging and production domains.
+The dedicated Plugin service can deploy an exact source checkout independently;
+the shared `production` branch requires the current green `main` commit and
+cannot promote an older candidate.
+
+Before releasing the watch-enabled Plugin, verify the public privacy policy
+and listing describe the optional direct exercise upload, device pairing and
+retention. Exercise the Plugin in a real client with an isolated reviewer
+account, run Scan Tools on its own URL, verify the annotations and submit the
+corresponding packet. The [watch/device acceptance](watch-run-recap.md)
+is a separate gate before distributing the field or advertising pairing.
