@@ -524,6 +524,7 @@ def _training_watch_tool(tool: mcp_transport.Tool) -> mcp_transport.Tool:
                 "Relay the full code, what the field sends, retention, and how to stop. "
                 "Codes displayed on the watch belong to the full Coach."
             ),
+            annotations={**tool.annotations, "destructiveHint": False},
             input_schema={"type": "object", "properties": {}, "additionalProperties": False},
             output_schema=output,
         )

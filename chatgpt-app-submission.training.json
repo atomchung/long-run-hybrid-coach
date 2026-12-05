@@ -276,12 +276,12 @@
       "annotations": {
         "readOnlyHint": false,
         "openWorldHint": false,
-        "destructiveHint": true
+        "destructiveHint": false
       },
       "justifications": {
         "read_only_justification": "Issues a single-use code in this Plugin account's pairing registry. Asking again returns the same live code until it is redeemed or expires.",
         "open_world_justification": "Changes only this service's own pairing state. No provider calendar or third-party account is changed.",
-        "destructive_justification": "Redeeming the issued code replaces the previous watch credential on this account."
+        "destructive_justification": "Issuing or re-reading an unused code leaves the current watch working. Only the separate watch redemption replaces the paired device."
       }
     }
   },

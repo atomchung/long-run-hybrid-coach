@@ -4,7 +4,7 @@
 
 ## 配對
 
-不經過 Intervals.icu，也不用設定任何環境變數；每個帳號自己配對自己的錶。兩條路拿到的是同一張只能上傳樣本的憑證，存在 `Application.Storage`。帳號標籤是 Intervals 個人資料裡的 email，遮罩後才存（`t***@gmail.com`）；`connectWatch` 回覆裡的 `account_email` 是當下讀到的完整 email，不存，讓運動員在對話裡確認帳號。讀不到 email 就沒有標籤也沒有完整 email，配對照樣成立。配對後每次開跑前，欄位在配速、時間、距離那一列分兩行顯示帳號的遮罩 email（拿不到 email 時在步道旁顯示連線圖示）。
+不經過 Intervals.icu，也不用設定任何環境變數；每個帳號自己配對自己的錶。兩條路拿到的是同一張只能上傳樣本的憑證，存在 `Application.Storage`。帳號標籤是 Intervals 個人資料裡的 email，遮罩後才存（`t***@gmail.com`）；`connectWatch` 回覆裡的 `account_email` 是當下讀到的完整 email，不存，讓運動員在對話裡確認帳號。讀不到 email 就沒有標籤也沒有完整 email，配對照樣成立。支援雙產品的欄位在起跑前顯示 `Full` 或 `Plugin`，有遮罩 email 時一併顯示。因此兩個產品即使使用相同 email，或都拿不到 email，也能從錶面確認目的地。較舊的完整版欄位只顯示遮罩 email，沒有 email 時顯示連線圖示。
 
 欄位在 Connect IQ app 的設定（手錶 → PacePal Run → 設定）由上而下是三列唯讀網址（註冊 Intervals.icu、要在 Claude 加入的連接器網址、完整設定步驟）、「Pairing code／配對代碼」、「Show pairing code on the watch／在錶上顯示配對代碼」。沒配對的欄位預設不顯示任何配對相關的東西：沒有代碼、三個點或斷線圖示，起跑前和跑步中都一樣，也不送任何請求，只為了畫面安裝的人不會被要求配對。
 

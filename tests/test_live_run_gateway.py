@@ -119,6 +119,9 @@ class WatchPairingTests(WatchGatewayTestCase):
                          (result["sends"], result["kept"], result["stop"]))
         # The conversation hears the whole address; the watch and the registry keep the mask.
         self.assertEqual(email, result["account_email"])
+        self.assertIn("Full", result["watch"])
+        self.assertIn("Only older fields", result["watch"])
+        self.assertIn("Pairing code setting", result["watch"])
         self.assertIn(label, result["watch"])
         self.assertIn(email, result["watch"])
         self.assertNotIn("api_version", result)
@@ -159,6 +162,8 @@ class WatchPairingTests(WatchGatewayTestCase):
             self.assertEqual({"status", "detail"}, set(refusal))
             self.assertEqual(refusals[0], refusal)
         self.assertEqual("code_not_accepted", refusals[0]["status"])
+        for text in ("Full or Plugin", "same email or no email", "Pairing code setting", "Only older fields"):
+            self.assertIn(text, refusals[0]["detail"])
         self.assertIsNone(watch_device(self.identity_db, self.other))
 
     def test_a_wrong_secret_never_receives_the_credential(self):
@@ -179,6 +184,7 @@ class WatchPairingTests(WatchGatewayTestCase):
         result = self.tool(TOKEN_A, "connectWatch", {"code": code})["structuredContent"]
         self.assertEqual(("connected", None, None),
                          (result["status"], result["account_label"], result["account_email"]))
+        self.assertIn("Full", result["watch"])
         self.assertIn("link icon", result["watch"])
         self.assertNotIn("@", result["watch"])
         issued = self.poll(code)
@@ -552,6 +558,7 @@ class IndependentWatchTests(PluginWatchCase):
         self.assertEqual("code_issued", issued["status"])
         self.assertRegex(issued["code"], r"^P-[23456789ABCDEFGHJKMNPQRSTVWXYZ]{8}$")
         self.assertNotIn("Show pairing code on the watch", issued["paste"])
+        self.assertIn("Plugin", issued["watch"])
         code = issued["code"][2:]
         self.assertEqual({"status": "invalid"}, full.redeem(code))
         self.assertEqual({"status": "invalid"}, self.redeem(issued["code"]))
@@ -586,6 +593,14 @@ class IndependentWatchTests(PluginWatchCase):
         self.assertEqual({"source", "started_at", "in_intervals", "note"}, set(synced))
         self.assertEqual("intervals:i4002", synced["in_intervals"])
         self.assertFalse(any("/wellness" in url for _, url in self.fake.calls))
+
+    def test_issue_only_annotation_and_product_marker_without_an_email(self):
+        self.fake.profile_status = 403
+        result = self.tool(TOKEN_A, "connectWatch")["structuredContent"]
+        self.assertIsNone(result["account_email"])
+        self.assertIn("shows Plugin before each run", result["watch"])
+        self.assertFalse(self.gateway.surface.tools_by_name["connectWatch"].annotations["destructiveHint"])
+        self.assertTrue(product_scope.FULL_SURFACE.tools_by_name["connectWatch"].annotations["destructiveHint"])
 
     def test_expired_plugin_code_preserves_working_device_until_new_code_is_redeemed(self):
         def issue():

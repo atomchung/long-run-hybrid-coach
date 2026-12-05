@@ -434,11 +434,14 @@ WATCH_RUN_KEPT = (
     "It is read to recap that run and is not added to the plan, the training totals or "
     "the data export."
 )
+WATCH_SWITCH = (
+    "To change accounts or coaches, get a new code from the desired coach, paste it into "
+    "the field's Pairing code setting and open Run before the next activity. Only older "
+    "fields that do not support switching need to be reinstalled to change accounts."
+)
 WATCH_STOP = (
-    "Remove the PacePal Run field from the run's data screens, or uninstall it, and nothing "
-    "more is sent. Pairing another watch to this account retires this one. On fields "
-    "supporting Plugin codes, paste a new code from the desired coach and open Run "
-    "before the next activity to switch. On older builds, reinstall the field to change accounts."
+    "Remove the PacePal Run field from the run's data screens, or uninstall it, to stop "
+    "sending. Pairing another watch to this account retires this one. " + WATCH_SWITCH
 )
 # The field's setting that shows a code on the watch, as the Connect IQ app names it in
 # English and in Traditional Chinese. Off by default; the field turns it off once paired.
@@ -470,11 +473,10 @@ WATCH_CODE_NOT_ACCEPTED = (
     "No pairing waits under this code for this account: mistyped, more than 10 minutes "
     "old, already used, or said first in another conversation. Ask the athlete to open Run "
     "without starting it and read the code the field shows now in place of pace, time and "
-    "distance; if it shows a crossed-out link instead, close Run and open it again. If it "
-    "shows an address instead of a code, the watch is already paired: when that address is "
-    "not theirs, they uninstall the field, install it again and pair from here. If it shows "
-    f"neither, its code is off: they {WATCH_CODE_SETTING_WHERE}; or call this again with no "
-    "code for one to paste into the field's settings instead."
+    "distance; if it shows a crossed-out link instead, close Run and open it again. A "
+    "Full or Plugin marker identifies the paired coach, even with the same email or no "
+    "email. Older fields show only the masked address or a link icon. " + WATCH_SWITCH +
+    f" If unpaired, {WATCH_CODE_SETTING_WHERE}; or ask for a code here to paste instead."
 )
 
 
@@ -3356,29 +3358,28 @@ class CoachGateway:
             "account_label": label,
             "watch": (
                 f"Within a few seconds the field stops showing the code and, before each "
-                f"run, shows {shown}. {whose}, they uninstall the field, install it again, "
-                "and say the new code in a conversation signed in to the right account."
+                f"run, shows {shown}. {whose}, they can switch. {WATCH_SWITCH}"
             ),
             "sends": WATCH_FIELD_SENDS,
             "kept": WATCH_RUN_KEPT,
             "stop": WATCH_STOP,
         }
 
-    @staticmethod
-    def _watch_account_words(label: str | None, address: str | None) -> tuple[str, str]:
-        """What the field shows once paired, and how the athlete checks the account.
-
-        The field has no words: before a run it shows the account's masked email where
-        pace, time and distance will be, or a link icon when the provider gave no address.
-        """
+    def _watch_account_words(self, label: str | None, address: str | None) -> tuple[str, str]:
+        """Describe the product marker and optional account label before a run."""
+        plugin = self.config.product == "training"
+        product = "Plugin" if plugin else "Full"
         if label:
+            shown = f"{product} and {label}"
+            if not plugin:
+                shown += " (older fields show the masked email alone)"
             return (
-                f"{label} where pace, time and distance will be",
+                shown,
                 f"This conversation is signed in to {address}: tell the athlete that "
                 "address in full. If it is not theirs",
             )
         return (
-            "a link icon beside the trail",
+            "Plugin" if plugin else "Full (a link icon on older fields)",
             "The account's email could not be read, so name no address. If the athlete "
             "did not mean the Intervals.icu account this conversation is signed in to",
         )

@@ -25,7 +25,7 @@ below applies to the Plugin entry, with these differences:
 | MCP server URL | `https://mcp.paceandstaystrong.com/mcp` | `https://oai-plugin.paceandstaystrong.com/mcp`, a custom domain on `coach-plugin` (until it exists, `https://coach-plugin-production.up.railway.app/mcp`) |
 | Submission packet | [`chatgpt-app-submission.json`](../../chatgpt-app-submission.json) | [`chatgpt-app-submission.training.json`](../../chatgpt-app-submission.training.json) |
 | Long description | the one in [`README.md`](README.md) | `app_info.description` in the Plugin packet: describes only what the entry does, and names no category it does not collect |
-| Catalogue Scan Tools should find | the table in [`README.md`](README.md) | that table without `recordBodyMeasurement`, with non-destructive `startCoachSession` and phone-code-only `connectWatch` |
+| Catalogue Scan Tools should find | the table in [`README.md`](README.md) | that table without `recordBodyMeasurement`, with non-destructive `startCoachSession` and non-destructive, phone-code-only `connectWatch` |
 | `/readyz` before scanning | `deployment_product: hybrid` | `deployment_product: training`, `health_data: off`, `status: ok` |
 | Intervals permissions requested | activity, wellness, calendar and settings | activity, calendar and settings; no `WELLNESS:READ` |
 | Domain verification | the production service's variables | `GARMIN_COACH_LOOP_OPENAI_APPS_CHALLENGE` on `coach-plugin`, read back from the Plugin URL |
