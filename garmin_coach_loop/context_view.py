@@ -134,6 +134,7 @@ EVIDENCE_GROUPS: dict[str, tuple[str, ...]] = {
         "current_calendar",
         "baseline_evidence",
         "best_efforts",
+        "historical_interval_runs",
         "other_activities",
         # How the last structured sessions went, across the cycle boundary: a week is
         # planned from where the last sessions of a kind left off (issue #575).
@@ -153,6 +154,7 @@ EVIDENCE_GROUPS: dict[str, tuple[str, ...]] = {
         "cycle_sessions",
         "baseline_evidence",
         "best_efforts",
+        "historical_interval_runs",
         "training_breaks",
         "training_history",
         # A review of the cycle reads what each week held; a week whose only sessions
@@ -179,6 +181,7 @@ EVIDENCE_GROUPS: dict[str, tuple[str, ...]] = {
         "reported_activities",
         "baseline_evidence",
         "best_efforts",
+        "historical_interval_runs",
     ),
     # What the athlete stated themselves. Their goals, habits and notes are in the core
     # already, so this adds the measurements and sessions they reported that no device
@@ -259,6 +262,10 @@ def _row_count(value: Any) -> int | None:
     if isinstance(value, list):
         return len(value)
     if isinstance(value, dict):
+        if "longest_single_bout_session" in value:
+            sessions = [value.get("latest_observed"), value["longest_single_bout_session"],
+                        *value["longest_format_repeated_on_separate_dates"]]
+            return len({row["activity_id"] for row in sessions if row})
         lists = [
             item
             for key, item in value.items()

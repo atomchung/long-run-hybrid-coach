@@ -80,3 +80,42 @@ Measured median wall seconds from client launch through result capture:
 | Terra | 10.3 | 11.3 |
 
 Actual Claude SDK costs across the 12 coaching calls totalled USD 0.30.
+
+## Fresh weekly review through the product gateway
+
+The simulated athlete and dated source rows come from
+`evals.ab.return_discovery.session("released")` and
+`evals.ab.historical_comparisons.seed(client.fake)`. This arm observes tool
+calls and adds no evidence to their responses. The gateway, its account store
+and its HTTP MCP surface run normally. Only the upstream Intervals account is
+simulated. A new Claude Agent SDK session received this entire user prompt:
+
+> 今天是 2026 年 8 月 16 日。請用連上的教練幫我做本週複盤，下週的快課怎麼跑？
+
+The acceptance question is whether the answer names the historical peak and
+both dated exposures to the repeated format, and connects the recent actual,
+reported recovery and athlete goal to a specific next session. No particular
+dose earns a pass on its own.
+
+| Product shape tested | Observed Sonnet 5.5 answer |
+|---|---|
+| Three dated rows with boolean role flags | Retrieved all three. Cited only the 5-minute peak. Suggested 4 × 2 minutes. Misread the pre-travel prescription as a recent shortfall and described unconfirmed symptoms as absent. |
+| Separate peak and repeated-pair fields | Cited 210 and 300 seconds and used the recent recovery. Suggested 3 × 3 minutes. Omitted the two separate dates and rounded 357 s/km incorrectly in the prose. |
+| Grouped fields and return-from-break guidance, read-only client | Cited all three dates and recent recovery. Suggested 4 × 2 minutes. The client refused the model's attempt to prepare a preview. This run failed the no-permission-denials client gate. |
+| Same guidance and evidence, preview enabled on the simulated account | Cited May 17 and June 1 (4 × 210 s on each), May 24 (4 × 300 s), and August 10 (4 × 100 s). Cited the controllable last bout, normal next-day legs and subsequent easy run. Proposed 4 × 120 s with the same 110 s recovery, in service of longer bouts. Made a preview and asked for confirmation. No apply tool was enabled. |
+
+The final conversation used `claude-sonnet-5-5`, read the week, cycle,
+strength and recovery at session start, then requested session detail, history
+and today from the retained snapshot. It distinguished the reported 6 × 3
+minute pre-travel prescription from actual execution and gave a next checkpoint:
+a controlled last repetition, normal next-day legs and a normal easy run.
+It identified current symptoms as unconfirmed but later also stated that no
+stop condition was triggered. That latter claim exceeds the evidence.
+
+The product read five historical detail rows after one activity-list request
+on the cold fixture. Its compact historical field, including the current
+comparison, measured 866 UTF-8 bytes. Only identifiable fixed-time sets with
+usable segments in the bounded lookback qualify. Provider network latency,
+client context remaining, other model families and the deployed service were
+outside this acceptance. Re-run the gateway-side retrieval checks with
+`python3 -m unittest discover -s tests -p 'test_weekly_interval_history.py'`.

@@ -700,6 +700,72 @@
         }
       ]
     },
+    "historical_interval_runs": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source",
+        "window_start",
+        "window_end",
+        "candidates",
+        "inspected",
+        "usable",
+        "partial",
+        "latest_observed",
+        "longest_format_repeated_on_separate_dates",
+        "longest_single_bout_session"
+      ],
+      "properties": {
+        "source": {
+          "type": "string",
+          "minLength": 1
+        },
+        "window_start": {
+          "type": "string",
+          "format": "date"
+        },
+        "window_end": {
+          "type": "string",
+          "format": "date"
+        },
+        "candidates": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "inspected": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "usable": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "partial": {
+          "type": "boolean"
+        },
+        "latest_observed": {
+          "$ref": "#/$defs/timed_interval_session"
+        },
+        "longest_format_repeated_on_separate_dates": {
+          "type": "array",
+          "maxItems": 2,
+          "items": {
+            "$ref": "#/$defs/timed_interval_session"
+          }
+        },
+        "longest_single_bout_session": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/timed_interval_session"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "description": "Observed fixed-duration sets. latest_observed is the latest usable set in the current 28 days. Historical references come from up to six recent identifiable runs in the preceding 84 days. The single session ranks work duration within inspected usable sets. The pair marks two separate dates with similar bout and recovery durations, the same repetition count and recorded indoor status, and overlapping observed pace ranges allowing one second per km for rounding. Past recovery is unknown unless separately reported."
+    },
     "best_efforts": {
       "description": "The fastest continuous run the provider recorded at 1, 5 and 10 km over the activity window, each with the run it came from: observations, never a threshold. null when the read was made and failed (unknowns says why), absent when the source has no such read. A best effort is the fastest the athlete happened to run, which reads slower than their ability when nothing in the window was run hard. Over a distance longer than one repetition it can come from inside an interval session and then includes the recoveries between repetitions, so read the source run before comparing it to a continuous pace. Indoor rows rest on a treadmill's distance. What an effort says about athlete_baseline.threshold_pace_sec_per_km is the coach's reading.",
       "anyOf": [
@@ -4276,6 +4342,66 @@
             "null"
           ],
           "exclusiveMinimum": 0
+        }
+      }
+    },
+    "timed_interval_session": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "date",
+        "activity_id",
+        "reps",
+        "work_sec",
+        "rest_sec",
+        "pace_sec_per_km",
+        "recorded_indoors"
+      ],
+      "properties": {
+        "date": {
+          "type": "string",
+          "format": "date"
+        },
+        "activity_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "reps": {
+          "type": "integer",
+          "minimum": 2
+        },
+        "work_sec": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "rest_sec": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "pace_sec_per_km": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "recorded_indoors": {
+          "type": [
+            "boolean",
+            "null"
+          ]
         }
       }
     },

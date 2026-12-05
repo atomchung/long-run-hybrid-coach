@@ -21,6 +21,7 @@ import copy
 import datetime as dt
 import hashlib
 import json
+import math
 import os
 import re
 import threading
@@ -28,7 +29,7 @@ import time
 import urllib.error
 import urllib.request
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Callable, Iterator
 
@@ -600,6 +601,8 @@ def _propagate_required_provider_error(exc: ContextBuildError) -> None:
 
 def _optional_read_unknown(exc: ContextBuildError, *, label: str) -> str:
     """One unknowns sentence for a degradable optional-read failure. No URL, no body."""
+    if isinstance(exc, ProviderBudgetExhaustedError):
+        return f"{label}: provider request budget exhausted"
     if isinstance(exc, ProviderPermissionError):
         return f"{label}: permission denied"
     if isinstance(exc, ProviderResponseShapeError):
@@ -2576,6 +2579,9 @@ def _aligned_steps(
 _MAX_STEP_SESSIONS = 3
 
 
+_STEP_BUDGET_REASON = "not read: the provider's request budget ran out"
+
+
 def _build_step_execution(
     activities: list[dict[str, Any]],
     recent_actuals: list[dict[str, Any]],
@@ -2702,7 +2708,7 @@ def _build_step_execution(
                     "activity_id": f"intervals:{skipped_id}",
                     "date": skipped_day.isoformat(),
                     "planned_session_id": skipped_session.get("session_id"),
-                    "reason": "not read: the provider's request budget ran out",
+                    "reason": _STEP_BUDGET_REASON,
                 })
             break
         except ContextBuildError as exc:
@@ -2954,6 +2960,142 @@ def fetch_recent_activity(
     )
 
 
+# The latest six identifiable interval runs in the previous three cycles bound the
+# provider cost. The longest observed bout is only a peak inside this sample.
+_HISTORY_DETAIL_LIMIT = 6
+
+
+def _timed_interval_session(activity_id: str, date: str, indoors: bool | None,
+                            segments: list[dict]) -> dict | None:
+    """Summarize an observed, evenly timed work/recovery set with measured distances."""
+    rows = list(segments)
+    while rows and rows[0].get("provider_type") == "WARMUP":
+        rows.pop(0)
+    while rows and rows[-1].get("provider_type") == "COOLDOWN":
+        rows.pop()
+    if rows and rows[-1].get("provider_type") == "RECOVERY":
+        rows.pop()
+    if len(rows) < 3 or len(rows) % 2 == 0:
+        return None
+    if any(row.get("provider_type") != ("RECOVERY" if i % 2 else "WORK")
+           for i, row in enumerate(rows)):
+        return None
+    work, rest = rows[::2], rows[1::2]
+    work_times = [row.get("moving_time_sec") for row in work]
+    rests = [row.get("moving_time_sec") for row in rest]
+    distances = [row.get("distance_m") for row in work]
+    if any(value is None or not math.isfinite(value) or value <= 0
+           for value in work_times + rests + distances):
+        return None
+    # A fixed-time set, including a one-second split timing discrepancy. Keep the
+    # observed ranges; a variable-duration ladder has no single repeated duration.
+    if max(work_times) - min(work_times) > 2 or max(rests) - min(rests) > 2:
+        return None
+    paces = [round(1000 * seconds / metres) for seconds, metres in zip(work_times, distances)]
+    if min(paces) < 1:
+        return None
+    return {
+        "date": date, "activity_id": activity_id, "reps": len(work),
+        "work_sec": [min(work_times), max(work_times)],
+        "rest_sec": [min(rests), max(rests)],
+        "pace_sec_per_km": [min(paces), max(paces)], "recorded_indoors": indoors,
+    }
+
+
+def _same_timed_format(left: dict, right: dict) -> bool:
+    if (left["date"] == right["date"] or left["reps"] != right["reps"]
+            or left["recorded_indoors"] != right["recorded_indoors"]):
+        return False
+    fastest_common = max(left["pace_sec_per_km"][0], right["pace_sec_per_km"][0])
+    slowest_common = min(left["pace_sec_per_km"][1], right["pace_sec_per_km"][1])
+    return fastest_common <= slowest_common + 1 and all(
+        max(left[key][1], right[key][1]) - min(left[key][0], right[key][0]) <= 2
+        for key in ("work_sec", "rest_sec")
+    )
+
+
+def _interval_references(rows: list[dict]) -> tuple[dict | None, list[dict]]:
+    ranked = sorted(rows, key=lambda row: (row["work_sec"][0], row["date"], row["activity_id"]),
+                    reverse=True)
+    if not ranked:
+        return None, []
+    peak = ranked[0]
+    for index, row in enumerate(ranked):
+        partners = [other for other in ranked[index + 1:] if _same_timed_format(row, other)]
+        if partners:
+            # If the peak's own format recurs on two other days, show both of them.
+            if row is peak:
+                for other in partners[1:]:
+                    if _same_timed_format(partners[0], other):
+                        return peak, [partners[0], other]
+            return peak, [row, partners[0]]
+    return peak, []
+
+
+def _historical_interval_runs(window, credentials, recent_segments, notes, *, fetch,
+                              cache, cache_namespace):
+    latest = None
+    for entry in reversed((recent_segments or {}).get("activities", [])):
+        rows = entry.get("segments")
+        if rows is None:
+            rows = [dict(zip(entry["segment_fields"], row)) for row in entry["segment_rows"]]
+        latest = _timed_interval_session(entry["activity_id"], entry["date"],
+                                         entry["recorded_indoors"], rows)
+        if latest:
+            break
+    if latest is None:
+        return None
+
+    end = window.window28_start - dt.timedelta(days=1)
+    start = end - dt.timedelta(days=83)
+    older = replace(window, window42_start=start, window42_end=end,
+                    window28_start=start, window28_end=end)
+    try:
+        activities, malformed = _fetch_activities(credentials, older, fetch=fetch)
+    except ProviderAuthError:
+        raise
+    except ContextBuildError as exc:
+        notes.append(_optional_read_unknown(exc, label="historical_interval_runs"))
+        return None
+    candidates = _segment_candidates(activities, older, frozenset())
+    candidates.sort(key=lambda item: (item[1], str(item[0]["id"])), reverse=True)
+    seen = set()
+    distinct = []
+    for row, day in candidates:
+        if str(row["id"]) not in seen:
+            distinct.append((row, day))
+            seen.add(str(row["id"]))
+
+    summaries = []
+    inspected = 0
+    incomplete = bool(malformed or len(distinct) > _HISTORY_DETAIL_LIMIT)
+    for row, day in distinct[:_HISTORY_DETAIL_LIMIT]:
+        try:
+            segments = _activity_segments(row, day, window, credentials, fetch=fetch,
+                                          cache=cache, namespace=cache_namespace)
+        except ProviderAuthError:
+            raise
+        except ContextBuildError as exc:
+            incomplete = True
+            notes.append(_optional_read_unknown(exc, label="historical_interval_runs"))
+            if isinstance(exc, ProviderBudgetExhaustedError):
+                break
+            continue
+        inspected += 1
+        summary = _timed_interval_session(f"intervals:{row['id']}", day.isoformat(),
+                                          _recorded_indoors(row), segments)
+        if summary:
+            summaries.append(summary)
+    peak, repeated = _interval_references(summaries)
+    return {
+        "source": SOURCE_NAME, "window_start": start.isoformat(), "window_end": end.isoformat(),
+        "candidates": len(distinct), "inspected": inspected, "usable": len(summaries),
+        "partial": incomplete, "latest_observed": latest,
+        "longest_format_repeated_on_separate_dates": repeated,
+        "longest_single_bout_session": peak,
+    }
+
+
 def fetch_domain(
     credentials: IntervalsCredentials,
     window: BuildWindow,
@@ -3172,7 +3314,7 @@ def fetch_domain(
                 _optional_read_unknown(sport_settings_outcome[1], label="run_sport_settings")
             )
 
-    # Last of the provider reads, on purpose (issue #575), and alone: each structured
+    # After required reads, and before the historical sample: each structured
     # run's original file is an optional read, and when the shared request budget runs dry
     # here it gives way and the build still completes. So it starts only after every
     # other read of this build has answered -- nothing is left for a dry pool to fail --
@@ -3189,6 +3331,12 @@ def fetch_domain(
             if isinstance(item, dict)
         ),
     )
+    historical_intervals = None
+    if not any(row["reason"] == _STEP_BUDGET_REASON for row in repetitions["unreadable"]):
+        historical_intervals = _historical_interval_runs(
+            window, credentials, segment_execution, notes, fetch=active_fetch,
+            cache=step_cache, cache_namespace=cache_namespace,
+        )
     # A run read by its steps is in step_execution and not here (issue #575): the same
     # laps, grouped by the provider, would be its second copy. A run whose laps could
     # not be read by step keeps its segments, so no session is left with neither.
@@ -3227,6 +3375,7 @@ def fetch_domain(
         other_activities=_build_other_activities(activities, window),
         best_efforts=best_efforts,
         best_efforts_read=True,
+        historical_interval_runs=historical_intervals,
         step_execution=repetitions,
     )
 

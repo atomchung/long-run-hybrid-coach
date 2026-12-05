@@ -138,7 +138,15 @@ class EveryFieldHasAHomeTests(unittest.TestCase):
 
     def test_no_group_names_a_field_the_builder_cannot_emit(self):
         """The other direction: a group promising a field nothing writes indexes a lie."""
-        emitted = set(self.context)
+        # The heavy account has no comparable fixed-time sets. Exercise the alternative
+        # real provider shape through the same gateway build as a fresh weekly review.
+        from evals.ab.historical_comparisons import seed
+        from evals.ab.return_discovery import session
+
+        with session("released") as (client, _):
+            seed(client.fake)
+            interval_week = client.tool("startCoachSession", {"read": ["week"]})["context"]
+        emitted = set(self.context) | set(interval_week)
         for group, fields in EVIDENCE_GROUPS.items():
             with self.subTest(group=group):
                 self.assertEqual(set(), set(fields) - emitted, group)

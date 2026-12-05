@@ -262,6 +262,7 @@ class SourceDomain:
     # ``segment_execution`` because each session is aligned to its prescription rather
     # than the provider's grouping of every recent run.
     step_execution: dict[str, Any] | None = None
+    historical_interval_runs: dict[str, Any] | None = None
 
 
 # --------------------------------------------------------------------------------------
@@ -3880,6 +3881,8 @@ def assemble_context(
     # out, because null says the read was made and failed.
     if not domain.best_efforts_read:
         del context["best_efforts"]
+    if domain.historical_interval_runs is not None:
+        context["historical_interval_runs"] = domain.historical_interval_runs
     validation = validate_coach_context(context)
     if validation["status"] != "passed":
         # Bug guard: the builder above is expected to always produce a valid context, but
