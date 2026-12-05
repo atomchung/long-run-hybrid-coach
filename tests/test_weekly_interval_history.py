@@ -16,11 +16,11 @@ class WeeklyIntervalHistory(unittest.TestCase):
             history = ctx["historical_interval_runs"]
             self.assertEqual((5, 5, 5, False), tuple(history[k] for k in
                              ("candidates", "inspected", "usable", "partial")))
-            self.assertEqual(history["latest_observed"]["work_sec"], [100, 100])
+            self.assertEqual(history["latest_observed"]["work_moving_sec"], [100, 100])
             peak = history["longest_single_bout_session"]
-            self.assertEqual((peak["date"], peak["work_sec"]), ("2026-05-24", [300, 300]))
+            self.assertEqual((peak["date"], peak["work_moving_sec"]), ("2026-05-24", [300, 300]))
             pair = history["longest_format_repeated_on_separate_dates"]
-            self.assertEqual([(r["date"], r["work_sec"]) for r in pair],
+            self.assertEqual([(r["date"], r["work_moving_sec"]) for r in pair],
                              [("2026-06-01", [210, 210]), ("2026-05-17", [210, 210])])
             self.assertIn("隔天腿感正常", ctx["subjective_states"]["states"][0]["note"])
             before = list(client.fake.calls)
@@ -30,6 +30,16 @@ class WeeklyIntervalHistory(unittest.TestCase):
             # Identity requests, if any, do not fetch activities or segment details.
             self.assertFalse(any("/activities?" in url or url.endswith("/intervals")
                                  for _, url in client.fake.calls[len(before):]))
+
+    def test_interval_ranges_report_moving_time_when_elapsed_recovery_is_longer(self):
+        with session("released") as (client, _):
+            for lap in client.fake.segments_by_activity["i93001"]:
+                lap["elapsed_time"] = 180 if lap["type"] == "RECOVERY" else lap["moving_time"]
+            ctx = client.tool("startCoachSession", {"read": ["history"]})["context"]
+            peak = ctx["historical_interval_runs"]["longest_single_bout_session"]
+            self.assertEqual(peak["work_moving_sec"], [210, 210])
+            self.assertEqual(peak["recovery_moving_sec"], [110, 110])
+            self.assertNotIn("rest_sec", peak)
 
     def test_date_focus_matches_only_retained_sessions_and_counts_activity_once(self):
         with session("released") as (client, _):
@@ -110,11 +120,11 @@ class WeeklyIntervalHistory(unittest.TestCase):
             return _timed_interval_session(day, day, False, rows)
         row = summary("2026-05-01", [dict(provider_type="WARMUP"), w, r,
                                      dict(w, moving_time_sec=121), r, dict(provider_type="COOLDOWN")])
-        self.assertEqual(row["work_sec"], [120, 121])
+        self.assertEqual(row["work_moving_sec"], [120, 121])
         self.assertIsNone(summary("2026-05-02", [w, w, w]))
         self.assertIsNone(summary("2026-05-02", [w, r, dict(w, distance_m=None)]))
         for other in (dict(row, activity_id="duplicate"), dict(row, date="2026-05-02",
-                     pace_sec_per_km=[410, 415]), dict(row, date="2026-05-02", rest_sec=[110, 110])):
+                     pace_sec_per_km=[410, 415]), dict(row, date="2026-05-02", recovery_moving_sec=[110, 110])):
             self.assertEqual(_interval_references([row, other])[1], [])
         second = dict(row, date="2026-05-02", activity_id="second")
         third = dict(row, date="2026-05-03", activity_id="third")

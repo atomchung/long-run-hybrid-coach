@@ -3021,8 +3021,8 @@ def _timed_interval_session(activity_id: str, date: str, indoors: bool | None,
         return None
     return {
         "date": date, "activity_id": activity_id, "reps": len(work),
-        "work_sec": [min(work_times), max(work_times)],
-        "rest_sec": [min(rests), max(rests)],
+        "work_moving_sec": [min(work_times), max(work_times)],
+        "recovery_moving_sec": [min(rests), max(rests)],
         "pace_sec_per_km": [min(paces), max(paces)], "recorded_indoors": indoors,
     }
 
@@ -3035,12 +3035,12 @@ def _same_timed_format(left: dict, right: dict) -> bool:
     slowest_common = min(left["pace_sec_per_km"][1], right["pace_sec_per_km"][1])
     return fastest_common <= slowest_common + 1 and all(
         max(left[key][1], right[key][1]) - min(left[key][0], right[key][0]) <= 2
-        for key in ("work_sec", "rest_sec")
+        for key in ("work_moving_sec", "recovery_moving_sec")
     )
 
 
 def _interval_references(rows: list[dict]) -> tuple[dict | None, list[dict]]:
-    ranked = sorted(rows, key=lambda row: (row["work_sec"][0], row["date"], row["activity_id"]),
+    ranked = sorted(rows, key=lambda row: (row["work_moving_sec"][0], row["date"], row["activity_id"]),
                     reverse=True)
     if not ranked:
         return None, []

@@ -119,3 +119,12 @@ usable segments in the bounded lookback qualify. Provider network latency,
 client context remaining, other model families and the deployed service were
 outside this acceptance. Re-run the gateway-side retrieval checks with
 `python3 -m unittest discover -s tests -p 'test_weekly_interval_history.py'`.
+
+A follow-up synthetic MCP check focused history on one of the returned dates.
+The response retained only the matching sessions and counted each activity once
+when it was both a peak and a repeated exposure. An unrelated date matched zero
+sessions. The same fixture measured 938 UTF-8 bytes with the explicit
+`work_moving_sec` and `recovery_moving_sec` keys. A recovery segment with 180
+elapsed seconds and 110 moving seconds returned 110 moving seconds. These checks
+exercise the gateway projection. The Sonnet conversation above used the earlier
+field names.

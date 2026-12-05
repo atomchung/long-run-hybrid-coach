@@ -2091,7 +2091,7 @@ def _validate_historical_interval_runs(value: Any, errors: list[str]) -> None:
     for key, item in rows:
         path = f"{field}.{key}"
         row = _mapping(item, path, errors)
-        ranges = ("work_sec", "rest_sec", "pace_sec_per_km")
+        ranges = ("work_moving_sec", "recovery_moving_sec", "pace_sec_per_km")
         _keys(row, path, ("date", "activity_id", "reps", "recorded_indoors", *ranges),
               errors)
         _date(row.get("date"), f"{path}.date", errors)

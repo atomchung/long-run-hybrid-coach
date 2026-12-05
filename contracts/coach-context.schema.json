@@ -764,7 +764,7 @@
           ]
         }
       },
-      "description": "Observed fixed-duration sets. latest_observed is the latest usable set in the current 28 days. Historical references come from up to six recent identifiable runs in the preceding 84 days. The single session ranks work duration within inspected usable sets. The pair marks two separate dates with similar bout and recovery durations, the same repetition count and recorded indoor status, and overlapping observed pace ranges allowing one second per km for rounding. Past recovery is unknown unless separately reported."
+      "description": "Observed sets with similar segment moving times. Recovery moving time excludes stationary rest and cannot establish elapsed recovery. latest_observed is the latest usable set in the current 28 days. Historical references come from up to six recent identifiable runs in the preceding 84 days. The single session ranks work duration within inspected usable sets. The pair marks two separate dates with similar bout and recovery durations, the same repetition count and recorded indoor status, and overlapping observed pace ranges allowing one second per km for rounding. Past recovery is unknown unless separately reported."
     },
     "best_efforts": {
       "description": "The fastest continuous run the provider recorded at 1, 5 and 10 km over the activity window, each with the run it came from: observations, never a threshold. null when the read was made and failed (unknowns says why), absent when the source has no such read. A best effort is the fastest the athlete happened to run, which reads slower than their ability when nothing in the window was run hard. Over a distance longer than one repetition it can come from inside an interval session and then includes the recoveries between repetitions, so read the source run before comparing it to a continuous pace. Indoor rows rest on a treadmill's distance. What an effort says about athlete_baseline.threshold_pace_sec_per_km is the coach's reading.",
@@ -4403,8 +4403,8 @@
         "date",
         "activity_id",
         "reps",
-        "work_sec",
-        "rest_sec",
+        "work_moving_sec",
+        "recovery_moving_sec",
         "pace_sec_per_km",
         "recorded_indoors"
       ],
@@ -4421,7 +4421,7 @@
           "type": "integer",
           "minimum": 2
         },
-        "work_sec": {
+        "work_moving_sec": {
           "type": "array",
           "minItems": 2,
           "maxItems": 2,
@@ -4430,7 +4430,7 @@
             "minimum": 1
           }
         },
-        "rest_sec": {
+        "recovery_moving_sec": {
           "type": "array",
           "minItems": 2,
           "maxItems": 2,
