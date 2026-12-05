@@ -780,6 +780,34 @@ _COACH_CHANGE_REQUEST: dict[str, Any] = {
     },
 }
 
+# The common properties still describe both operations. Without a plan_id, the
+# preview starts a plan and the conditional schema requires the fields that
+# cannot be inherited from an existing plan.
+_FIRST_PLAN_CHANGE_REQUIREMENTS: dict[str, Any] = {
+    "required": ["summary", "evidence", "goal", "cycle", "week", "sessions"],
+    "properties": {
+        "decision_scope": {"enum": ["cycle"]},
+        "cycle": {
+            "required": [
+                "start", "primary_adaptation", "planned_evidence",
+                "adjust_conditions", "stop_conditions", "outlook",
+            ],
+            "properties": {"outlook": {"minItems": 3}},
+        },
+        "week": {"required": ["intent"]},
+        "sessions": {
+            "minItems": 1,
+            "items": {
+                "required": [
+                    "sport", "scheduled_date", "purpose", "adaptation", "body_stress",
+                    "cost", "priority", "planned_minutes", "plan", "fallback",
+                ],
+                "properties": {"operation": {"enum": ["add"]}},
+            },
+        },
+    },
+}
+
 _TIMEZONE_PROPERTY: dict[str, Any] = {
     "type": "string",
     "description": (
@@ -3146,6 +3174,8 @@ TOOLS: tuple[Tool, ...] = (
                 },
                 "change_request": _COACH_CHANGE_REQUEST,
             },
+            "if": {"not": {"required": ["plan_id"]}},
+            "then": {"properties": {"change_request": _FIRST_PLAN_CHANGE_REQUIREMENTS}},
         },
     ),
     Tool(
