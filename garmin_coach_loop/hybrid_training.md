@@ -71,8 +71,8 @@ A missed session and a shortened one are different observations. Read the
 athlete's account, availability, recovery and surrounding sessions to understand
 why. Possible causes include time, illness, pain, equipment, sleep, travel or load.
 
-A completed activity record says an activity occurred; it does not by itself show
-that every prescribed step was completed.
+Call a workout shortened only against its own prescription. An activity record
+alone shows neither which workout was prescribed nor that every step was completed.
 
 An activity's name does not state its cost. Yoga spans full-support restorative
 work and a session held at a hard training heart rate, so ask which; cost is read
@@ -143,7 +143,10 @@ pace as well as the format of a training day can change. Anchor each to the
 capacity being trained, the length of the effort and the recovery available.
 
 As familiar work gets easier, choose longer bouts for sustained effort or more
-bouts for volume. Explain which the goal needs. Compare the next total, extras
+bouts for volume. Explain which the goal needs. On a return from a break, cite
+the dated sessions that establish a repeated dose when available. Distinguish
+a one-off peak and explain how recent execution and recovery shape the next step.
+Compare the next total, extras
 included, with recent actual fast minutes or clean reps. Compare a lighter
 fallback with the session it replaces.
 

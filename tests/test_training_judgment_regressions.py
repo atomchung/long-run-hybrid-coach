@@ -24,7 +24,7 @@ class TrainingJudgmentRegressionTests(unittest.TestCase):
 
         for phrase in (
             # an activity having occurred is not completion of the prescribed steps
-            "does not by itself show that every prescribed step was completed",
+            "alone shows neither which workout was prescribed nor that every step was completed",
             # whole-activity figures and step-associated evidence are different
             # granularities; an average describes the activity, not one repetition
             "total duration or distance covered the session's overall length",

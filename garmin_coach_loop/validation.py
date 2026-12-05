@@ -2066,6 +2066,46 @@ BEST_EFFORT_ROW_FIELDS = (
 )
 
 
+def _validate_historical_interval_runs(value: Any, errors: list[str]) -> None:
+    field = "context.historical_interval_runs"
+    block = _mapping(value, field, errors)
+    counts = ("candidates", "inspected", "usable")
+    _keys(block, field, ("source", "window_start", "window_end", *counts,
+                         "partial", "latest_observed", "longest_format_repeated_on_separate_dates",
+                         "longest_single_bout_session"), errors)
+    _nonempty(block.get("source"), f"{field}.source", errors)
+    for name in ("window_start", "window_end"):
+        _date(block.get(name), f"{field}.{name}", errors)
+    for name in counts:
+        _integer(block.get(name), f"{field}.{name}", errors)
+    if not isinstance(block.get("partial"), bool):
+        errors.append(f"{field}.partial must be boolean")
+    pair = "longest_format_repeated_on_separate_dates"
+    repeated = _list(block.get(pair), f"{field}.{pair}", errors)
+    if len(repeated) not in (0, 2):
+        errors.append(f"{field}.{pair} must be empty or hold two sessions")
+    rows = [("latest_observed", block.get("latest_observed"))]
+    if block.get("longest_single_bout_session") is not None:
+        rows.append(("longest_single_bout_session", block["longest_single_bout_session"]))
+    rows.extend((f"{pair}[{i}]", row) for i, row in enumerate(repeated))
+    for key, item in rows:
+        path = f"{field}.{key}"
+        row = _mapping(item, path, errors)
+        ranges = ("work_moving_sec", "recovery_moving_sec", "pace_sec_per_km")
+        _keys(row, path, ("date", "activity_id", "reps", "recorded_indoors", *ranges),
+              errors)
+        _date(row.get("date"), f"{path}.date", errors)
+        _nonempty(row.get("activity_id"), f"{path}.activity_id", errors)
+        _integer(row.get("reps"), f"{path}.reps", errors, minimum=2)
+        _bool_or_null(row.get("recorded_indoors"), f"{path}.recorded_indoors", errors)
+        for name in ranges:
+            span = _list(row.get(name), f"{path}.{name}", errors)
+            if len(span) != 2:
+                errors.append(f"{path}.{name} must hold a minimum and maximum")
+            for number in span:
+                _integer(number, f"{path}.{name}", errors, minimum=1)
+
+
 def _validate_best_efforts(value: Any, field: str, errors: list[str]) -> None:
     """The provider's fastest continuous efforts at a few distances, or ``null`` when the
     read failed (issue #563).
@@ -2178,6 +2218,7 @@ def validate_coach_context(context: dict[str, Any]) -> dict[str, Any]:
             "evidence_expectations",
             "other_activities",
             "best_efforts",
+            "historical_interval_runs",
             "week_edges",
         ),
     )
@@ -2738,6 +2779,8 @@ def validate_coach_context(context: dict[str, Any]) -> dict[str, Any]:
     _validate_other_activities(
         context.get("other_activities"), "context.other_activities", errors
     )
+    if "historical_interval_runs" in context:
+        _validate_historical_interval_runs(context["historical_interval_runs"], errors)
     _validate_best_efforts(context.get("best_efforts"), "context.best_efforts", errors)
     _validate_evidence_expectations(
         context.get("evidence_expectations"), "context.evidence_expectations", errors
