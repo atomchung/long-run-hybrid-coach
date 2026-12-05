@@ -11,7 +11,7 @@ import unittest
 from dataclasses import replace
 from pathlib import Path
 
-from garmin_coach_loop import connected_account, product_scope
+from garmin_coach_loop import connected_account, product_scope, profile_training
 from garmin_coach_loop.gateway import (
     LIVE_RUN_PATH, MCP_PATH, WATCH_FIELD_SENDS, WATCH_PAIRING_PATH, WATCH_PAIRING_POLL_PATH,
     WATCH_PAIRING_REDEEM_PATH, WATCH_PASTE, WATCH_ROUTES, WATCH_RUN_KEPT, WATCH_STOP, CoachGateway,
@@ -607,13 +607,13 @@ class TrainingProductBoundaryTests(unittest.TestCase):
                     self.assertNotIn("watch_run", answer)
                     self.assertNotIn("fixture-1", json.dumps(answer))
 
-    def test_the_plugin_catalogue_is_the_one_it_already_had(self):
+    def test_the_plugin_catalogue_matches_its_profile_without_watch_pairing(self):
         for health_data in (False, True):
             with self.subTest(health_data=health_data):
                 served = product_scope.surface(health_data, product="training")
                 self.assertNotIn("connectWatch", served.tools_by_name)
         self.assertEqual(
-            "e3423f4470e6b8f48965aa57a5589ed3c74660b2f413a0706c215b70ae62304f",
+            profile_training.TOOL_CATALOGUE_SHA256,
             product_scope.surface(False, product="training").tool_catalogue_sha256(),
         )
 
