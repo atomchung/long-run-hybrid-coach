@@ -2101,11 +2101,8 @@ TOOLS: tuple[Tool, ...] = (
         kind="state",
         output_schema=_STATE_OUTPUT,
         redactions=_ENVELOPE_REDACTIONS + (("context_id",),) + _PRE_PLAN_REDACTIONS,
-        # Genuinely read-only, unlike startCoachSession: no provider request is built and
-        # apply_reconciliation is never called, so the store cannot change underneath it.
-        # This route never contacts Intervals at all -- affects_intervals is false here
-        # for that reason, where the session and permission reads earn the same value by
-        # reading the provider and leaving it unchanged.
+        # A fresh read can contact Intervals and compute match candidates. Neither
+        # the local plan nor the provider is changed by this tool.
         annotations=_hints(
             "Read the plan and optional current training evidence",
             read_only=True,
