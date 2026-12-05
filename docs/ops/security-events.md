@@ -114,7 +114,7 @@ Three of them are ordinary traffic, and reading them as attacks will waste an af
   `client` handles at once, each ending when that client re-authorizes. AGENTS.md has why
   one revocation reaches every entry.
 
-The watch data field (full product only) adds two events with no `client` handle and no
+The watch data field (either product) adds two events with no `client` handle and no
 `origin`:
 
 - `watch_pairing accepted` — a watch asked for a code, a conversation said one

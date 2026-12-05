@@ -434,10 +434,14 @@ WATCH_RUN_KEPT = (
     "It is read to recap that run and is not added to the plan, the training totals or "
     "the data export."
 )
+WATCH_SWITCH = (
+    "To change accounts or coaches, get a new code from the desired coach, paste it into "
+    "the field's Pairing code setting and open Run before the next activity. Only older "
+    "fields that do not support switching need to be reinstalled to change accounts."
+)
 WATCH_STOP = (
-    "Remove the PacePal Run field from the run's data screens, or uninstall it, and nothing "
-    "more is sent. Pairing another watch to this account retires this one. To pair this "
-    "watch to a different account, uninstall the field and install it again first."
+    "Remove the PacePal Run field from the run's data screens, or uninstall it, to stop "
+    "sending. Pairing another watch to this account retires this one. " + WATCH_SWITCH
 )
 # The field's setting that shows a code on the watch, as the Connect IQ app names it in
 # English and in Traditional Chinese. Off by default; the field turns it off once paired.
@@ -446,11 +450,17 @@ WATCH_CODE_SETTING_WHERE = (
     f"turn on {WATCH_CODE_SETTING} in the field's settings, in the Connect IQ app (the "
     "watch, PacePal Run, Settings) or on the watch from Run's menu"
 )
+WATCH_PAGE_SETUP = (
+    "If PacePal Run is not already on a single-field data page in the watch's Run activity, "
+    "add it to one. A multi-field page shows only heart rate. "
+)
 WATCH_PASTE = (
     "Install the PacePal Run field from the Connect IQ app if it is not on the watch yet. "
-    "Then, in the Connect IQ app: the watch, PacePal Run, Settings; paste the code into "
-    "Pairing code (配對代碼) and save. The watch picks it up by itself without Run open; "
-    "opening Run without starting it makes it look within five minutes. The code works "
+    + WATCH_PAGE_SETUP +
+    "In the Connect IQ app: the watch, PacePal Run, Settings; paste the code into "
+    "Pairing code (配對代碼) and save. An unpaired field can pick it up without Run open. "
+    "Before starting the timer, open that page and wait for Full (the account label or "
+    "link icon on older builds). The code works "
     "once. Asked for again before a watch uses it, it is the same code, still ending 24 "
     "hours after it was first given. If the field shows \"no\" with the pasted code, it "
     "was not accepted: ask here for a new code and paste that one instead. The watch shows "
@@ -458,15 +468,23 @@ WATCH_PASTE = (
     f"{WATCH_CODE_SETTING_WHERE}, open Run without starting it, and say the code that "
     "appears where pace, time and distance will be."
 )
+PLUGIN_WATCH_PASTE = (
+    "Install or update PacePal Run in Garmin Connect IQ to a version that supports Plugin codes. "
+    + WATCH_PAGE_SETUP +
+    "In Garmin Connect IQ, open "
+    "PacePal Run settings, paste the complete code including P- into Pairing code and save. "
+    "The code expires 24 hours after issue and can be redeemed once. The watch sends "
+    "subsequent runs only to this Plugin after pairing succeeds. Before starting the timer, "
+    "open that page and wait for Plugin."
+)
 WATCH_CODE_NOT_ACCEPTED = (
     "No pairing waits under this code for this account: mistyped, more than 10 minutes "
     "old, already used, or said first in another conversation. Ask the athlete to open Run "
     "without starting it and read the code the field shows now in place of pace, time and "
-    "distance; if it shows a crossed-out link instead, close Run and open it again. If it "
-    "shows an address instead of a code, the watch is already paired: when that address is "
-    "not theirs, they uninstall the field, install it again and pair from here. If it shows "
-    f"neither, its code is off: they {WATCH_CODE_SETTING_WHERE}; or call this again with no "
-    "code for one to paste into the field's settings instead."
+    "distance; if it shows a crossed-out link instead, close Run and open it again. A "
+    "Full or Plugin marker identifies the paired coach, even with the same email or no "
+    "email. Older fields show only the masked address or a link icon. " + WATCH_SWITCH +
+    f" If unpaired, {WATCH_CODE_SETTING_WHERE}; or ask for a code here to paste instead."
 )
 
 
@@ -590,8 +608,13 @@ class GatewayConfig:
 
     @property
     def watch_pairing(self) -> bool:
-        """Whether watches pair here: the full product with health data on, nothing else."""
+        """Whether this deployment can issue a phone code and receive exercise samples."""
         return product_scope.watch_pairing(self.product, bool(self.health_data))
+
+    @property
+    def watch_display_pairing(self) -> bool:
+        """Watch-displayed codes are requested and polled on the full Coach only."""
+        return self.watch_pairing and self.product == "hybrid"
 
     @property
     def request_event_days(self) -> int:
@@ -3109,7 +3132,7 @@ class CoachGateway:
 
     def start_watch_pairing(self, body: dict[str, Any]) -> dict[str, Any]:
         """Hand a watch the code it shows, against a secret only that watch holds."""
-        if not self.config.watch_pairing:
+        if not self.config.watch_display_pairing:
             raise GatewayError(HTTPStatus.NOT_FOUND, "not_found")
         secret = body.get("secret")
         if set(body) != {"secret"} or not isinstance(secret, str) or not _WATCH_SECRET.fullmatch(secret):
@@ -3140,7 +3163,7 @@ class CoachGateway:
         that is not one, alike: a watch acts on all of them the same way, by asking for a
         new code, and a caller learns nothing about which codes exist.
         """
-        if not self.config.watch_pairing:
+        if not self.config.watch_display_pairing:
             raise GatewayError(HTTPStatus.NOT_FOUND, "not_found")
         try:
             result = redeem_watch_pairing(
@@ -3293,6 +3316,8 @@ class CoachGateway:
         """
         if not self.config.watch_pairing:
             raise GatewayError(HTTPStatus.NOT_FOUND, "not_found")
+        if self.config.product == "training" and body:
+            raise _invalid("Call with no arguments to get a Plugin code for the PacePal Run settings.")
         code = body.get("code")
         if code is not None and (not isinstance(code, str) or not code.strip()):
             raise _invalid("code is the eight characters the watch shows, or leave it out")
@@ -3341,29 +3366,28 @@ class CoachGateway:
             "account_label": label,
             "watch": (
                 f"Within a few seconds the field stops showing the code and, before each "
-                f"run, shows {shown}. {whose}, they uninstall the field, install it again, "
-                "and say the new code in a conversation signed in to the right account."
+                f"run, shows {shown}. {whose}, they can switch. {WATCH_SWITCH}"
             ),
             "sends": WATCH_FIELD_SENDS,
             "kept": WATCH_RUN_KEPT,
             "stop": WATCH_STOP,
         }
 
-    @staticmethod
-    def _watch_account_words(label: str | None, address: str | None) -> tuple[str, str]:
-        """What the field shows once paired, and how the athlete checks the account.
-
-        The field has no words: before a run it shows the account's masked email where
-        pace, time and distance will be, or a link icon when the provider gave no address.
-        """
+    def _watch_account_words(self, label: str | None, address: str | None) -> tuple[str, str]:
+        """Describe the product marker and optional account label before a run."""
+        plugin = self.config.product == "training"
+        product = "Plugin" if plugin else "Full"
         if label:
+            shown = f"{product} and {label}"
+            if not plugin:
+                shown += " (older fields show the masked email alone)"
             return (
-                f"{label} where pace, time and distance will be",
+                shown,
                 f"This conversation is signed in to {address}: tell the athlete that "
                 "address in full. If it is not theirs",
             )
         return (
-            "a link icon beside the trail",
+            "Plugin" if plugin else "Full (a link icon on older fields)",
             "The account's email could not be read, so name no address. If the athlete "
             "did not mean the Intervals.icu account this conversation is signed in to",
         )
@@ -3390,13 +3414,14 @@ class CoachGateway:
             security_log.WATCH_PAIRING, security_log.ACCEPTED, key=self.config.token_hmac_key
         )
         shown, whose = self._watch_account_words(label, address)
+        plugin = self.config.product == "training"
         return {
             "status": "code_issued",
             **self._envelope(),
-            "code": code,
+            "code": f"P-{code}" if plugin else code,
             "account_email": address,
             "account_label": label,
-            "paste": WATCH_PASTE,
+            "paste": PLUGIN_WATCH_PASTE if plugin else WATCH_PASTE,
             "watch": (
                 f"Once the watch redeems the code, the field shows {shown} before each run. "
                 f"{whose}, they do not paste this code; they ask for one in a conversation "
@@ -8830,7 +8855,8 @@ class CoachGatewayHandler(BaseHTTPRequestHandler):
             gateway: CoachGateway = self.server.gateway  # type: ignore[attr-defined]
             route = ROUTES.get(path)
             if route is None and gateway.config.watch_pairing:
-                route = WATCH_ROUTES.get(path)
+                if gateway.config.watch_display_pairing or path in (WATCH_PAIRING_REDEEM_PATH, LIVE_RUN_PATH):
+                    route = WATCH_ROUTES.get(path)
             if route is None:
                 raise GatewayError(HTTPStatus.NOT_FOUND, "not_found")
             allowed_method, kind = route

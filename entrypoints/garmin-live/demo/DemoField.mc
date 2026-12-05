@@ -19,7 +19,7 @@ class DemoPairing extends Pairing {
         Pairing.initialize("https://example.invalid");
     }
 
-    function credential() { return paired ? "demo" : null; }
+    function binding() { return paired ? WatchBinding.make(COACH_SERVER, "demo", "t***@example.com", null) : null; }
     function account() { return "t***@example.com"; }
     function shownCode() { return "K7P4 QX9A"; }
     function resting() { return false; }

@@ -23,8 +23,8 @@ class ProductProfileTests(unittest.TestCase):
             for product, health, scopes, count in (
                 ("hybrid", True, FULL_SCOPES, 24),
                 ("hybrid", False, FULL_SCOPES, 22),
-                ("training", False, TRAINING_SCOPES, 22),
-                ("training", True, FULL_SCOPES, 23),
+                ("training", False, TRAINING_SCOPES, 23),
+                ("training", True, FULL_SCOPES, 24),
             ):
                 with self.subTest(product=product, health=health):
                     config = gateway.GatewayConfig(
@@ -41,7 +41,7 @@ class ProductProfileTests(unittest.TestCase):
 
     def test_a_health_on_bundle_binds_the_catalogue_its_product_serves(self):
         """/readyz compares this digest with the served one: the Plugin entry with health
-        data on serves the full catalogue less the watch tool, and is bound to that."""
+        data on serves the Plugin phone-only watch tool, and is bound to that."""
         commit = release_bundle.commit_at_head()
         for options, product in (
             ({"product": "training"}, "training"),

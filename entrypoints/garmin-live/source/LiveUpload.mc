@@ -36,6 +36,15 @@ class LiveUpload {
             && url.substring(url.length() - suffix.length(), url.length()).equals(suffix);
     }
 
+    // A late callback retains this object. Discard its control queue without cancelling
+    // unrelated requests that a replacement pairing may already have started.
+    function retire() as Void {
+        configured = false;
+        flight = null;
+        control = null;
+        planned = null;
+    }
+
     // Measurements beyond the three the receiver has always taken, for running samples only.
     function setExtra(values as Lang.Dictionary) as Void {
         extra = values;

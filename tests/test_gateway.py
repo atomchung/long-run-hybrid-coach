@@ -86,6 +86,7 @@ from garmin_coach_loop.release_identity import (
     make_release_id,
     sha256_text,
 )
+from garmin_coach_loop.product_identity import product_claims
 from garmin_coach_loop.identity import (
     lookup_or_create_owner,
     owner_for_fingerprint,
@@ -655,18 +656,20 @@ class _RecordingHandler(logging.Handler):
 class GatewayTestCase(unittest.TestCase):
     """A real loopback server over an injected provider -- no external network anywhere."""
 
+    deployment_product = "hybrid"
+
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.state_root = Path(self._tmp.name).resolve()
-        self.identity_db = self.state_root / "identity.db"
         self.fake = FakeIntervals(plan=publishable_plan())
         self.config = GatewayConfig(
-            state_root=self.state_root,
+            state_root=self.state_root, product=self.deployment_product,
             token_hmac_key=HMAC_KEY,
             intervals_client_id=CLIENT_ID_VALUE,
             intervals_client_secret=CLIENT_SECRET_VALUE,
             trusted_client_origins=TEST_CLIENT_ORIGINS,
         )
+        self.identity_db = self.config.identity_db_path
         # Movable so a test can let a proposal's lifetime run out without sleeping.
         self.now = NOW
         self.gateway = CoachGateway(self.config, fetch=self.fake, now=lambda: self.now)
@@ -753,12 +756,12 @@ class GatewayTestCase(unittest.TestCase):
         one of these.
         """
         return token_envelope.seal(
-            {
+            product_claims({
                 "intervals_token": provider_token,
                 "aud": (base_url or self.base_url) + "/mcp",
-                "scope": ",".join(INTERVALS_OAUTH_SCOPES),
+                "scope": ",".join(self.config.intervals_oauth_scopes),
                 "iat": int(self.now.timestamp()),
-            },
+            }, self.deployment_product),
             kind=token_envelope.ACCESS_TOKEN,
             key=HMAC_KEY,
         )
@@ -828,11 +831,11 @@ class GatewayTestCase(unittest.TestCase):
         # same thing the exchange would have: this token's account is this athlete.
         self.fake.profile_by_token.setdefault(token, athlete_profile(athlete_id))
         if plan is not None:
-            init_store(resolve_state_dir(owner_id, state_root=self.state_root), plan)
+            init_store(self.owner_dir(owner_id), plan)
         return owner_id
 
     def owner_dir(self, owner_id: str) -> Path:
-        return resolve_state_dir(owner_id, state_root=self.state_root)
+        return resolve_state_dir(owner_id, state_root=self.config.product_state_root)
 
     def snapshot(self, state_dir: Path) -> dict[str, str]:
         return {

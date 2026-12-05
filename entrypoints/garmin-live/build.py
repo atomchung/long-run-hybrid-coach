@@ -6,6 +6,8 @@ the athlete says in their Coach conversation, so a build carries only the server
 address, which ``--server`` replaces for a test deployment.
 """
 
+from __future__ import annotations
+
 import argparse
 import json
 import os
@@ -25,6 +27,7 @@ NOT_WATCHES = ("edge", "etrextouch", "gpsmap")
 MIN_API = (5, 0, 0)
 DEFAULT_DEVICES = ("fr57042mm", "fr57047mm")
 DEFAULT_SERVER = '"https://mcp.paceandstaystrong.com"'
+DEFAULT_PLUGIN_SERVER = '"https://oai-plugin.paceandstaystrong.com"'
 # The connector URL the settings show, read-only, in resources/settings/properties.xml.
 DEFAULT_CONNECTOR = ">https://mcp.paceandstaystrong.com/mcp<"
 STORE_APP_ID = "40c537f34f334f3d96e93f27624a390e"
@@ -86,6 +89,26 @@ def with_connector(text: str, server: str) -> str:
     return text.replace(DEFAULT_CONNECTOR, f">{server}/mcp<")
 
 
+def with_test_servers(text: str, full: str, plugin: str | None) -> str:
+    """Route only to explicit test origins; disable Plugin pairing without a second origin."""
+    full = validate_server(full)
+    plugin = validate_server(plugin) if plugin else None
+    hosts = {urlsplit(url).hostname.rstrip(".") for url in (full, plugin) if url}
+    production = {urlsplit(url.strip('"')).hostname for url in (DEFAULT_SERVER, DEFAULT_PLUGIN_SERVER)}
+    if hosts & production or (plugin and len(hosts) == 1):
+        raise ValueError("Use separate test hosts outside the production services")
+    replacements = {
+        DEFAULT_SERVER: f'"{full}"',
+        DEFAULT_PLUGIN_SERVER: f'"{plugin or ""}"',
+        "ALLOW_LEGACY_FULL = true": "ALLOW_LEGACY_FULL = false",
+    }
+    for old, new in replacements.items():
+        if text.count(old) != 1:
+            raise ValueError("Server.mc no longer declares each pairing destination once")
+        text = text.replace(old, new)
+    return text
+
+
 def manifest_products(manifest: Path = ROOT / "manifest.xml") -> list[str]:
     tree = ET.parse(manifest)
     return [node.get("id") for node in tree.findall(".//iq:products/iq:product", NAMESPACE)]
@@ -142,6 +165,7 @@ def main() -> None:
                         help="path to a Garmin DER signing key outside any Git checkout, or set CIQ_SIGNING_KEY")
     parser.add_argument("--monkeyc", default="monkeyc", help="Connect IQ compiler path")
     parser.add_argument("--server", help="https origin of a test deployment; default: the one in source/Server.mc")
+    parser.add_argument("--plugin-server", help="separate Plugin test origin; with --server only")
     parser.add_argument("--test", action="store_true", help="compile the on-device unit tests")
     parser.add_argument("--demo", action="store_true",
                         help="compile a scripted run for the simulator and store screenshots; it never uses the network")
@@ -184,9 +208,13 @@ def main() -> None:
     if under_git_directory(output):
         parser.error("Choose an output directory outside a Git checkout")
     server = None
+    plugin_server = None
+    if args.plugin_server and not args.server:
+        parser.error("--plugin-server requires --server")
     if args.server:
         try:
             server = validate_server(args.server)
+            plugin_server = validate_server(args.plugin_server) if args.plugin_server else None
         except ValueError as error:
             parser.error(str(error))
     output.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -224,11 +252,9 @@ def main() -> None:
         if server:
             constant = project / "source" / "Server.mc"
             text = constant.read_text(encoding="utf-8")
-            if text.count(DEFAULT_SERVER) != 1:
-                raise SystemExit("source/Server.mc no longer names the default server once")
-            constant.write_text(text.replace(DEFAULT_SERVER, f'"{server}"'), encoding="utf-8")
             properties = project / "resources" / "settings" / "properties.xml"
             try:
+                constant.write_text(with_test_servers(text, server, plugin_server), encoding="utf-8")
                 properties.write_text(with_connector(properties.read_text(encoding="utf-8"), server),
                                       encoding="utf-8")
             except ValueError as error:

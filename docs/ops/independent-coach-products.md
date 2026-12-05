@@ -129,7 +129,7 @@ athlete-facing migration or synchronization route.
 3. Register `https://<training domain>/oauth/callback` as a redirect URI on that Intervals
    application, beside the hybrid one.
 4. Build its release identity with
-   `python3 scripts/release_bundle.py build --health-data off --gateway-domain https://<training domain> ...`:
+   `python3 scripts/release_bundle.py build --product training --health-data off --gateway-domain https://<training domain> ...`:
    readiness compares the catalogue the switch serves, which is not the full digest.
 5. Read `/readyz` back: `deployment_product` is `training`, `health_data` is `off`, and
    `status` is `ok`.

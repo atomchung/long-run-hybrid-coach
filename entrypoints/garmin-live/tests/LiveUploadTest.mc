@@ -166,7 +166,7 @@ class PairedPairing extends Pairing {
     function initialize() {
         Pairing.initialize("https://example.invalid");
     }
-    function credential() { return "device-credential"; }
+    function binding() { return WatchBinding.make(COACH_SERVER, "device-credential", "t***@gmail.com", null); }
     function account() { return "t***@gmail.com"; }
     function pump(ticks) { }
 }
@@ -192,7 +192,7 @@ function pairingTurnsTheCodeSwitchOff(logger) {
     info.elapsedDistance = 0.0;
     field.compute(info);
     Test.assert(!CodeSetting.on());
-    Test.assert(field.bannerLines()[0].equals("t***") && field.bannerLines()[1].equals("@gmail.com"));
+    Test.assert(field.bannerLines()[0].equals("Full t***") && field.bannerLines()[1].equals("@gmail.com"));
     clearPhonePairing();
     return true;
 }
@@ -210,5 +210,29 @@ function aPauseCarriesTheTotalsAtTheStop(logger) {
     upload.reply(1, "accepted", 5100);
     upload.changeTo("ended", 106, 7000);
     Test.assert(upload.requests[2]["state"].equals("ended") && upload.requests[2]["distance_m"] == 25.0);
+    return true;
+}
+
+(:test)
+function switchingProductsOrAccountsNeverContinuesThePreviousRun(logger) {
+    var field = new PairedField();
+    var full = WatchBinding.make(COACH_SERVER, "first", "first", 100);
+    var plugin = WatchBinding.make(PLUGIN_SERVER, "second", "second", 200);
+    var up = field.uploader(full, true, 150);
+    up.sample(150, 0, 140, 84, 2.8);
+    up.changeTo("paused", 160, 10000);
+    Test.assert(up.requests.size() == 2);
+    Test.assert(field.uploader(plugin, true, 150) == null);
+    up.reply(1, "accepted", 11000);
+    up.pump(17000);
+    Test.assert(up.plannedSteps() == null && up.requests.size() == 2);
+    Test.assert(field.uploader(plugin, true, 150) == null);
+    field.finish();
+    var newUp = field.uploader(plugin, true, 210);
+    Test.assert(newUp != null && newUp.requests.size() == 0);
+    Test.assert(field.uploader(WatchBinding.make(PLUGIN_SERVER, "third", "third", 220), true, 210) == null);
+    var reopened = new PairedField();
+    Test.assert(reopened.uploader(plugin, true, 150) == null);
+    Test.assert(reopened.uploader(null, false, null) == null);
     return true;
 }
