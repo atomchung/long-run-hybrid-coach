@@ -1543,9 +1543,28 @@
             "boolean",
             "null"
           ]
+        },
+        "recorded_by": {
+          "$ref": "#/$defs/recorded_by"
         }
       },
       "description": "One provider activity. Two shapes, one identity: a row whose settled (matched or owned) attachment put its reading on a cycle_sessions record carries only the required reconciliation fields plus paired_event_id -- read that record's activity for its measurements. Every other row -- today's session, an unmatched or probable activity, a pre-cycle one -- carries every field, because the context holds its reading nowhere else."
+    },
+    "recorded_by": {
+      "description": "Where Intervals says this activity came from, verbatim: source is the channel it reached Intervals through (GARMIN_CONNECT, UPLOAD, ...), device the device name Intervals reports, which the athlete can edit there. Each key appears only when supplied, and the field is absent when neither was; absent is unknown origin, never a guess. How the model labels it is on getCoachState.",
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "source": {
+          "type": "string",
+          "minLength": 1
+        },
+        "device": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
     },
     "trend": {
       "type": "object",
@@ -1819,6 +1838,10 @@
             "boolean",
             "null"
           ]
+        },
+        "recorded_by": {
+          "$ref": "#/$defs/recorded_by",
+          "description": "The activity's own recorded_by, carried here because this record holds its metrics."
         }
       }
     },
@@ -4002,6 +4025,30 @@
               }
             }
           ]
+        },
+        "garmin_rows": {
+          "description": "The rows and unmapped_rows whose total includes an activity Intervals reports as Garmin's (device naming Garmin, or source GARMIN_CONNECT): week_start, sport or provider type, and how many of its sessions. Absent when none does.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "array",
+            "minItems": 3,
+            "maxItems": 3,
+            "prefixItems": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "integer",
+                "minimum": 1
+              }
+            ]
+          }
         }
       }
     },
@@ -4473,6 +4520,9 @@
             "null"
           ],
           "exclusiveMinimum": 0
+        },
+        "recorded_by": {
+          "$ref": "#/$defs/recorded_by"
         }
       }
     },
@@ -4533,6 +4583,9 @@
             "boolean",
             "null"
           ]
+        },
+        "recorded_by": {
+          "$ref": "#/$defs/recorded_by"
         }
       }
     },

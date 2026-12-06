@@ -31,6 +31,36 @@ class WeeklyIntervalHistory(unittest.TestCase):
             self.assertFalse(any("/activities?" in url or url.endswith("/intervals")
                                  for _, url in client.fake.calls[len(before):]))
 
+    def test_each_summarized_run_carries_its_own_provenance(self):
+        """Issue #627: a run older than the 42-day window has no recent_actuals row to
+        join to, so each summary carries what Intervals reported; one that reported
+        nothing carries no key. The latest run takes its recent row's provenance."""
+        with session("released") as (client, _):
+            seed(client.fake)
+            reported = {
+                "i94000": {"source": "GARMIN_CONNECT", "device_name": "Garmin Forerunner 965"},
+                "i94001": {"source": "UPLOAD", "device_name": "COROS PACE 3"},
+            }
+            for row in client.fake.activities:
+                row.update(reported.get(row["id"], {}))
+                if row["start_date_local"].startswith("2026-08-10"):
+                    row["source"] = "GARMIN_CONNECT"  # the recent run, no device name
+            history = client.tool("startCoachSession", {"read": ["week"]})["context"][
+                "historical_interval_runs"]
+            peak = history["longest_single_bout_session"]
+            self.assertEqual(peak["date"], "2026-05-24")
+            self.assertEqual(
+                {"source": "GARMIN_CONNECT", "device": "Garmin Forerunner 965"},
+                peak["recorded_by"],
+            )
+            by_date = {row["date"]: row for row in
+                       history["longest_format_repeated_on_separate_dates"]}
+            self.assertEqual({"source": "UPLOAD", "device": "COROS PACE 3"},
+                             by_date["2026-05-17"]["recorded_by"])
+            self.assertNotIn("recorded_by", by_date["2026-06-01"])
+            self.assertEqual({"source": "GARMIN_CONNECT"},
+                             history["latest_observed"]["recorded_by"])
+
     def test_interval_ranges_report_moving_time_when_elapsed_recovery_is_longer(self):
         with session("released") as (client, _):
             for lap in client.fake.segments_by_activity["i93001"]:

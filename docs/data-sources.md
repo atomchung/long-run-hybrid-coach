@@ -197,6 +197,34 @@ Believing the athlete is not the same as inventing a provider record for them: n
 `activity_id` appears, nothing enters `recent_actuals`, and automatic
 reconciliation still sees only what the provider holds.
 
+### Which device recorded an activity (Garmin attribution)
+
+Intervals supplies two provenance fields on each activity, and they are different facts:
+`source` is the channel the activity reached Intervals through (`GARMIN_CONNECT`,
+`UPLOAD`, ...), and `device_name` is the device name Intervals reports. An original
+Garmin file uploaded by hand arrives with source `UPLOAD` and a Garmin device name, so
+the channel alone misses it. The device name is editable in Intervals, so it is what
+Intervals reports, never a verified device. Both travel verbatim, each only when
+supplied, as `recorded_by: {source, device}` on the `recent_actuals` row (reduced or
+full), the attached `cycle_sessions[].activity`, each `other_activities` row and each
+`historical_interval_runs` session. Neither supplied means the field is absent and the
+origin is unknown -- never a guessed Garmin. A weekly total names no activity, so
+`weekly_training.garmin_rows` lists the weekly rows whose total includes one Intervals
+reports as Garmin's (device naming Garmin, or source `GARMIN_CONNECT`) and how many. The
+pre-plan view reads the same rows, and the training profile shows these fields as it
+shows every other activity fact; they are not wellness data.
+
+The attribution rule it serves is the [Garmin API brand
+guidelines](https://developer.garmin.com/downloads/brand/Garmin-Developer-API-Brand-Guidelines.pdf)
+(v6.30.2025) and the Intervals API terms §11.2, effective 2026-12-31: an activity summary
+shows "Garmin [device model]" next to its data, or "Garmin" when no model is supplied, and
+an insight derived from Garmin and other sources names Garmin as a contributor without
+implying it endorses the others. The labels the model writes are in the `getCoachState`
+description: "Garmin <device>" as Intervals reports it when the device names Garmin,
+"synced via Garmin Connect" when only the source does. Best efforts and step execution
+name an activity by `activity_id` and resolve through its `recent_actuals` row
+(issue #627).
+
 ## personal_os `health.db` — the local second source
 
 A locally owned database (`personal_os/health/data/health.db`), populated by

@@ -942,7 +942,8 @@ def _fetch_activities(
     """The 42-day cycle-planning activity window. Confirmed fields: id, type,
     start_date_local, moving_time (s), distance (m), average_speed (m/s),
     average_heartrate, max_heartrate, stream_types, paired_event_id,
-    total_elevation_gain (m), and feel (1-5 athlete self-rating, 1 the strongest).
+    total_elevation_gain (m), feel (1-5 athlete self-rating, 1 the strongest), and the
+    provenance pair source and device_name (issue #627).
 
     Returns ``(rows, malformed_row_count)``. ``rows`` holds only dict-shaped list
     entries, exactly as before; a non-dict entry (a string, a number, ``null``, ...)
@@ -1234,6 +1235,26 @@ def _session_label(raw_name: Any) -> str | None:
     return text[:80] if text else None
 
 
+def _recorded_by(row: dict[str, Any]) -> dict[str, str] | None:
+    """Where the provider says an activity came from, verbatim, or ``None`` when it said
+    nothing (issue #627).
+
+    Two supplied fields and nothing derived from them: ``source`` is the channel the
+    activity reached Intervals through (``GARMIN_CONNECT``, ``UPLOAD``, ...) and
+    ``device`` the recording device's own name (``device_name``). They are different
+    facts -- an original Garmin file uploaded by hand arrives with source ``UPLOAD`` and
+    a Garmin device name -- so both travel, each only when supplied. Neither is guessed:
+    an absent key is a fact the provider did not state, and reading the pair into a
+    "Garmin" attribution is described on the contract field the model reads. Bounded
+    like every other provider string carried into a context.
+    """
+    recorded: dict[str, str] = {}
+    for key, raw in (("source", row.get("source")), ("device", row.get("device_name"))):
+        if isinstance(raw, str) and raw.strip():
+            recorded[key] = raw.strip()[:80]
+    return recorded or None
+
+
 def _activity_coverage_days(activities: list[dict[str, Any]], window: BuildWindow) -> set[dt.date]:
     """Every distinct activity date in the 7-day window, regardless of mapped sport --
     mirrors source_personal_os's ``activity_days`` (any workout row counts toward
@@ -1359,6 +1380,9 @@ def _build_recent_actuals(
         )
         if sport == "running" and type(peak_hr) is int and peak_hr > 0:
             candidates[-1]["max_hr"] = peak_hr
+        recorded_by = _recorded_by(row)
+        if recorded_by is not None:
+            candidates[-1]["recorded_by"] = recorded_by
     for label in sorted(excluded_types):
         notes.append(f"activity_type_excluded:{label}")
     # Keep the bounded 42-day read intact. Cycle planning needs the full window; a
@@ -1545,7 +1569,8 @@ def _build_other_activities(
 
     So each such activity is carried as five facts the record states -- the date, the
     provider's type, the athlete's own name for it, minutes and average heart rate --
-    and none it does not: no sport, no intensity, no cost. Reading what a 105-minute
+    plus ``recorded_by`` when the provider stated one, and none it does not: no sport,
+    no intensity, no cost. Reading what a 105-minute
     "cardio" at heart rate 133 meant for the week is the coach's (AGENTS.md 4).
     """
     rows: list[dict[str, Any]] = []
@@ -1571,6 +1596,11 @@ def _build_other_activities(
                 "average_hr": average_hr if average_hr is not None and average_hr > 0 else None,
             }
         )
+        # The one more fact the record states, carried for attribution (issue #627):
+        # a week's totals are read from these rows with no activity_id to join through.
+        recorded_by = _recorded_by(row)
+        if recorded_by is not None:
+            rows[-1]["recorded_by"] = recorded_by
     rows.sort(key=lambda item: (item["date"], item["provider_type"], item["name"] or ""))
     return rows
 
@@ -2991,8 +3021,13 @@ _HISTORY_DETAIL_LIMIT = 6
 
 
 def _timed_interval_session(activity_id: str, date: str, indoors: bool | None,
-                            segments: list[dict]) -> dict | None:
-    """Summarize an observed, evenly timed work/recovery set with measured distances."""
+                            segments: list[dict],
+                            recorded_by: dict[str, str] | None = None) -> dict | None:
+    """Summarize an observed, evenly timed work/recovery set with measured distances.
+
+    ``recorded_by`` rides along when the provider stated it (issue #627): a run older
+    than the 42-day ``recent_actuals`` window has no row its activity_id could join to.
+    """
     rows = list(segments)
     while rows and rows[0].get("provider_type") == "WARMUP":
         rows.pop(0)
@@ -3019,12 +3054,15 @@ def _timed_interval_session(activity_id: str, date: str, indoors: bool | None,
     paces = [round(1000 * seconds / metres) for seconds, metres in zip(work_times, distances)]
     if min(paces) < 1:
         return None
-    return {
+    summary = {
         "date": date, "activity_id": activity_id, "reps": len(work),
         "work_moving_sec": [min(work_times), max(work_times)],
         "recovery_moving_sec": [min(rests), max(rests)],
         "pace_sec_per_km": [min(paces), max(paces)], "recorded_indoors": indoors,
     }
+    if recorded_by is not None:
+        summary["recorded_by"] = recorded_by
+    return summary
 
 
 def _same_timed_format(left: dict, right: dict) -> bool:
@@ -3058,14 +3096,16 @@ def _interval_references(rows: list[dict]) -> tuple[dict | None, list[dict]]:
 
 
 def _historical_interval_runs(window, credentials, recent_segments, notes, *, fetch,
-                              cache, cache_namespace):
+                              cache, cache_namespace, provenance=None):
+    provenance = provenance or {}
     latest = None
     for entry in reversed((recent_segments or {}).get("activities", [])):
         rows = entry.get("segments")
         if rows is None:
             rows = [dict(zip(entry["segment_fields"], row)) for row in entry["segment_rows"]]
         latest = _timed_interval_session(entry["activity_id"], entry["date"],
-                                         entry["recorded_indoors"], rows)
+                                         entry["recorded_indoors"], rows,
+                                         provenance.get(entry["activity_id"]))
         if latest:
             break
     if latest is None:
@@ -3108,7 +3148,8 @@ def _historical_interval_runs(window, credentials, recent_segments, notes, *, fe
             continue
         inspected += 1
         summary = _timed_interval_session(f"intervals:{row['id']}", day.isoformat(),
-                                          _recorded_indoors(row), segments)
+                                          _recorded_indoors(row), segments,
+                                          _recorded_by(row))
         if summary:
             summaries.append(summary)
     peak, repeated = _interval_references(summaries)
@@ -3366,6 +3407,11 @@ def fetch_domain(
         historical_intervals = _historical_interval_runs(
             window, credentials, segment_execution, notes, fetch=active_fetch,
             cache=step_cache, cache_namespace=cache_namespace,
+            provenance={
+                f"intervals:{row.get('id')}": recorded_by
+                for row in activities
+                if (recorded_by := _recorded_by(row)) is not None
+            },
         )
     # A run read by its steps is in step_execution and not here (issue #575): the same
     # laps, grouped by the provider, would be its second copy. A run whose laps could

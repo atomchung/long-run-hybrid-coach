@@ -1262,6 +1262,43 @@ class ContextCoreAssemblyTests(unittest.TestCase):
         self.assertEqual("臥推 5×5 @65kg", by_id["prev-01"]["prescription"])
         self.assertEqual("臥推 5×5 @65kg", by_id["cur-01"]["prescription"])
 
+    def test_recorded_by_rides_with_the_metrics_and_with_the_reduced_identity(self):
+        """Issue #627: a settled attachment's metrics move onto the cycle record, so the
+        attribution moves with them; the reduced row keeps it too, because step
+        execution, run drift and the watch hand-off name an activity by activity_id."""
+        garmin = {"source": "GARMIN_CONNECT", "device": "Garmin Forerunner 570"}
+        domain = self._empty_domain()
+        domain.recent_actuals.append(
+            self._actual(paired_event_id="ev-mon-01", recorded_by=garmin)
+        )
+        domain.recent_actuals.append(
+            self._actual(activity_id="act-2", date="2026-01-06", match_confidence="unmatched")
+        )
+
+        report = context_core.assemble_context(
+            self._request(),
+            _make_plan(),
+            self._window(),
+            domain,
+            cycle_sessions=[
+                self._elapsed_session(
+                    execution={
+                        "publish_supported": True,
+                        "external_id": "ev-mon-01",
+                        "delivery_state": "intervals_accepted",
+                    }
+                )
+            ],
+        )
+
+        self.assertEqual("passed", report["status"], report)
+        rows = {row["activity_id"]: row for row in report["context"]["recent_actuals"]}
+        self.assertNotIn("adaptation", rows["act-1"])  # still reduced
+        self.assertEqual(garmin, rows["act-1"]["recorded_by"])
+        self.assertNotIn("recorded_by", rows["act-2"])
+        (record,) = report["context"]["cycle_sessions"]
+        self.assertEqual(garmin, record["activity"]["recorded_by"])
+
     def test_a_settled_attachment_reduces_its_row_to_the_reconciliation_identity(self):
         """The reading lives once, on the record's activity; the matched row keeps
         exactly what ownership re-derivation, reconciliation and event binding read

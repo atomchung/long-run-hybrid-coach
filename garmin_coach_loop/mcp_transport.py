@@ -2115,7 +2115,13 @@ TOOLS: tuple[Tool, ...] = (
             "and fresh actual training without writing. Judge execution against the session goal. "
             "Save a new or revised judgment through prepareCoachDecision and applyCoachDecision, "
             "bundled with any plan change. Ask about missing evidence only when it changes the "
-            "next decision. Omit read for a stored status summary without provider calls."
+            "next decision. Omit read for a stored status summary without provider calls. "
+            "Beside an activity's figures in every answer: when its recorded_by.device "
+            'contains Garmin, show "Garmin <device>" as Intervals reports it; otherwise, '
+            'when its source is GARMIN_CONNECT, show "synced via Garmin Connect". Beside any '
+            "total, trend or comparison that includes either (weekly_training.garmin_rows "
+            'names weekly totals) write "derived in part from Garmin device-sourced data". '
+            "Never call another or unknown origin Garmin."
         ),
         input_schema={
             "type": "object",
