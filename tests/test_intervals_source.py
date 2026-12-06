@@ -3794,5 +3794,5 @@ class GarminAttributionRuleTests(unittest.TestCase):
                 self.assertIn("GARMIN_CONNECT", text)
                 self.assertIn("weekly_training.garmin_rows", text)
                 self.assertIn('"Source: Garmin device data, Intervals.icu"', text)
-                self.assertIn("nothing inline", text)
+                self.assertIn("name Garmin nowhere else", text)
                 self.assertIn("Never call another or unknown origin Garmin", text)

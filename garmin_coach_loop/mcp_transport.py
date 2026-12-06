@@ -2118,8 +2118,8 @@ TOOLS: tuple[Tool, ...] = (
             "next decision. Omit read for a stored status summary without provider calls. "
             "If an answer used data whose recorded_by.device contains Garmin or source is "
             "GARMIN_CONNECT, or weekly_training.garmin_rows, end it with one line in its "
-            'language, such as "Source: Garmin device data, Intervals.icu"; nothing inline, '
-            "no line otherwise. Never call another or unknown origin Garmin."
+            'language, such as "Source: Garmin device data, Intervals.icu", and name Garmin '
+            "nowhere else; no line otherwise. Never call another or unknown origin Garmin."
         ),
         input_schema={
             "type": "object",
