@@ -219,9 +219,11 @@ guidelines](https://developer.garmin.com/downloads/brand/Garmin-Developer-API-Br
 (v6.30.2025) and the Intervals API terms §11.2, effective 2026-12-31: an activity summary
 shows "Garmin [device model]" next to its data, or "Garmin" when no model is supplied, and
 an insight derived from Garmin and other sources names Garmin as a contributor without
-implying it endorses the others. The labels the model writes are in the `getCoachState`
-description: "Garmin <device>" as Intervals reports it when the device names Garmin,
-"synced via Garmin Connect" when only the source does. Best efforts and step execution
+implying it endorses the others. A coaching answer is a multi-entry display, which the
+guidelines let carry the attribution globally, and their combined-data examples name no
+device model, so the `getCoachState` description asks for one closing line in the
+answer's language, such as "Source: Garmin device data, Intervals.icu", whenever the
+answer used data Intervals reports as Garmin's, and none otherwise. Best efforts and step execution
 name an activity by `activity_id` and resolve through its `recent_actuals` row
 (issue #627).
 

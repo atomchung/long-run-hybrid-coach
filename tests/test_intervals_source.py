@@ -3778,11 +3778,11 @@ class RecordedByAttributionTests(unittest.TestCase):
 
 
 class GarminAttributionRuleTests(unittest.TestCase):
-    """Issue #627 review: the getCoachState rule labels a device name as what Intervals
-    reports, and a Garmin Connect sync without a Garmin device name as a sync, in both
-    profiles; weekly totals are covered through weekly_training.garmin_rows."""
+    """Issue #627: in both profiles the getCoachState rule names the Garmin-origin
+    markers (device, GARMIN_CONNECT source, weekly_training.garmin_rows) and puts the
+    attribution in one closing source line, never inline and never for other origins."""
 
-    def test_both_profiles_state_the_two_labels_and_the_weekly_marker(self):
+    def test_both_profiles_state_one_closing_source_line(self):
         from garmin_coach_loop import product_scope
 
         for product, health in (("hybrid", True), ("training", False)):
@@ -3790,7 +3790,9 @@ class GarminAttributionRuleTests(unittest.TestCase):
                 surface = product_scope.surface(health, product=product)
                 tool = surface.tools_by_name["getCoachState"]
                 text = tool.description
-                self.assertIn('"Garmin <device>" as Intervals reports it', text)
-                self.assertIn('"synced via Garmin Connect"', text)
+                self.assertIn("recorded_by.device contains Garmin", text)
+                self.assertIn("GARMIN_CONNECT", text)
                 self.assertIn("weekly_training.garmin_rows", text)
-                self.assertIn("derived in part from Garmin device-sourced data", text)
+                self.assertIn('"Source: Garmin device data, Intervals.icu"', text)
+                self.assertIn("name Garmin nowhere else", text)
+                self.assertIn("Never call another or unknown origin Garmin", text)
