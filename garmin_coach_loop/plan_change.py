@@ -469,12 +469,16 @@ def _retire_carried_measurement(
     request moves the cycle window and does not restate ``goal``, the stored one is
     carried over by the copy, and its week now lies outside the cycle: nothing can read
     it (the context reads a comparison only inside its week) and validation refuses the
-    plan for holding it. The coach never wrote that value in this request, so refusing
-    costs a whole second prepare to say "I meant nothing by it". Removing it is
-    reconciliation, not judgment: the preview shows the goal's before/after, and
-    validation still warns that the new cycle has no measurement declared once the plan
-    is past its first week. A request that sends ``goal`` itself, measurement included,
-    is the coach's own statement and is validated as written.
+    plan for holding it. Removing it is reconciliation, not judgment: the preview shows
+    the goal's before/after, and validation still warns once the plan is past its first
+    week that the new cycle declares no measurement.
+
+    Runs after the sessions are projected, because one of them may still be the
+    comparison: a session in the new plan whose ``measures`` names the stored reference
+    is the coach scheduling that measurement now. Dropping the definition under it would
+    turn the comparison into an ordinary run without a word, so that case is refused
+    instead, naming the weeks a restated ``goal.measurement`` may use. A request that
+    sends ``goal`` itself is the coach's own statement and is validated as written.
     """
     if request.get("goal") is not None:
         return
@@ -493,6 +497,30 @@ def _retire_carried_measurement(
         return  # Not a date this can reason about: validation reports it as before.
     if start <= week <= end and (week - start).days % 7 == 0:
         return
+    reference = measurement.get("reference_session_id")
+    comparison = next(
+        (
+            session.get("session_id")
+            for session in (after.get("week") or {}).get("sessions") or []
+            if isinstance(session, dict)
+            and reference
+            and session.get("measures") == reference
+            and start.isoformat() <= str(session.get("scheduled_date")) <= end.isoformat()
+        ),
+        None,
+    )
+    if comparison is not None:
+        weeks = ", ".join(
+            (start + dt.timedelta(days=7 * offset)).isoformat()
+            for offset in range(4)
+            if start + dt.timedelta(days=7 * offset) <= end
+        )
+        raise ChangeRequestError(
+            f"change_request.goal is required: session {comparison!r} measures "
+            f"{reference!r}, but the stored goal.measurement week {week.isoformat()} is "
+            f"not one of the new cycle's weeks ({weeks}); send goal with "
+            "measurement.measurement_week_start set to the week that session falls in"
+        )
     after["goal"] = {key: value for key, value in goal.items() if key != "measurement"}
 
 
@@ -1718,9 +1746,9 @@ def project_change_request(
 
     _apply_goal(after, request.get("goal"))
     _apply_cycle(after, request.get("cycle"))
-    _retire_carried_measurement(before, after, request)
     _apply_week(after, request.get("week"))
     records = _apply_sessions(before, after, request.get("sessions") or [], language)
+    _retire_carried_measurement(before, after, request)
     rolled_out = _roll_past_sessions(before, after, records)
 
     # The store's own rule, applied to the same comparison it makes: a version is spent

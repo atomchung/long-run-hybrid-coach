@@ -3291,9 +3291,9 @@ TOOLS: tuple[Tool, ...] = (
         description=(
             "Call to send sessions the current plan already holds: builds the exact "
             "preview before asking the athlete for one delivery confirmation; writes "
-            "nothing. A plan change already sends its sessions in its own "
-            "confirmation (preview.calendar_delivery); follow it with this only for a "
-            "session that preview left out. target_account "
+            "nothing. Effects a plan change's preview.calendar_delivery lists are "
+            "written by that change's own confirmation; do not repeat them here. "
+            "target_account "
             "names the Intervals account the confirmed set would be written to -- state "
             "it in the confirmation, leading with its email. If a pace workout "
             "needs a missing Intervals Run threshold pace, settings_changes shows the "

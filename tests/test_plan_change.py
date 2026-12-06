@@ -2420,7 +2420,17 @@ class CarriedMeasurementTests(PlanChangeTestCase):
         super().setUp()
         self.before["goal"]["measurement"] = dict(self.MEASUREMENT)
 
-    def roll(self, start: str, end: str, week_start: str, scheduled: str, **extra: Any):
+    def roll(
+        self,
+        start: str,
+        end: str,
+        week_start: str,
+        scheduled: str,
+        *,
+        issued_at: dt.datetime | None = None,
+        comparison_on: str | None = None,
+        **extra: Any,
+    ):
         first = dt.date.fromisoformat(week_start)
         outlook = [
             {
@@ -2437,20 +2447,29 @@ class CarriedMeasurementTests(PlanChangeTestCase):
             cycle={"start": start, "end": end, "outlook": outlook},
             week={"start": week_start, "intent": "Open the next block"},
             sessions=[
-                {
-                    "operation": "add", "label": "easy_run", "sport": "running",
-                    "scheduled_date": scheduled, "purpose": "Aerobic support",
-                    "adaptation": "aerobic_base", "body_stress": "lower", "cost": "easy",
-                    "priority": "anchor", "planned_minutes": 45,
-                    "fallback": {"action": "reduce", "description": "Cut to 30 minutes"},
-                    "plan": EASY_RUN_WORKOUT,
-                }
+                self.easy_run(scheduled),
+                *(
+                    [{**self.easy_run(comparison_on), "measures": "run-quality-01"}]
+                    if comparison_on else []
+                ),
             ],
             **extra,
         )
         return project_change_request(
-            self.before, request, context=self.context, issued_at=self.ROLLED_AT
+            self.before, request, context=self.context,
+            issued_at=issued_at or self.ROLLED_AT,
         )
+
+    @staticmethod
+    def easy_run(scheduled: str) -> dict[str, Any]:
+        return {
+            "operation": "add", "label": "easy_run", "sport": "running",
+            "scheduled_date": scheduled, "purpose": "Aerobic support",
+            "adaptation": "aerobic_base", "body_stress": "lower", "cost": "easy",
+            "priority": "anchor", "planned_minutes": 45,
+            "fallback": {"action": "reduce", "description": "Cut to 30 minutes"},
+            "plan": EASY_RUN_WORKOUT,
+        }
 
     def measurement_errors(self, plan: dict[str, Any]) -> list[str]:
         return [e for e in validate_plan_state(plan)["errors"] if "measurement" in e]
@@ -2484,6 +2503,32 @@ class CarriedMeasurementTests(PlanChangeTestCase):
         self.assertEqual(1, len(errors), errors)
         self.assertIn("2026-09-07, 2026-09-14, 2026-09-21, 2026-09-28", errors[0])
         self.assertIn("send goal without measurement", errors[0])
+
+    def test_a_comparison_still_scheduled_refuses_the_drop_in_the_first_week(self):
+        """Harmful case: the new cycle starts on a Tuesday, the comparison run the stored
+        measurement names is still on Wednesday, and goal is omitted. Dropping the
+        measurement would turn that run into an ordinary one without a word, so the
+        prepare is refused with the week to restate -- and one retry that restates it
+        passes."""
+        tuesday = dt.datetime(2026, 9, 1, 1, 0, tzinfo=dt.timezone.utc)
+        with self.assertRaises(ChangeRequestError) as caught:
+            self.roll(
+                "2026-09-01", "2026-09-28", "2026-09-01", "2026-09-01",
+                issued_at=tuesday, comparison_on="2026-09-02",
+            )
+        detail = str(caught.exception)
+        self.assertIn("change_request.goal is required", detail)
+        self.assertIn("'run-quality-01'", detail)
+        self.assertIn("2026-09-01, 2026-09-08, 2026-09-15, 2026-09-22", detail)
+
+        restated = {**self.MEASUREMENT, "measurement_week_start": "2026-09-01"}
+        projected = self.roll(
+            "2026-09-01", "2026-09-28", "2026-09-01", "2026-09-01",
+            issued_at=tuesday, comparison_on="2026-09-02",
+            goal={**self.before["goal"], "measurement": restated},
+        )
+        self.assertEqual(restated, projected["after_plan"]["goal"]["measurement"])
+        self.assertEqual([], self.measurement_errors(projected["after_plan"]))
 
     def test_a_change_that_keeps_the_cycle_keeps_the_measurement(self):
         projected = self.project(coaching_request())
