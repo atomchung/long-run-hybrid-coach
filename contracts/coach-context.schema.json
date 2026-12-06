@@ -1543,9 +1543,28 @@
             "boolean",
             "null"
           ]
+        },
+        "recorded_by": {
+          "$ref": "#/$defs/recorded_by"
         }
       },
       "description": "One provider activity. Two shapes, one identity: a row whose settled (matched or owned) attachment put its reading on a cycle_sessions record carries only the required reconciliation fields plus paired_event_id -- read that record's activity for its measurements. Every other row -- today's session, an unmatched or probable activity, a pre-cycle one -- carries every field, because the context holds its reading nowhere else."
+    },
+    "recorded_by": {
+      "description": "Where the provider says this activity came from, verbatim: source is the channel it reached the provider through (GARMIN_CONNECT, UPLOAD, ...), device the recording device's own name. Each key appears only when supplied, and the field is absent when neither was; absent is unknown origin, never a guess. The activity is Garmin-recorded when device contains \"Garmin\" in any case, or when source is GARMIN_CONNECT and no device is given. Wherever its metrics are shown, name it beside them as \"Garmin <device model>\", or \"Garmin\" with no device; an insight drawing on it and other sources names Garmin as one contributor (\"derived in part from Garmin device-sourced data\"). Never attribute other or unknown origins to Garmin.",
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "source": {
+          "type": "string",
+          "minLength": 1
+        },
+        "device": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
     },
     "trend": {
       "type": "object",
@@ -1819,6 +1838,10 @@
             "boolean",
             "null"
           ]
+        },
+        "recorded_by": {
+          "$ref": "#/$defs/recorded_by",
+          "description": "The activity's own recorded_by, carried here because this record holds its metrics."
         }
       }
     },

@@ -3552,3 +3552,143 @@ class BestEffortsContractTests(unittest.TestCase):
             with self.subTest(change=change):
                 errors = self._errors({**copy.deepcopy(self.BLOCK), **change})
                 self.assertTrue(any(error.startswith(message) for error in errors), errors)
+
+
+class RecordedByAttributionTests(unittest.TestCase):
+    """Activity provenance for Garmin attribution (issue #627).
+
+    Mixed fixture: a Garmin watch synced through Garmin Connect, an original Garmin file
+    uploaded by hand (source UPLOAD, the device name is what says Garmin), a non-Garmin
+    device, a Garmin Connect row whose device name is absent, and a row carrying neither
+    field. Both supplied values travel verbatim; nothing is derived or guessed.
+    """
+
+    PROVENANCE = {
+        "i2002": {"source": "GARMIN_CONNECT", "device_name": "Garmin Forerunner 570"},
+        "i2001": {"source": "UPLOAD", "device_name": "Garmin Forerunner 570"},
+        "i2003": {"source": "OAUTH_CLIENT", "device_name": "Apple Watch Ultra 2"},
+        "i2004": {"source": "GARMIN_CONNECT"},
+        # i2005: neither field -- origin unknown.
+    }
+
+    def _rows(self, *, provenance: bool) -> list[dict[str, Any]]:
+        rows = copy.deepcopy(ACTIVITIES_PAYLOAD) + [
+            {
+                "id": "i2003", "type": "Run", "start_date_local": "2026-01-06T07:00:00",
+                "moving_time": 2400, "distance": 6000.0, "average_speed": 2.5,
+                "average_heartrate": 140,
+            },
+            {
+                "id": "i2004", "type": "Run", "start_date_local": "2026-01-03T07:00:00",
+                "moving_time": 2100, "distance": 5000.0, "average_speed": 2.38,
+                "average_heartrate": 138,
+            },
+            {
+                "id": "i2005", "type": "WeightTraining", "start_date_local": "2026-01-07T18:00:00",
+                "moving_time": 3000, "distance": None, "average_speed": 0.0,
+                "average_heartrate": 112,
+            },
+        ]
+        if provenance:
+            for row in rows:
+                row.update(self.PROVENANCE.get(row["id"], {}))
+        return rows
+
+    def _context(self, rows: list[dict[str, Any]]) -> dict[str, Any]:
+        with tempfile.TemporaryDirectory() as tmp:
+            state_dir = Path(tmp) / "state"
+            init_store(state_dir, _make_plan())
+            with mock.patch(
+                "garmin_coach_loop.source_intervals.resolve_credentials",
+                return_value=FAKE_CREDENTIALS,
+            ), mock.patch(
+                "garmin_coach_loop.source_intervals._default_fetch",
+                new=_fake_fetch(rows, WELLNESS_PAYLOAD),
+            ):
+                report = build_context(
+                    _make_request(), state_dir=state_dir, source="intervals", now=NOW
+                )
+        self.assertEqual("passed", report["status"], report)
+        return report["context"]
+
+    def _by_id(self, context: dict[str, Any]) -> dict[str, dict[str, Any]]:
+        return {row["activity_id"]: row for row in context["recent_actuals"]}
+
+    def test_each_row_carries_exactly_what_the_provider_supplied(self):
+        rows = self._by_id(self._context(self._rows(provenance=True)))
+        self.assertEqual(
+            {"source": "GARMIN_CONNECT", "device": "Garmin Forerunner 570"},
+            rows["intervals:i2002"]["recorded_by"],
+        )
+        # The hand-uploaded Garmin file: the ingestion channel alone would miss it.
+        self.assertEqual(
+            {"source": "UPLOAD", "device": "Garmin Forerunner 570"},
+            rows["intervals:i2001"]["recorded_by"],
+        )
+        self.assertEqual(
+            {"source": "OAUTH_CLIENT", "device": "Apple Watch Ultra 2"},
+            rows["intervals:i2003"]["recorded_by"],
+        )
+        # A missing device name is not filled in from the source.
+        self.assertEqual({"source": "GARMIN_CONNECT"}, rows["intervals:i2004"]["recorded_by"])
+        # Neither supplied: absent, never an empty object or a guessed origin.
+        self.assertNotIn("recorded_by", rows["intervals:i2005"])
+
+    def test_identity_matching_and_history_are_unchanged_by_the_new_field(self):
+        """The same build without the provider fields differs only by recorded_by."""
+        with_fields = self._context(self._rows(provenance=True))
+        without = self._context(self._rows(provenance=False))
+
+        def strip(value: Any) -> Any:
+            if isinstance(value, dict):
+                return {k: strip(v) for k, v in value.items() if k != "recorded_by"}
+            if isinstance(value, list):
+                return [strip(item) for item in value]
+            return value
+
+        for key in ("recent_actuals", "cycle_sessions", "training_history", "weekly_training"):
+            self.assertEqual(strip(without.get(key)), strip(with_fields.get(key)), key)
+        self.assertNotIn("recorded_by", json.dumps(without))
+
+    def test_unsupplied_or_blank_values_stay_absent_and_long_ones_are_bounded(self):
+        from garmin_coach_loop.source_intervals import _recorded_by
+
+        self.assertIsNone(_recorded_by({}))
+        self.assertIsNone(_recorded_by({"source": "  ", "device_name": None}))
+        self.assertIsNone(_recorded_by({"source": 7, "device_name": ["Garmin"]}))
+        self.assertEqual({"device": "x" * 80}, _recorded_by({"device_name": "x" * 200}))
+
+    def test_validation_refuses_an_empty_or_widened_provenance(self):
+        from garmin_coach_loop.validation import validate_coach_context
+
+        context = self._context(self._rows(provenance=True))
+        row = next(
+            item for item in context["recent_actuals"]
+            if item["activity_id"] == "intervals:i2003"
+        )
+        for bad in ({}, {"source": ""}, {"source": "UPLOAD", "garmin": True}, "Garmin"):
+            with self.subTest(bad=bad):
+                broken = copy.deepcopy(context)
+                target = next(
+                    item for item in broken["recent_actuals"]
+                    if item["activity_id"] == row["activity_id"]
+                )
+                target["recorded_by"] = bad
+                result = validate_coach_context(broken)
+                self.assertTrue(
+                    any("recorded_by" in error for error in result["errors"]), result
+                )
+
+    def test_the_training_profile_keeps_attribution_and_still_hides_wellness(self):
+        from garmin_coach_loop.product_scope import visible_answer, visible_context
+
+        context = self._context(self._rows(provenance=True))
+        shown = visible_answer(False, {"context": visible_context(False, context)})["context"]
+        rows = self._by_id(shown)
+        self.assertEqual(
+            {"source": "GARMIN_CONNECT", "device": "Garmin Forerunner 570"},
+            rows["intervals:i2002"]["recorded_by"],
+        )
+        for hidden in ("recovery_trends", "recovery_signals", "reported_recovery"):
+            self.assertNotIn(hidden, shown)
+        self.assertNotIn("recovery", shown.get("freshness", {}))

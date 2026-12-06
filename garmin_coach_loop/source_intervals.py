@@ -942,7 +942,8 @@ def _fetch_activities(
     """The 42-day cycle-planning activity window. Confirmed fields: id, type,
     start_date_local, moving_time (s), distance (m), average_speed (m/s),
     average_heartrate, max_heartrate, stream_types, paired_event_id,
-    total_elevation_gain (m), and feel (1-5 athlete self-rating, 1 the strongest).
+    total_elevation_gain (m), feel (1-5 athlete self-rating, 1 the strongest), and the
+    provenance pair source and device_name (issue #627).
 
     Returns ``(rows, malformed_row_count)``. ``rows`` holds only dict-shaped list
     entries, exactly as before; a non-dict entry (a string, a number, ``null``, ...)
@@ -1234,6 +1235,26 @@ def _session_label(raw_name: Any) -> str | None:
     return text[:80] if text else None
 
 
+def _recorded_by(row: dict[str, Any]) -> dict[str, str] | None:
+    """Where the provider says an activity came from, verbatim, or ``None`` when it said
+    nothing (issue #627).
+
+    Two supplied fields and nothing derived from them: ``source`` is the channel the
+    activity reached Intervals through (``GARMIN_CONNECT``, ``UPLOAD``, ...) and
+    ``device`` the recording device's own name (``device_name``). They are different
+    facts -- an original Garmin file uploaded by hand arrives with source ``UPLOAD`` and
+    a Garmin device name -- so both travel, each only when supplied. Neither is guessed:
+    an absent key is a fact the provider did not state, and reading the pair into a
+    "Garmin" attribution is described on the contract field the model reads. Bounded
+    like every other provider string carried into a context.
+    """
+    recorded: dict[str, str] = {}
+    for key, raw in (("source", row.get("source")), ("device", row.get("device_name"))):
+        if isinstance(raw, str) and raw.strip():
+            recorded[key] = raw.strip()[:80]
+    return recorded or None
+
+
 def _activity_coverage_days(activities: list[dict[str, Any]], window: BuildWindow) -> set[dt.date]:
     """Every distinct activity date in the 7-day window, regardless of mapped sport --
     mirrors source_personal_os's ``activity_days`` (any workout row counts toward
@@ -1359,6 +1380,9 @@ def _build_recent_actuals(
         )
         if sport == "running" and type(peak_hr) is int and peak_hr > 0:
             candidates[-1]["max_hr"] = peak_hr
+        recorded_by = _recorded_by(row)
+        if recorded_by is not None:
+            candidates[-1]["recorded_by"] = recorded_by
     for label in sorted(excluded_types):
         notes.append(f"activity_type_excluded:{label}")
     # Keep the bounded 42-day read intact. Cycle planning needs the full window; a

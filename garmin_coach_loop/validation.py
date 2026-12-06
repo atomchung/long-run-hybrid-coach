@@ -703,6 +703,21 @@ def _bool_or_null(value: Any, field: str, errors: list[str]) -> None:
     errors.append(f"{field} must be true, false or null")
 
 
+def _recorded_by(row: dict[str, Any], field: str, errors: list[str]) -> None:
+    """An activity's provenance when present: one or both of the provider-supplied
+    ``source`` and ``device`` strings, never an empty object (issue #627)."""
+    if "recorded_by" not in row:
+        return
+    value = row["recorded_by"]
+    if not isinstance(value, dict) or not value:
+        errors.append(f"{field}.recorded_by must be a non-empty object")
+        return
+    _keys(value, f"{field}.recorded_by", (), errors, optional=("source", "device"))
+    for key in ("source", "device"):
+        if key in value:
+            _nonempty(value[key], f"{field}.recorded_by.{key}", errors)
+
+
 def _string_or_null(value: Any, field: str, errors: list[str]) -> None:
     """Validate a nullable string. Null means the provider did not label it; an empty
     string would be a label of nothing, which is a different and meaningless claim."""
@@ -2541,6 +2556,9 @@ def validate_coach_context(context: dict[str, Any]) -> dict[str, Any]:
         # same reason: a source whose records do not carry the flag omits the key,
         # which is a different fact from carrying it as null.
         "recorded_indoors",
+        # The provider's own source and device name (issue #627), absent when it
+        # supplied neither.
+        "recorded_by",
     )
     reducible_session_ids = {
         record.get("session_id")
@@ -2608,6 +2626,7 @@ def validate_coach_context(context: dict[str, Any]) -> dict[str, Any]:
         _validate_activity_heart_rate(actual, field, errors)
         _string_or_null(actual.get("session_label"), f"{field}.session_label", errors)
         _bool_or_null(actual.get("recorded_indoors"), f"{field}.recorded_indoors", errors)
+        _recorded_by(actual, field, errors)
         _enum(actual.get("completion"), f"{field}.completion", {"completed", "partial", "skipped"}, errors)
         _number_or_null(actual.get("elevation_gain_m"), f"{field}.elevation_gain_m", errors, minimum=0)
         _integer_or_null(
@@ -2701,6 +2720,7 @@ def validate_coach_context(context: dict[str, Any]) -> dict[str, Any]:
         "recorded_indoors",
         "max_hr",
         "hr_ceiling",
+        "recorded_by",
     )
     for index, raw in enumerate(cycle_sessions):
         field = f"context.cycle_sessions[{index}]"
@@ -2813,6 +2833,7 @@ def validate_coach_context(context: dict[str, Any]) -> dict[str, Any]:
         _bool_or_null(
             activity.get("recorded_indoors"), f"{field}.activity.recorded_indoors", errors
         )
+        _recorded_by(activity, f"{field}.activity", errors)
 
     _validate_strength_execution(context.get("strength_execution"), "context.strength_execution", errors)
     _validate_recovery_signals(context.get("recovery_signals"), "context.recovery_signals", errors)

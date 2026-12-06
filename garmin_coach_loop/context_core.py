@@ -2858,6 +2858,11 @@ def _reconciliation_row(actual: dict[str, Any]) -> dict[str, Any]:
     row = {key: actual.get(key) for key in RECONCILIATION_ACTUAL_FIELDS}
     if actual.get("session_label") is not None:
         row["session_label"] = actual.get("session_label")
+    # Attribution stays with the identity (issue #627): step execution, run drift, best
+    # efforts and the watch hand-off name an activity by activity_id, and the row that id
+    # resolves to is where the model reads whose device recorded it.
+    if actual.get("recorded_by") is not None:
+        row["recorded_by"] = actual.get("recorded_by")
     return row
 
 
@@ -3501,6 +3506,10 @@ def assemble_context(
             # does not travel at all.
             if sport == "running" or actual.get("recorded_indoors") is not None:
                 activity["recorded_indoors"] = actual.get("recorded_indoors")
+            # Attribution travels with the metrics it attributes (issue #627): a past
+            # week's record has no activity_id to join back through.
+            if actual.get("recorded_by") is not None:
+                activity["recorded_by"] = actual.get("recorded_by")
             # The reduced row keeps its reconciliation identity only when the match is
             # backed by provider pairing or ownership. Calendar-only matches keep
             # the full activity row available for judging what was actually trained.

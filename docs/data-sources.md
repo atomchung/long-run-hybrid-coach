@@ -197,6 +197,31 @@ Believing the athlete is not the same as inventing a provider record for them: n
 `activity_id` appears, nothing enters `recent_actuals`, and automatic
 reconciliation still sees only what the provider holds.
 
+### Which device recorded an activity (Garmin attribution)
+
+Intervals supplies two provenance fields on each activity, and they are different facts:
+`source` is the channel the activity reached Intervals through (`GARMIN_CONNECT`,
+`UPLOAD`, ...), and `device_name` is the recording device's own name. An original
+Garmin file uploaded by hand arrives with source `UPLOAD` and a Garmin device name, so
+the channel alone misses it; the Intervals developer's guidance is that a Garmin-recorded
+activity's `device_name` contains "garmin" in any case. Both travel verbatim, each only
+when supplied, as `recorded_by: {source, device}` on the `recent_actuals` row (reduced or
+full) and on the attached `cycle_sessions[].activity`. Neither supplied means the field
+is absent and the origin is unknown -- never a guessed Garmin. The pre-plan view reads
+the same rows, and the training profile shows the field as it shows every other activity
+fact; it is not wellness data.
+
+The attribution rule it serves is the [Garmin API brand
+guidelines](https://developer.garmin.com/downloads/brand/Garmin-Developer-API-Brand-Guidelines.pdf)
+(v6.30.2025) and the Intervals API terms §11.2, effective 2026-12-31: an activity summary
+shows "Garmin [device model]" next to its data, or "Garmin" when no model is supplied, and
+an insight derived from Garmin and other sources names Garmin as a contributor without
+implying it endorses the others. The field's wording for the model is in
+`contracts/coach-context.schema.json` (`$defs.recorded_by`). `other_activities`, best
+efforts, step execution and historical interval runs carry no copy; they name an activity
+by `activity_id` and date, and a historical interval run older than the 42-day
+`recent_actuals` window has no row to join to (issue #627).
+
 ## personal_os `health.db` — the local second source
 
 A locally owned database (`personal_os/health/data/health.db`), populated by
