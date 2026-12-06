@@ -3289,16 +3289,17 @@ TOOLS: tuple[Tool, ...] = (
             affects_intervals=False,
         ),
         description=(
-            "Call to build the exact preview of the selected sessions before asking the "
-            "athlete for one delivery confirmation; writes nothing. target_account "
+            "Call to send sessions the current plan already holds: builds the exact "
+            "preview before asking the athlete for one delivery confirmation; writes "
+            "nothing. Effects a plan change's preview.calendar_delivery lists are "
+            "written by that change's own confirmation; do not repeat them here. "
+            "target_account "
             "names the Intervals account the confirmed set would be written to -- state "
             "it in the confirmation, leading with its email. If a pace workout "
             "needs a missing Intervals Run threshold pace, settings_changes shows the "
             "narrow correction covered by that same confirmation. Set withdraw: true "
             "to preview removing superseded delivered workouts instead, when a "
-            "confirmed change left one on the calendar -- session_ids then names "
-            "sessions whose execution.superseded_external_id names an Intervals event "
-            "the current plan no longer describes."
+            "confirmed change left one on the calendar."
         ),
         input_schema={
             "type": "object",
