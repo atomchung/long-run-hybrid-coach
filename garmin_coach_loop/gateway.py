@@ -7290,7 +7290,9 @@ class CoachGateway:
         projection = project_initialization_request(
             request,
             issued_at=issued_at,
-            language=athlete_evidence.profile_language(profile),
+            language=athlete_evidence.prescription_language(
+                profile, request.get("summary") if isinstance(request, dict) else None
+            ),
             plan_namespace=(self.config.product if self.config.product != product_identity.DEFAULT_PRODUCT else ""),
         )
         plan = projection["plan"]
@@ -7648,7 +7650,10 @@ class CoachGateway:
             change_request,
             context=context,
             issued_at=issued_at,
-            language=self._settings(owner_id)[1],
+            language=athlete_evidence.prescription_language(
+                athlete_evidence.stored_profile(athlete_evidence.load_evidence(state_dir)),
+                change_request.get("summary"),
+            ),
         )
         after = projection["after_plan"]
         event = projection["decision_event"]

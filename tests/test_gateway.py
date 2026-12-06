@@ -10354,6 +10354,48 @@ class NonChineseAthleteJourneyTests(GatewayTestCase):
             written["description"],
         )
 
+    def test_an_athlete_writing_in_english_gets_english_without_stating_it(self):
+        # No recordAthleteProfile call: the summary the model writes in the athlete's
+        # own language is the only signal, and it is enough.
+        onboarding = {**ONBOARDING, "summary": "Build the weekly rhythm with two easy runs and one full-body session"}
+        status, prepared = self.route(
+            "decision_prepare",
+            body={"change_request": as_change_request(onboarding), "publish_new_workouts": False},
+            token=TOKEN_A,
+        )
+        self.assertEqual(200, status, prepared)
+        status, applied = self.route(
+            "decision_apply",
+            body={"proposal": prepared["proposal"], "confirmed": True},
+            token=TOKEN_A,
+        )
+        self.assertEqual(200, status, applied)
+        strength = next(
+            item for item in self._sessions().values() if item["sport"] == "strength"
+        )
+        self.assertEqual(
+            "高腳杯深蹲 3x10 16 kg\n引體向上 3 sets to failure bodyweight",
+            strength["prescription"],
+        )
+
+    def test_a_stated_language_wins_over_the_conversation(self):
+        self.route("profile_record", body={"language": "zh-Hant"}, token=TOKEN_A)
+        onboarding = {**ONBOARDING, "summary": "Build the weekly rhythm first"}
+        status, prepared = self.route(
+            "decision_prepare",
+            body={"change_request": as_change_request(onboarding), "publish_new_workouts": False},
+            token=TOKEN_A,
+        )
+        self.assertEqual(200, status, prepared)
+        self.route("decision_apply", body={"proposal": prepared["proposal"], "confirmed": True},
+                   token=TOKEN_A)
+        strength = next(
+            item for item in self._sessions().values() if item["sport"] == "strength"
+        )
+        self.assertEqual(
+            "高腳杯深蹲 3x10 16公斤\n引體向上 3組力竭 自重", strength["prescription"]
+        )
+
     def test_the_same_plan_without_a_language_is_written_exactly_as_it_always_was(self):
         self._initialize()
 
