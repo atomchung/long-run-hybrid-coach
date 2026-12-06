@@ -3,12 +3,12 @@
   "name": "io.github.atomchung/long-run-hybrid-coach",
   "title": "Long Run Hybrid Coach",
   "description": "Adaptive running and strength coaching for the long run.",
-  "websiteUrl": "https://paceandstaystrong.com/",
+  "websiteUrl": "https://paceandstaystrong.com/coach.html",
   "repository": {
     "url": "https://github.com/atomchung/long-run-hybrid-coach",
     "source": "github"
   },
-  "version": "1.4.20",
+  "version": "1.4.21",
   "remotes": [
     {
       "type": "streamable-http",
