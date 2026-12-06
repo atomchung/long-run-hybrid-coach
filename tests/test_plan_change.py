@@ -2400,5 +2400,96 @@ class SessionLabelValidationTests(PlanChangeTestCase):
                 )
 
 
+class CarriedMeasurementTests(PlanChangeTestCase):
+    """Issue #593: a cycle roll that does not restate the goal is not refused for it.
+
+    The stored ``goal.measurement`` names a week of the cycle it was declared in. A
+    request that moves the window without sending ``goal`` used to carry that week into
+    a cycle it is not part of, and the whole prepare was refused for a value the coach
+    did not write -- the athlete waited for a second prepare to say nothing new.
+    """
+
+    ROLLED_AT = dt.datetime(2026, 9, 7, 1, 0, tzinfo=dt.timezone.utc)
+    MEASUREMENT = {
+        "reference_session_id": "run-quality-01",
+        "measurement_week_start": "2026-08-31",
+        "compare": "same route, same pace, average heart rate",
+    }
+
+    def setUp(self):
+        super().setUp()
+        self.before["goal"]["measurement"] = dict(self.MEASUREMENT)
+
+    def roll(self, start: str, end: str, week_start: str, scheduled: str, **extra: Any):
+        first = dt.date.fromisoformat(week_start)
+        outlook = [
+            {
+                "week_start": (first + dt.timedelta(days=7 * offset)).isoformat(),
+                "intent": "Repeat the week's shape",
+                "key_sessions": ["One easy run"],
+                "relation_to_primary": "Holds the primary adaptation",
+            }
+            for offset in range(1, 4)
+            if first + dt.timedelta(days=7 * offset) <= dt.date.fromisoformat(end)
+        ]
+        request = coaching_request(
+            decision_scope="cycle",
+            cycle={"start": start, "end": end, "outlook": outlook},
+            week={"start": week_start, "intent": "Open the next block"},
+            sessions=[
+                {
+                    "operation": "add", "label": "easy_run", "sport": "running",
+                    "scheduled_date": scheduled, "purpose": "Aerobic support",
+                    "adaptation": "aerobic_base", "body_stress": "lower", "cost": "easy",
+                    "priority": "anchor", "planned_minutes": 45,
+                    "fallback": {"action": "reduce", "description": "Cut to 30 minutes"},
+                    "plan": EASY_RUN_WORKOUT,
+                }
+            ],
+            **extra,
+        )
+        return project_change_request(
+            self.before, request, context=self.context, issued_at=self.ROLLED_AT
+        )
+
+    def measurement_errors(self, plan: dict[str, Any]) -> list[str]:
+        return [e for e in validate_plan_state(plan)["errors"] if "measurement" in e]
+
+    def test_a_new_cycle_that_leaves_the_measurement_behind_drops_it_visibly(self):
+        projected = self.roll("2026-09-07", "2026-10-04", "2026-09-07", "2026-09-08")
+
+        after = projected["after_plan"]
+        self.assertNotIn("measurement", after["goal"])
+        self.assertEqual([], self.measurement_errors(after))
+        # The rest of the goal is untouched, and the athlete is shown the removal.
+        self.assertEqual(self.before["goal"]["outcome"], after["goal"]["outcome"])
+        self.assertEqual(self.MEASUREMENT, projected["preview"]["goal"]["before"]["measurement"])
+        self.assertNotIn("measurement", projected["preview"]["goal"]["after"])
+
+    def test_a_moved_window_that_still_contains_the_week_keeps_it(self):
+        """False-positive control: only a week the new cycle cannot hold is dropped."""
+        projected = self.roll("2026-08-17", "2026-09-13", "2026-08-17", "2026-08-18")
+
+        self.assertEqual(self.MEASUREMENT, projected["after_plan"]["goal"]["measurement"])
+
+    def test_a_goal_the_coach_sends_is_validated_as_written(self):
+        """False-positive control the other way: a stated stale week is still refused,
+        and the refusal names the weeks that would be accepted."""
+        projected = self.roll(
+            "2026-09-07", "2026-10-04", "2026-09-07", "2026-09-08",
+            goal={**self.before["goal"], "measurement": dict(self.MEASUREMENT)},
+        )
+
+        errors = self.measurement_errors(projected["after_plan"])
+        self.assertEqual(1, len(errors), errors)
+        self.assertIn("2026-09-07, 2026-09-14, 2026-09-21, 2026-09-28", errors[0])
+        self.assertIn("send goal without measurement", errors[0])
+
+    def test_a_change_that_keeps_the_cycle_keeps_the_measurement(self):
+        projected = self.project(coaching_request())
+
+        self.assertEqual(self.MEASUREMENT, projected["after_plan"]["goal"]["measurement"])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -3406,9 +3406,13 @@ def _validate_measurement(
     if not cycle_start <= measurement_week <= cycle_end or (
         (measurement_week - cycle_start).days % 7
     ):
+        weeks = ", ".join(
+            (cycle_start + dt.timedelta(days=7 * offset)).isoformat() for offset in range(4)
+        )
         errors.append(
             "plan.goal.measurement.measurement_week_start must be one of this cycle's "
-            "own weeks"
+            f"own weeks ({weeks}); restate goal.measurement with one of them, or send "
+            "goal without measurement"
         )
         return
     sessions = week.get("sessions")
