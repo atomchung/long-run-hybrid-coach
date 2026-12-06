@@ -288,8 +288,9 @@ def _build_cases() -> list[Case]:
 
     # -- other_activities (issue #558) --
     add(
-        "OTHER_ACTIVITY_FIELDS", validation.OTHER_ACTIVITY_FIELDS, (),
-        CD["other_activity"], {"OTHER_ACTIVITY_FIELDS"},
+        "OTHER_ACTIVITY_FIELDS", validation.OTHER_ACTIVITY_FIELDS,
+        validation.OTHER_ACTIVITY_OPTIONAL_FIELDS,
+        CD["other_activity"], {"OTHER_ACTIVITY_FIELDS", "OTHER_ACTIVITY_OPTIONAL_FIELDS"},
     )
 
     # -- best_efforts (issue #563): the block and one row --

@@ -2029,6 +2029,8 @@ def _validate_training_breaks(value: Any, field: str, errors: list[str]) -> None
 
 
 OTHER_ACTIVITY_FIELDS = ("date", "provider_type", "name", "duration_minutes", "average_hr")
+# The provider's own provenance, present only when it supplied one (issue #627).
+OTHER_ACTIVITY_OPTIONAL_FIELDS = ("recorded_by",)
 
 
 def _validate_other_activities(value: Any, field: str, errors: list[str]) -> None:
@@ -2050,7 +2052,8 @@ def _validate_other_activities(value: Any, field: str, errors: list[str]) -> Non
     for index, raw in enumerate(rows):
         row_field = f"{field}[{index}]"
         row = _mapping(raw, row_field, errors)
-        _keys(row, row_field, OTHER_ACTIVITY_FIELDS, errors)
+        _keys(row, row_field, OTHER_ACTIVITY_FIELDS, errors, optional=OTHER_ACTIVITY_OPTIONAL_FIELDS)
+        _recorded_by(row, row_field, errors)
         _date(row.get("date"), f"{row_field}.date", errors)
         provider_type = row.get("provider_type")
         _nonempty(provider_type, f"{row_field}.provider_type", errors)
@@ -2110,7 +2113,8 @@ def _validate_historical_interval_runs(value: Any, errors: list[str]) -> None:
         row = _mapping(item, path, errors)
         ranges = ("work_moving_sec", "recovery_moving_sec", "pace_sec_per_km")
         _keys(row, path, ("date", "activity_id", "reps", "recorded_indoors", *ranges),
-              errors)
+              errors, optional=("recorded_by",))
+        _recorded_by(row, path, errors)
         _date(row.get("date"), f"{path}.date", errors)
         _nonempty(row.get("activity_id"), f"{path}.activity_id", errors)
         _integer(row.get("reps"), f"{path}.reps", errors, minimum=2)

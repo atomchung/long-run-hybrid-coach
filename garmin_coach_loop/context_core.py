@@ -2282,7 +2282,10 @@ def _activity_observations(
     provider_day_sports = _actual_day_sports(recent_actuals)
     day_sports: set[tuple[dt.date, str]] = set()
 
-    def _add(day: dt.date, sport: str, distance: Any, minutes: Any, source: str) -> None:
+    def _add(
+        day: dt.date, sport: str, distance: Any, minutes: Any, source: str,
+        garmin: bool = False,
+    ) -> None:
         observations.append(
             {
                 "date": day,
@@ -2290,6 +2293,7 @@ def _activity_observations(
                 "distance_km": distance if _measured_number(distance) else None,
                 "duration_minutes": minutes if _measured_number(minutes) else None,
                 "source": source,
+                "garmin": garmin,
             }
         )
         day_sports.add((day, sport))
@@ -2303,7 +2307,7 @@ def _activity_observations(
             continue
         _add(
             day, sport, row.get("distance_km"), row.get("duration_minutes"),
-            PROVIDER_ACTUAL_SOURCE,
+            PROVIDER_ACTUAL_SOURCE, garmin=_garmin_attributed(row.get("recorded_by")),
         )
 
     for row in durable_activities or []:
@@ -2461,6 +2465,21 @@ def _covered_weeks(
     return weeks
 
 
+def _garmin_attributed(recorded_by: Any) -> bool:
+    """Whether the provider reports an activity as Garmin's (issue #627): its device
+    name contains "garmin" in any case, or it reached Intervals through Garmin Connect.
+
+    What Intervals reports, not a verified fact -- ``device_name`` is editable there --
+    and the same two cases the getCoachState rule labels for the model.
+    """
+    if not isinstance(recorded_by, dict):
+        return False
+    device = recorded_by.get("device")
+    return (isinstance(device, str) and "garmin" in device.casefold()) or (
+        recorded_by.get("source") == "GARMIN_CONNECT"
+    )
+
+
 # The columns of one weekly_training row, named once beside the rows.
 WEEKLY_TRAINING_ROW_FIELDS: tuple[str, ...] = (
     "week_start",
@@ -2522,10 +2541,17 @@ def _weekly_training(
     if not weeks:
         return None
     rows: list[list[Any]] = []
+    # Which of those totals include an activity the provider reports as Garmin's, and
+    # how many (issue #627): a weekly total names no activity, so a week read alone
+    # could not otherwise say its figure is derived in part from Garmin data.
+    garmin: dict[tuple[str, str], int] = {}
     for week_start, _, _, in_week in weeks:
         by_sport: dict[str, list[Any]] = {}
         for item in in_week:
             by_sport.setdefault(item["sport"], []).append(item["duration_minutes"])
+            if item.get("garmin"):
+                key = (week_start.isoformat(), item["sport"])
+                garmin[key] = garmin.get(key, 0) + 1
         rows.extend(_tally_rows(week_start, by_sport))
 
     unmapped_rows: list[list[Any]] | None = None
@@ -2545,12 +2571,15 @@ def _weekly_training(
                     by_type.setdefault(kind, []).append(
                         minutes if _measured_number(minutes) else None
                     )
+                    if _garmin_attributed(row.get("recorded_by")):
+                        key = (week_start.isoformat(), kind)
+                        garmin[key] = garmin.get(key, 0) + 1
             unmapped_rows.extend(_tally_rows(week_start, by_type))
 
     first_provider_week = provider_window_start + dt.timedelta(
         days=(7 - provider_window_start.weekday()) % 7
     )
-    return {
+    block = {
         "window_start": weeks[-1][0].isoformat(),
         "window_end": as_of.isoformat(),
         "provider_weeks_from": first_provider_week.isoformat(),
@@ -2558,6 +2587,11 @@ def _weekly_training(
         "rows": rows,
         "unmapped_rows": unmapped_rows,
     }
+    if garmin:
+        # Newest week first, as the rows above are, then by sport or type.
+        ordered = sorted(sorted(garmin.items()), key=lambda item: item[0][0], reverse=True)
+        block["garmin_rows"] = [[week, kind, count] for (week, kind), count in ordered]
+    return block
 
 
 def _baseline_evidence_scalar_row(
