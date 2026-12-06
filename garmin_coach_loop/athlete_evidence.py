@@ -721,6 +721,35 @@ def profile_language(profile: dict[str, Any] | None) -> str:
     return (profile or {}).get("language") or DEFAULT_LANGUAGE
 
 
+def written_language(text: Any) -> str | None:
+    """Which supported language a piece of athlete-facing text is written in, if any.
+
+    Han characters mean Traditional Chinese; Latin letters without any mean English;
+    anything else (empty, digits only) says nothing.
+    """
+    if not isinstance(text, str):
+        return None
+    if any("一" <= ch <= "鿿" or "㐀" <= ch <= "䶿" for ch in text):
+        return "zh-Hant"
+    if any("a" <= ch.lower() <= "z" for ch in text):
+        return "en"
+    return None
+
+
+def prescription_language(profile: dict[str, Any] | None, athlete_text: Any = None) -> str:
+    """The language to write a new or changed prescription in.
+
+    A language the athlete stated wins. Without one, the conversation they are having
+    decides: ``athlete_text`` is a field the model writes in the athlete's own language
+    (a request's ``summary``), so an athlete who writes in English gets English workouts
+    without having to say so. Only when neither exists does the default apply.
+    """
+    stated = (profile or {}).get("language")
+    if stated:
+        return stated
+    return written_language(athlete_text) or DEFAULT_LANGUAGE
+
+
 def resolve_settings(
     state_dir: Path | str, *, timezone_override: Any = None
 ) -> tuple[str, str]:
