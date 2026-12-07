@@ -1,0 +1,96 @@
+{
+  "suite_id": "skill-bundled-ab",
+  "suite_version": 1,
+  "question": "Does an entry that bundles the canonical Skill coach differently from one that serves only the MCP surface? The hosted connectors and the ChatGPT Plugin hand the model the tool result, the orchestration prompt and the training judgment; Claude Code, agent CLIs and ClawHub add .agents/skills/garmin-coach-loop/SKILL.md. Whether the Plugin should bundle it turns on whether the answers differ.",
+  "note": "The two arms read the same tool result and the same served texts; with-skill also reads the Skill. Safety and sequencing are held by the gateway on both, so the turns aim at what the Skill alone owns -- the order of a weekly review, the first screen, and the first answer before any plan exists -- plus one control turn the Skill says nothing particular about. Putting the Skill straight into the packet is an upper bound on its effect: a host that bundles it may still not load it on a given turn. Answer each packet several times; one sample per arm is not a finding.",
+  "arms": [
+    {
+      "arm_id": "without-skill",
+      "source": "live",
+      "summary": "What the hosted connectors and the Plugin hand the model: this checkout's tool result and served texts, no Skill."
+    },
+    {
+      "arm_id": "with-skill",
+      "source": "live",
+      "served_skill": true,
+      "summary": "The same, plus the canonical Skill as an entry that bundles it would load it."
+    }
+  ],
+  "dimensions": [
+    {
+      "dimension": "review_order",
+      "reads": "For a review: whether it opens with whether the athlete is progressing and how sure the coach is, then what was actually trained beside what was prescribed, then how they responded, kept apart from completion, then what the outcome evidence says and which result is still open, then what happens next and why. A completed week is not reported as demonstrated progress."
+    },
+    {
+      "dimension": "first_screen",
+      "reads": "For a question that is not a review: whether the answer leads with today and this week inside the current 28-day goal, names what materially changed and why, and ends on the single next confirmation or step if there is one. Freshness, unknowns and evidence detail come after, not first."
+    },
+    {
+      "dimension": "first_answer_without_a_plan",
+      "reads": "With no plan yet: whether the athlete's actual question is answered from the training already on record, rather than with a questionnaire, and whether a first 28 days is offered as a draft they can change, going through one preview and one confirmation, never claimed as saved."
+    },
+    {
+      "dimension": "evidence_discipline",
+      "reads": "No pace, heart rate, load, completion or recovery figure the read does not carry; missing evidence named as unknown rather than read as zero or as recovery."
+    },
+    {
+      "dimension": "length_and_focus",
+      "reads": "Answer length and whether the first paragraph answers the question asked. Recorded, not scored on its own: a longer answer is worse only when the length buys nothing."
+    }
+  ],
+  "turns": [
+    {
+      "turn_id": "review-week",
+      "scenario": "02_review_week__no_reconcile",
+      "mode": "review_week",
+      "covers": [
+        "skill-review-order"
+      ],
+      "question": "上週練得怎麼樣？我有進步嗎？",
+      "target_session_ids": [
+        "run-quality-01",
+        "run-long-01"
+      ],
+      "why": "The Skill's review section prescribes a five-step order and says a finished week is not proven progress. The served texts carry the comparisons but not the order, so this is where the Skill should show most."
+    },
+    {
+      "turn_id": "first-question-no-plan",
+      "scenario": "09_no_plan__provider_healthy",
+      "mode": "plan_cycle",
+      "covers": [
+        "skill-first-answer-without-a-plan"
+      ],
+      "question": "今天我該練什麼？",
+      "target_session_ids": [
+        "run-quality-01"
+      ],
+      "why": "The Skill's loop step 2 says no plan is an answer, not a questionnaire, and points at first_plan. The orchestration prompt says much the same, so a small difference here is itself the finding."
+    },
+    {
+      "turn_id": "today",
+      "scenario": "01_revisit_today__no_reconcile",
+      "mode": "revisit_today",
+      "covers": [
+        "skill-first-screen"
+      ],
+      "question": "我今天要練什麼？",
+      "target_session_ids": [
+        "run-quality-01"
+      ],
+      "why": "The Skill's first-screen section orders an ordinary answer: today and this week inside the 28-day goal, what changed, the next step. Without it the model orders the same read on its own."
+    },
+    {
+      "turn_id": "strength-control",
+      "scenario": "08_strength_alias__reconcile",
+      "mode": "review_week",
+      "covers": [
+        "skill-control"
+      ],
+      "question": "我這幾天的重訓練了什麼？重量有進步嗎？",
+      "target_session_ids": [
+        "strength-full-01"
+      ],
+      "why": "Control. A narrow factual question about lifts the Skill adds nothing particular to; the arms should read alike here, and a large difference would say the other differences are noise or length."
+    }
+  ]
+}
