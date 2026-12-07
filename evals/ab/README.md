@@ -163,6 +163,15 @@ not what the tool returned; a suite still has exactly one live arm without it, w
 baseline. [`suites/skill-bundled-ab.json`](suites/skill-bundled-ab.json) is the suite that
 asks whether the Skill changes an answer.
 
+Its first run (2026-12-07, at `f9d30f9`; answers by `claude-sonnet-5-5` through a tool-free
+`claude -p` outside the repository, three samples per packet; graded outside the harness by `claude-opus-5-5`, blind to arm) showed no difference between
+the arms that repeats across samples. On a blind grading of the shuffled answers against the
+suite's dimensions, the two arms received identical grades on the weekly review, and their
+rankings were interleaved on all four turns, the control turn included. The figure counts
+from `report` were alike too. Read that as "no effect large enough to see at three samples",
+not as "no effect": a bundled Skill is also only an upper bound on what a host that loads it
+would get.
+
 Answer each packet as the coach, out of process, then:
 
 ```bash
