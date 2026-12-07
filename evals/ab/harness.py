@@ -51,6 +51,8 @@ from evals.ab import figures as figures_module
 ROOT = Path(__file__).resolve().parents[2]
 SUITE_PATH = Path(__file__).resolve().parent / "suite.json"
 ARMS_DIR = Path(__file__).resolve().parent / "arms"
+# The canonical Skill, as an entry that bundles it would hand it to the model.
+SKILL_PATH = ROOT / ".agents" / "skills" / "garmin-coach-loop" / "SKILL.md"
 
 # The two context fields the arms differ in, and the only two an overlay may replace.
 # Naming them here rather than diffing whatever happens to differ is what makes an arm a
@@ -161,13 +163,21 @@ def load_suite(path: Path = SUITE_PATH) -> dict[str, Any]:
         arm_ids.append(_safe_id(arm.get("arm_id", ""), "arm_id"))
         if arm.get("source") not in ("frozen", "live"):
             raise EvalError(f"arm {arm['arm_id']} must be source frozen or live")
-        live += arm["source"] == "live"
+        served_skill = arm.get("served_skill", False)
+        if not isinstance(served_skill, bool):
+            raise EvalError(f"arm {arm['arm_id']}: served_skill must be true or false")
+        if served_skill and arm["source"] != "live":
+            raise EvalError(
+                f"arm {arm['arm_id']}: served_skill varies what the model reads, not what "
+                f"the tool returned, so it needs the live response -- source must be live"
+            )
+        live += arm["source"] == "live" and not served_skill
         if not str(arm.get("summary", "")).strip():
             raise EvalError(f"arm {arm['arm_id']} has no summary")
     if len(set(arm_ids)) != len(arm_ids):
         raise EvalError("two arms share an arm_id")
     if live != 1:
-        raise EvalError("exactly one arm is the live checkout")
+        raise EvalError("exactly one arm is the live checkout without the Skill")
     if not suite["dimensions"]:
         raise EvalError("a suite with no dimensions grades nothing")
     if "overlay_fields" in suite:
@@ -194,7 +204,12 @@ def load_suite(path: Path = SUITE_PATH) -> dict[str, Any]:
 
 
 def live_arm_id(suite: dict[str, Any]) -> str:
-    return next(arm["arm_id"] for arm in suite["arms"] if arm["source"] == "live")
+    """The live arm every other arm is compared against: this checkout, no Skill."""
+    return next(
+        arm["arm_id"]
+        for arm in suite["arms"]
+        if arm["source"] == "live" and not arm.get("served_skill", False)
+    )
 
 
 def overlay_fields(suite: dict[str, Any]) -> tuple[str, ...]:
@@ -279,7 +294,8 @@ def arm_response(
     recorded digest is checked here rather than in a test that might not be run.
     """
     response = copy.deepcopy(live) if live is not None else _scenario_response(scenario)
-    if arm_id == live_arm_id(suite):
+    live_ids = {item["arm_id"] for item in suite["arms"] if item["source"] == "live"}
+    if arm_id in live_ids:
         return response
     fields = overlay_fields(suite)
     record = _read_json(overlay_path(arm_id, scenario))
@@ -413,6 +429,24 @@ def _materials() -> dict[str, str]:
     }
 
 
+def served_skill(arm: dict[str, Any]) -> str | None:
+    """The canonical Skill's text when this arm serves it, otherwise ``None``.
+
+    An entry that bundles the Skill (Claude Code, an agent CLI, a ClawHub install) puts
+    this file in front of the model beside everything the server serves; an entry that
+    does not (the hosted connectors, the Plugin) leaves it out. An arm declaring
+    ``served_skill`` reproduces the first; every other arm the second, so the two arms
+    of a Skill suite differ in exactly this text. Read off the repository rather than
+    restated, so an edit to the Skill is a changed packet.
+    """
+    if not arm.get("served_skill", False):
+        return None
+    try:
+        return SKILL_PATH.read_text(encoding="utf-8")
+    except FileNotFoundError as exc:
+        raise EvalError(f"no canonical Skill at {SKILL_PATH}") from exc
+
+
 def served_tools(suite: dict[str, Any]) -> list[dict[str, Any]] | None:
     """The tool definitions a suite asks its packets to carry, exactly as served.
 
@@ -505,6 +539,7 @@ def build_packet(
     turn: dict[str, Any],
     response: dict[str, Any],
     tools: list[dict[str, Any]] | None = None,
+    skill: str | None = None,
 ) -> dict[str, Any]:
     """One coach turn, with nothing in it that says which arm it is.
 
@@ -513,6 +548,7 @@ def build_packet(
     asked not to read. ``binding`` is a content digest, not an arm name: it moves when
     the tool result moves, including when the slot (run, arm, turn) stays the same.
     ``tools`` is ``served_tools(suite)``; when given, ``materials`` carries it.
+    ``skill`` is ``served_skill(arm)``; when given, ``materials`` carries it too.
     """
     packet_id = _sha(f"{run_id}:{arm_id}:{turn['turn_id']}".encode("utf-8"))[:12]
     # A first conversation has no context at all -- `status: "no_plan_state"` carries
@@ -525,6 +561,8 @@ def build_packet(
     materials = _materials()
     if tools is not None:
         materials["tools"] = copy.deepcopy(tools)
+    if skill is not None:
+        materials["skill"] = skill
     packet = {
         "packet_id": packet_id,
         "asked_at": asked_at,
@@ -579,7 +617,12 @@ def create_run(
                 arm["arm_id"], turn["scenario"], suite, live=live_by_scenario[turn["scenario"]]
             )
             packet = build_packet(
-                run_id=run_id, arm_id=arm["arm_id"], turn=turn, response=response, tools=tools
+                run_id=run_id,
+                arm_id=arm["arm_id"],
+                turn=turn,
+                response=response,
+                tools=tools,
+                skill=served_skill(arm),
             )
             path = run_dir / "packets" / f"{packet['packet_id']}.json"
             _write_new(path, packet)
@@ -629,7 +672,9 @@ def _identical_arms(
 ) -> list[str]:
     same: list[str] = []
     for arm in suite["arms"]:
-        if arm["arm_id"] == live_id:
+        # A live arm returns the live response by construction; a Skill arm differs in
+        # what the model reads, so calling it identical would misreport it as noise.
+        if arm["arm_id"] == live_id or arm["source"] == "live":
             continue
         scenarios = sorted({turn["scenario"] for turn in turns})
         if all(

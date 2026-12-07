@@ -155,6 +155,14 @@ carry those tools' `tools/list` descriptors under `materials.tools`, read off
 `mcp_transport` so an edited description is a changed packet. A suite silent on it builds
 the packets it always built.
 
+The canonical Skill is the other text some entries add and others do not: Claude Code, an
+agent CLI or a ClawHub install loads `.agents/skills/garmin-coach-loop/SKILL.md`; the hosted
+connectors and the Plugin do not. An arm with `"served_skill": true` carries that file under
+`materials.skill`. It must be a live arm, because what it varies is what the model reads,
+not what the tool returned; a suite still has exactly one live arm without it, which is the
+baseline. [`suites/skill-bundled-ab.json`](suites/skill-bundled-ab.json) is the suite that
+asks whether the Skill changes an answer.
+
 Answer each packet as the coach, out of process, then:
 
 ```bash
