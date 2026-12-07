@@ -172,6 +172,15 @@ from `report` were alike too. Read that as "no effect large enough to see at thr
 not as "no effect": a bundled Skill is also only an upper bound on what a host that loads it
 would get.
 
+What that run compared is narrower than which entries should bundle the Skill. Every packet
+carries the whole orchestration prompt, and the Skill's review order and first screen are
+already stated there, so the run shows the Skill is redundant *beside that prompt*. Whether
+a real client hands the model that prompt is host-dependent: the review order sits past the
+first 2 KB of `orchestration.md`, which Claude Code truncates instructions to under tool
+search, and claude.ai drops instructions altogether. The comparison that answers the entry
+question is a third arm that carries neither the prompt nor the Skill -- what such a host
+actually delivers -- against one that carries the Skill alone.
+
 Answer each packet as the coach, out of process, then:
 
 ```bash
