@@ -181,6 +181,27 @@ search, and claude.ai drops instructions altogether. The comparison that answers
 question is a third arm that carries neither the prompt nor the Skill -- what such a host
 actually delivers -- against one that carries the Skill alone.
 
+An arm with `"served_orchestration": false` is that arm: its packets leave the orchestration
+prompt out and keep the training judgment, which the product returns as `coaching_guidance`
+in every tool result. [`suites/skill-without-instructions-ab.json`](suites/skill-without-instructions-ab.json)
+runs the same four turns with the prompt delivered, the prompt dropped, and the prompt
+dropped with the Skill, all three carrying the five coaching tools' descriptions.
+
+Its first run (2026-12-07, at `35df5f4`; same answering and grading as above, nine answers
+per turn ranked together) separated the arms where the first run could not:
+
+- **Weekly review:** all three prompt-dropped answers ranked last (7th–9th) and failed or
+  half-met the review order; the Skill alone ranked as well as the delivered prompt.
+- **First question with no plan:** all three Skill-only answers ranked 1st–3rd, the only
+  ones to pass every dimension; the grader's separator was saying how a draft becomes the
+  saved plan (one preview, one confirmation).
+- **Today and the strength control:** rankings mixed. The control's spread (prompt-dropped
+  ranked best) is the size of noise this run can show, so a difference no larger than that
+  is not a finding.
+
+Three samples and one grader: a reproduced failure on the review turn, not yet a measured
+effect size.
+
 Answer each packet as the coach, out of process, then:
 
 ```bash
