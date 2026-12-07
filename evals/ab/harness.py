@@ -171,13 +171,24 @@ def load_suite(path: Path = SUITE_PATH) -> dict[str, Any]:
                 f"arm {arm['arm_id']}: served_skill varies what the model reads, not what "
                 f"the tool returned, so it needs the live response -- source must be live"
             )
-        live += arm["source"] == "live" and not served_skill
+        served_orchestration = arm.get("served_orchestration", True)
+        if not isinstance(served_orchestration, bool):
+            raise EvalError(f"arm {arm['arm_id']}: served_orchestration must be true or false")
+        if not served_orchestration and arm["source"] != "live":
+            raise EvalError(
+                f"arm {arm['arm_id']}: served_orchestration varies what the model reads, not "
+                f"what the tool returned, so it needs the live response -- source must be live"
+            )
+        live += arm["source"] == "live" and _serves_the_baseline_texts(arm)
         if not str(arm.get("summary", "")).strip():
             raise EvalError(f"arm {arm['arm_id']} has no summary")
     if len(set(arm_ids)) != len(arm_ids):
         raise EvalError("two arms share an arm_id")
     if live != 1:
-        raise EvalError("exactly one arm is the live checkout without the Skill")
+        raise EvalError(
+            "exactly one arm is the live checkout serving the baseline texts "
+            "(the orchestration prompt, no Skill)"
+        )
     if not suite["dimensions"]:
         raise EvalError("a suite with no dimensions grades nothing")
     if "overlay_fields" in suite:
@@ -203,12 +214,17 @@ def load_suite(path: Path = SUITE_PATH) -> dict[str, Any]:
     return suite
 
 
+def _serves_the_baseline_texts(arm: dict[str, Any]) -> bool:
+    """Whether an arm reads what every arm before these options read: prompt, no Skill."""
+    return not arm.get("served_skill", False) and arm.get("served_orchestration", True)
+
+
 def live_arm_id(suite: dict[str, Any]) -> str:
-    """The live arm every other arm is compared against: this checkout, no Skill."""
+    """The live arm every other arm is compared against: this checkout, baseline texts."""
     return next(
         arm["arm_id"]
         for arm in suite["arms"]
-        if arm["source"] == "live" and not arm.get("served_skill", False)
+        if arm["source"] == "live" and _serves_the_baseline_texts(arm)
     )
 
 
@@ -413,20 +429,25 @@ def _git_sha() -> str | None:
 # -- packets ------------------------------------------------------------------------
 
 
-def _materials() -> dict[str, str]:
+def _materials(*, orchestration: bool = True) -> dict[str, str]:
     """The two texts a hosted coaching turn is given before any tool result.
 
     Read off the package rather than restated, so a packet is what the product actually
     serves and an edit to either text shows up as a changed packet hash.
+
+    ``orchestration=False`` leaves the orchestration prompt out, which is what a host
+    that discards or truncates served ``instructions`` hands the model (claude.ai drops
+    them; Claude Code keeps the first 2 KB). The training judgment stays: the product
+    returns it as ``coaching_guidance`` in the tool result, a channel every host delivers.
     """
     from garmin_coach_loop.orchestration import training_judgment
 
-    return {
-        "orchestration": (ROOT / "garmin_coach_loop" / "orchestration.md").read_text(
-            encoding="utf-8"
-        ),
-        "training_judgment": training_judgment(),
-    }
+    materials = {"training_judgment": training_judgment()}
+    if orchestration:
+        materials["orchestration"] = (
+            ROOT / "garmin_coach_loop" / "orchestration.md"
+        ).read_text(encoding="utf-8")
+    return materials
 
 
 def served_skill(arm: dict[str, Any]) -> str | None:
@@ -540,6 +561,7 @@ def build_packet(
     response: dict[str, Any],
     tools: list[dict[str, Any]] | None = None,
     skill: str | None = None,
+    orchestration: bool = True,
 ) -> dict[str, Any]:
     """One coach turn, with nothing in it that says which arm it is.
 
@@ -558,7 +580,7 @@ def build_packet(
     # every `plan_cycle` case about a first plan binds only to a no-plan read.
     context = response.get("context")
     asked_at = context.get("as_of") if isinstance(context, dict) else response.get("generated_at")
-    materials = _materials()
+    materials = _materials(orchestration=orchestration)
     if tools is not None:
         materials["tools"] = copy.deepcopy(tools)
     if skill is not None:
@@ -623,6 +645,7 @@ def create_run(
                 response=response,
                 tools=tools,
                 skill=served_skill(arm),
+                orchestration=arm.get("served_orchestration", True),
             )
             path = run_dir / "packets" / f"{packet['packet_id']}.json"
             _write_new(path, packet)
