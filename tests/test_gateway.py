@@ -4615,6 +4615,46 @@ class ReadingByPurposeTests(GatewayTestCase):
         self.assertNotIn("current_plan", correcting["plan_state"])
         self.assertTrue(correcting["delivery"]["sessions"])
 
+    def test_a_symptom_reported_earlier_today_reaches_a_later_read(self):
+        """Issue #601: the second conversation of the day coached as if nothing was said."""
+        status, _ = self.read({"read": ["today"], "red_flags": {"pain": True}})
+        self.assertEqual(200, status)
+
+        _, later = self.read({"read": ["today"]})
+
+        self.assertIs(True, later["context"]["constraints"]["red_flags"]["pain"])
+
+    def test_an_all_clear_earlier_today_is_not_asked_for_again(self):
+        """Issue #656: a stated "none of these" no longer reads as unassessed that day."""
+        self.read({"read": ["today"], "all_clear": True})
+
+        _, later = self.read({"read": ["today"]})
+
+        flags = later["context"]["constraints"]["red_flags"]
+        self.assertEqual({False}, set(flags.values()))
+        self.assertNotIn("red_flags_not_confirmed", later["context"]["unknowns"])
+        self.assertFalse([w for w in later["validation"]["warnings"] if "red flag" in w])
+
+    def test_what_is_said_now_replaces_what_was_said_earlier_today(self):
+        self.read({"read": ["today"], "red_flags": {"pain": True}})
+
+        _, later = self.read({"read": ["today"], "red_flags": {"pain": False}})
+        _, after = self.read({"read": ["today"]})
+
+        self.assertIs(False, later["context"]["constraints"]["red_flags"]["pain"])
+        self.assertIs(False, after["context"]["constraints"]["red_flags"]["pain"])
+
+    def test_a_report_from_another_day_answers_nothing_today(self):
+        """The false-positive control: yesterday's knee is not today's."""
+        _, first = self.read({"read": ["today"]})
+        today = first["context"]["as_of"][:10]
+        yesterday = (dt.date.fromisoformat(today) - dt.timedelta(days=1)).isoformat()
+        self.read({"read": ["today"], "as_of": yesterday, "red_flags": {"pain": True}})
+
+        _, later = self.read({"read": ["today"]})
+
+        self.assertIsNone(later["context"]["constraints"]["red_flags"]["pain"])
+
     def test_unnamed_held_guidance_is_unverified_even_after_the_text_changes(self):
         """A receipt flag alone cannot establish which release's text is held."""
         _, first = self.read({"all_clear": True})
