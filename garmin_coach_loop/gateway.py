@@ -1099,7 +1099,8 @@ def _object_field(body: dict[str, Any], field: str) -> dict[str, Any]:
 
 
 _CONTEXT_REQUIRED = (
-    "context is required: send the CoachContext from a fresh coaching read, or -- when "
+    "context is required: call getCoachState with read first and send the CoachContext it "
+    "returns, or -- when "
     'this client cannot resend it -- send context as {"context_id": ...} carrying the '
     "context_id inside that CoachContext; the gateway keeps each CoachContext it "
     f"returned resolvable that way for {CONTEXT_RETENTION_SECONDS // 60} minutes"

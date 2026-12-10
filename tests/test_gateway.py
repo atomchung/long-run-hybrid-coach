@@ -7284,7 +7284,7 @@ class ContextReferenceTests(GatewayTestCase):
                 self.assertEqual(400, status, payload)
                 self.assertEqual("invalid_request", payload["error"])
                 self.assertIn('{"context_id": ...}', payload["detail"])
-                self.assertIn("fresh coaching read", payload["detail"])
+                self.assertIn("call getCoachState with read first", payload["detail"])
 
     def test_a_context_id_nobody_was_issued_resolves_nothing(self):
         session = self.session()
