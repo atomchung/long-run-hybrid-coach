@@ -435,7 +435,7 @@ class TrainingGatewayTests(unittest.TestCase):
         self.assertNotIn("body_measurements", json.dumps(before_plan))
         planned = self._with_first_plan("training")
         answer = planned.route("session", self.owners["training"], TOKEN_A, {"read": ["all"]})
-        notes = json.dumps([answer["unknowns"], answer["validation"]], ensure_ascii=False)
+        notes = json.dumps([answer["context"]["unknowns"], answer["validation"]], ensure_ascii=False)
         for hidden in ("red flag", "red_flags_not_confirmed", "sleep_data_unavailable", "recovery freshness"):
             self.assertNotIn(hidden, notes)
         self.assertIn("red flag", json.dumps(gateway.route("session", owner, TOKEN_A, {"read": ["all"]})))

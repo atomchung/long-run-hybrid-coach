@@ -82,8 +82,13 @@ class WeeklyIntervalHistory(unittest.TestCase):
             index = client.tool("readCoachEvidence", {
                 "context_id": ctx["context_id"], "read": ["records"],
             })["evidence_index"]
-            history_group = next(group for group in index["not_loaded"] if group["group"] == "history")
-            summary = next(entry for entry in history_group["holds"] if entry["field"] == field)
+            # Described once, under the first group left out that holds it.
+            summary = next(
+                entry
+                for group in index["not_loaded"]
+                for entry in group["holds"]
+                if entry["field"] == field
+            )
             self.assertEqual(summary["rows"], 3)
             self.assertEqual(summary["spans"], complete["window_start"] + "..2026-08-10")
             calls = len(client.fake.calls)

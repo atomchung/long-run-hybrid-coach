@@ -1099,48 +1099,6 @@
     "context_id": "ctx-20260904-083000",
     "delivery": {
       "max_delivery_state": "intervals_accepted",
-      "sessions": [
-        {
-          "delivery_state": "not_published",
-          "external_id": null,
-          "match_status": "planned",
-          "publish_supported": true,
-          "scheduled_date": "2026-09-01",
-          "session_id": "run-easy-04",
-          "sport": "running",
-          "superseded_external_id": null
-        },
-        {
-          "delivery_state": "not_published",
-          "external_id": null,
-          "match_status": "planned",
-          "publish_supported": true,
-          "scheduled_date": "2026-09-02",
-          "session_id": "strength-full-04",
-          "sport": "strength",
-          "superseded_external_id": null
-        },
-        {
-          "delivery_state": "not_published",
-          "external_id": null,
-          "match_status": "planned",
-          "publish_supported": true,
-          "scheduled_date": "2026-09-03",
-          "session_id": "run-measure-01",
-          "sport": "running",
-          "superseded_external_id": null
-        },
-        {
-          "delivery_state": "not_published",
-          "external_id": null,
-          "match_status": "planned",
-          "publish_supported": true,
-          "scheduled_date": "2026-09-05",
-          "session_id": "run-easy-05",
-          "sport": "running",
-          "superseded_external_id": null
-        }
-      ],
       "unresolved_delivery": null
     },
     "generated_at": "2026-09-04T00:30:00Z",
@@ -1460,13 +1418,6 @@
       ]
     },
     "status": "passed",
-    "unknowns": [
-      "available_days_not_confirmed",
-      "session_minutes_not_confirmed",
-      "red_flags_not_confirmed",
-      "strength_execution: no local strength log configured; recent lift execution unverified",
-      "training_history: no long-range athlete-reported training history recorded; a multi-month or year-over-year trend is not observable -- do not infer one from the last six weeks alone"
-    ],
     "validation": {
       "errors": [],
       "status": "passed",

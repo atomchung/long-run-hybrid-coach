@@ -5546,8 +5546,8 @@ class McpJourneyTests(McpTestCase):
         # The provider event id comes off the session's delivery view, where a model
         # would read it too -- the apply response no longer carries it.
         delivered_id = next(
-            item["external_id"]
-            for item in current["delivery"]["sessions"]
+            item["execution"]["external_id"]
+            for item in current["plan_state"]["current_plan"]["week"]["sessions"]
             if item["session_id"] == "run-quality-01"
         )
         shared = {

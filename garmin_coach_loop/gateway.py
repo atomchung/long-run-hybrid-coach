@@ -2123,7 +2123,7 @@ def _guidance_already_held(text: str) -> str:
     return (
         "Unchanged from the coaching_guidance already in this conversation "
         f"(sha256 {guidance_digest(text)}). Coach from that. If it is no longer in "
-        "front of you, call startCoachSession again without guidance_received."
+        "front of you, read again without guidance_received."
     )
 
 
@@ -2202,6 +2202,78 @@ def _guidance_answer(
     }
 
 
+def _plan_already_held(version: int) -> str:
+    """What replaces ``current_plan`` for a conversation that already holds this version.
+
+    The same bargain as the guidance: a plan the model was handed one turn ago is not
+    re-sent unchanged (issue #654). The version is the plan's identity -- every commit,
+    reconciliation included, moves it -- so a held version that still matches is the same
+    plan byte for byte, and one that does not is answered with the plan in full.
+    """
+    return (
+        f"Unchanged from plan_version {version}, already in this conversation. Coach "
+        "from that copy. If it is no longer in front of you, read again without "
+        "plan_version_held."
+    )
+
+
+def session_response(
+    *,
+    context: dict[str, Any],
+    groups: tuple[str, ...],
+    plan: dict[str, Any],
+    plan_id: str,
+    plan_version: int,
+    validation: dict[str, Any] | None,
+    today: str | None,
+    unresolved: dict[str, Any] | None,
+    reconciliation: dict[str, Any] | None,
+    judgment: str,
+    guidance_received: bool,
+    held_digest: str | None,
+    plan_version_held: int | None,
+) -> dict[str, Any]:
+    """What a coaching read hands the model once a plan exists, envelope aside.
+
+    One function so the budget test measures the response a client receives rather
+    than a part of it (issue #654): the context-only ceilings passed while the whole
+    result grew past what a client accepts.
+    """
+    view, index = context_view.project_context(context, groups)
+    plan_state: dict[str, Any] = {
+        "present": True,
+        "plan_id": plan_id,
+        "plan_version": plan_version,
+    }
+    carried = context_view.plan_is_read(groups)
+    if carried and plan_version_held == plan_version:
+        plan_state["current_plan_held"] = _plan_already_held(plan_version)
+    elif carried:
+        plan_state["current_plan"] = plan
+    else:
+        # A turn correcting something the athlete stated does not read every session
+        # of the cycle to do it. The plan is still named, and its week summarized, so
+        # the coach can say what the correction relates to -- and one more read hands
+        # back the whole of it.
+        plan_state.update(_plan_summary(plan))
+    return {
+        "context_id": context.get("context_id"),
+        "plan_state": plan_state,
+        "context": view,
+        **({"evidence_index": index} if index is not None else {}),
+        "validation": _validation_summary(validation),
+        # `unknowns` is a core field, so `context` already carries it on every read of
+        # this branch; a second top-level copy was the same list twice (issue #654). The
+        # no-plan branch has no context and keeps its own.
+        "delivery": {
+            **_delivery_view(plan, today, sessions=not carried),
+            "unresolved_delivery": unresolved,
+        },
+        "reconciliation": reconciliation,
+        **_guidance_answer(judgment, guidance_received, held_digest),
+    }
+
+
 def _plan_summary(plan: dict[str, Any]) -> dict[str, Any]:
     """The plan named rather than carried: its cycle, its week and its goal.
 
@@ -2230,9 +2302,18 @@ def _plan_summary(plan: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _delivery_view(plan: dict[str, Any], today: str | None = None) -> dict[str, Any]:
-    """Observable delivery state per session -- what the product can actually see."""
-    sessions = [
+def _delivery_view(
+    plan: dict[str, Any], today: str | None = None, *, sessions: bool = True
+) -> dict[str, Any]:
+    """Observable delivery state per session -- what the product can actually see.
+
+    ``sessions=False`` when the same response carries the plan itself, or names a copy
+    the conversation already holds: every per-session value below is read straight off
+    ``plan.week.sessions[].execution`` and ``match_status``, so the list was the week's
+    delivery fields a second time (issue #654). What the plan does not say -- the
+    deployment's furthest observable state and any calendar disagreement -- stays.
+    """
+    rows = [
         {
             "session_id": session.get("session_id"),
             "scheduled_date": session.get("scheduled_date"),
@@ -2250,8 +2331,10 @@ def _delivery_view(plan: dict[str, Any], today: str | None = None) -> dict[str, 
         }
         for session in (plan.get("week") or {}).get("sessions", [])
         if isinstance(session, dict)
-    ]
-    view = {"max_delivery_state": MAX_DELIVERY_STATE, "sessions": sessions}
+    ] if sessions else None
+    view: dict[str, Any] = {"max_delivery_state": MAX_DELIVERY_STATE}
+    if rows is not None:
+        view["sessions"] = rows
     # Present only when there is one. A list of exceptions that is empty on almost every
     # turn is a line the coach reads for nothing, and the two readings a caller could
     # want -- absent and empty -- say the same thing: no day disagrees.
@@ -5331,6 +5414,11 @@ class CoachGateway:
         held_digest = body.get("guidance_digest")
         if held_digest is not None and not isinstance(held_digest, str):
             raise _invalid("guidance_digest must be the string this response named")
+        plan_version_held = body.get("plan_version_held")
+        if plan_version_held is not None and (
+            isinstance(plan_version_held, bool) or not isinstance(plan_version_held, int)
+        ):
+            raise _invalid("plan_version_held must be the integer plan_version a read returned")
         timezone_name, _ = self._settings(owner_id, body)
         request = _context_request(body, timezone_name=timezone_name)
         # One instant for the whole request, resolved here and threaded through every
@@ -5517,39 +5605,25 @@ class CoachGateway:
                 payload={"read": list(groups)},
                 until=now + dt.timedelta(seconds=CONTEXT_RETENTION_SECONDS),
             )
-        judgment = self.surface.training_judgment()
-        view, index = context_view.project_context(
-            product_scope.visible_context(self.config.health_data, context), groups
-        )
-        plan_state: dict[str, Any] = {
-            "present": True,
-            "plan_id": current["plan_id"],
-            "plan_version": current["current_version"],
-        }
-        if context_view.plan_is_read(groups):
-            plan_state["current_plan"] = plan
-        else:
-            # A turn correcting something the athlete stated does not read every session
-            # of the cycle to do it. The plan is still named, and its week summarized, so
-            # the coach can say what the correction relates to -- and one more read hands
-            # back the whole of it.
-            plan_state.update(_plan_summary(plan))
         return {
             "status": "passed",
             **self._envelope(),
-            "context_id": context.get("context_id"),
-            "plan_state": plan_state,
-            "context": view,
-            **({"evidence_index": index} if index is not None else {}),
-            "validation": _validation_summary(report.get("validation")),
-            "unknowns": list(context.get("unknowns") or []),
-            "delivery": {
-                **_delivery_view(plan, self._local_day(owner_id, body)),
-                "unresolved_delivery": unresolved,
-            },
-            "reconciliation": reconciliation,
+            **session_response(
+                context=product_scope.visible_context(self.config.health_data, context),
+                groups=groups,
+                plan=plan,
+                plan_id=current["plan_id"],
+                plan_version=current["current_version"],
+                validation=report.get("validation"),
+                today=self._local_day(owner_id, body),
+                unresolved=unresolved,
+                reconciliation=reconciliation,
+                judgment=self.surface.training_judgment(),
+                guidance_received=guidance_received,
+                held_digest=held_digest,
+                plan_version_held=plan_version_held,
+            ),
             **recovery_recording,
-            **_guidance_answer(judgment, guidance_received, held_digest),
         }
 
     def confirm_activity_match(
@@ -6048,7 +6122,7 @@ class CoachGateway:
 
     def get_state(self, owner_id: str, token: str, body: dict[str, Any]) -> dict[str, Any]:
         """Read the stored summary, or refresh provider evidence without a write."""
-        _only_fields(body, ("read", "guidance_received", "guidance_digest"))
+        _only_fields(body, ("read", "guidance_received", "guidance_digest", "plan_version_held"))
         if "read" in body:
             return self.start_session(owner_id, token, body, read_only=True)
         state_dir = self._state_dir(owner_id)

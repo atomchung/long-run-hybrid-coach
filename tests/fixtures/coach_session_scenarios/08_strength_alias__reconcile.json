@@ -859,78 +859,6 @@
     "context_id": "ctx-20260813-080000",
     "delivery": {
       "max_delivery_state": "intervals_accepted",
-      "sessions": [
-        {
-          "delivery_state": "not_published",
-          "external_id": null,
-          "match_status": "completed",
-          "publish_supported": false,
-          "scheduled_date": "2026-08-10",
-          "session_id": "strength-full-01",
-          "sport": "strength",
-          "superseded_external_id": null
-        },
-        {
-          "delivery_state": "intervals_accepted",
-          "external_id": "ev-easy-01-strength",
-          "match_status": "completed",
-          "publish_supported": true,
-          "scheduled_date": "2026-08-11",
-          "session_id": "run-easy-01",
-          "sport": "running",
-          "superseded_external_id": null
-        },
-        {
-          "delivery_state": "not_published",
-          "external_id": null,
-          "match_status": "completed",
-          "publish_supported": false,
-          "scheduled_date": "2026-08-12",
-          "session_id": "mobility-01",
-          "sport": "mobility",
-          "superseded_external_id": null
-        },
-        {
-          "delivery_state": "not_published",
-          "external_id": null,
-          "match_status": "planned",
-          "publish_supported": true,
-          "scheduled_date": "2026-08-13",
-          "session_id": "run-quality-01",
-          "sport": "running",
-          "superseded_external_id": null
-        },
-        {
-          "delivery_state": "not_published",
-          "external_id": null,
-          "match_status": "planned",
-          "publish_supported": false,
-          "scheduled_date": "2026-08-14",
-          "session_id": "strength-upper-01",
-          "sport": "strength",
-          "superseded_external_id": null
-        },
-        {
-          "delivery_state": "not_published",
-          "external_id": null,
-          "match_status": "planned",
-          "publish_supported": false,
-          "scheduled_date": "2026-08-15",
-          "session_id": "rest-01",
-          "sport": "rest",
-          "superseded_external_id": null
-        },
-        {
-          "delivery_state": "not_published",
-          "external_id": null,
-          "match_status": "planned",
-          "publish_supported": true,
-          "scheduled_date": "2026-08-16",
-          "session_id": "run-long-01",
-          "sport": "running",
-          "superseded_external_id": null
-        }
-      ],
       "unresolved_delivery": null
     },
     "generated_at": "2026-08-13T00:00:00Z",
@@ -1388,17 +1316,6 @@
       ]
     },
     "status": "passed",
-    "unknowns": [
-      "available_days_not_confirmed",
-      "session_minutes_not_confirmed",
-      "red_flags_not_confirmed",
-      "sleep_data_unavailable",
-      "hrv_data_unavailable",
-      "resting_hr_unavailable",
-      "recovery_signals: no device recovery readings from the connected account or the athlete for this window",
-      "segment_execution: no per-segment execution available; recent quality sessions readable only as whole-session averages",
-      "movement_history: 輔助引體 matched no baseline entry by name; baselines with no observations in this window: pull-up -- if any pair names one lift, only the athlete can join them"
-    ],
     "validation": {
       "errors": [],
       "status": "passed",

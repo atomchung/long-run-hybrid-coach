@@ -1212,13 +1212,52 @@ _PRE_PLAN_REDACTIONS: tuple[tuple[str, ...], ...] = tuple(
     ("pre_plan_observations", "recent_training", "recent_actuals", "*", "paired_event_id"),
 )
 
+# What a conversation already holds, named back so it is not sent a second time. Shared
+# by the two reads: getCoachState returned the same ten thousand characters of guidance
+# on every call because only startCoachSession described these fields, and a client that
+# is never told a field exists never sends it (issue #654).
+_HELD_INPUTS: dict[str, Any] = {
+    "guidance_received": {
+        "type": "boolean",
+        "description": (
+            "Set true only when an earlier read in this same conversation returned "
+            "coaching_guidance and it is still in front of you. Send its guidance_digest "
+            "to verify it and receive it by name instead of repeating ten thousand "
+            "characters you already have. Leave it out on the first read of a "
+            "conversation, and any time you are not sure you still have the text."
+        ),
+    },
+    "guidance_digest": {
+        "type": "string",
+        "description": (
+            "The guidance_digest an earlier response in this conversation returned, sent "
+            "beside guidance_received so this one can tell whether the copy you hold is "
+            "still current. A digest that no longer matches is answered with the "
+            "replacement text; one that matches is answered by name. Omission returns an "
+            "unverified notice and the current digest for comparison."
+        ),
+    },
+    "plan_version_held": {
+        "type": "integer",
+        "description": (
+            "The plan_version of a full current_plan an earlier read in this same "
+            "conversation returned, when that plan is still in front of you. If it is "
+            "still the current version, current_plan is named instead of resent; if the "
+            "plan has moved, the new one arrives in full. Leave it out when you are not "
+            "sure you still have the plan."
+        ),
+    },
+}
+
+
 _SESSION_OUTPUT = _output(
     {
         "plan_state": {
             "type": "object",
             "description": (
-                "present, plan_id, plan_version, and the full current PlanState. "
-                "plan_id and plan_version are what prepare/apply calls take."
+                "present, plan_id, plan_version, and the full current PlanState -- or, "
+                "when plan_version_held named this version, current_plan_held in its "
+                "place. plan_id and plan_version are what prepare/apply calls take."
             ),
         },
         "context": {
@@ -1235,7 +1274,9 @@ _SESSION_OUTPUT = _output(
         "delivery": {
             "type": ["object", "null"],
             "description": (
-                "Per-session delivery evidence; unresolved_delivery.attempt_id is what "
+                "Delivery evidence. Per session it is plan_state's "
+                "week.sessions[].execution; sessions lists it only when the plan is "
+                "not in this response. unresolved_delivery.attempt_id is what "
                 "clearDeliveryAttempt takes."
             ),
         },
@@ -1264,9 +1305,10 @@ _SESSION_OUTPUT = _output(
         "evidence_index": {
             "type": "object",
             "description": (
-                "Present when this read left something out: which groups were loaded, "
-                "and for each one that was not, the fields it holds with their row "
-                "counts and dates. A group listed with no holdings has nothing on "
+                "Present when this read left something out: which groups are in this "
+                "response, and for each one that is not, the fields it holds with their "
+                "row counts and dates; also_holds names fields already counted under an "
+                "earlier group. A group listed with no holdings has nothing on "
                 "record -- which is an answer, not a reason to ask the athlete."
             ),
         },
@@ -1884,29 +1926,7 @@ TOOLS: tuple[Tool, ...] = (
                         "Additional athlete-reported unknowns to carry into the context."
                     ),
                 },
-                "guidance_received": {
-                    "type": "boolean",
-                    "description": (
-                        "Set true only when an earlier startCoachSession in this same "
-                        "conversation returned coaching_guidance and it is still in "
-                        "front of you. Send its guidance_digest to verify it and receive "
-                        "it by name instead of "
-                        "repeating ten thousand characters you already have. Leave it out on "
-                        "the first read of a conversation, and any time you are not "
-                        "sure you still have the text."
-                    ),
-                },
-                "guidance_digest": {
-                    "type": "string",
-                    "description": (
-                        "The guidance_digest an earlier response in this conversation "
-                        "returned, sent beside guidance_received so this one can tell "
-                        "whether the copy you hold is still current. A digest that no "
-                        "longer matches is answered with the replacement text; one that "
-                        "matches is answered by name. Omission returns an unverified "
-                        "notice and the current digest for comparison."
-                    ),
-                },
+                **_HELD_INPUTS,
                 "recovery_signals": _RECOVERY_SIGNALS_UPLOAD,
             },
         },
@@ -2130,8 +2150,7 @@ TOOLS: tuple[Tool, ...] = (
                     "items": {"type": "string", "enum": [*ALL_GROUPS, READ_ALL]},
                     "description": "Evidence for this turn, such as today, week, cycle, or strength.",
                 },
-                "guidance_received": {"type": "boolean"},
-                "guidance_digest": {"type": "string"},
+                **_HELD_INPUTS,
             },
         },
     ),

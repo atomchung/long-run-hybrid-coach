@@ -304,6 +304,30 @@ def _http_error(url: str, status: int) -> urllib.error.HTTPError:
     return urllib.error.HTTPError(url, status, "denied", None, None)
 
 
+
+def delivery_rows(payload: dict) -> list[dict]:
+    """Each session's delivery evidence, read where a model reads it.
+
+    A session that carries the plan no longer repeats the week's delivery fields under
+    ``delivery.sessions`` (issue #654); they are the plan's own ``execution`` values.
+    """
+    sessions = payload["plan_state"]["current_plan"]["week"]["sessions"]
+    return [
+        {
+            "session_id": item["session_id"],
+            "scheduled_date": item.get("scheduled_date"),
+            "match_status": item.get("match_status"),
+            **{
+                key: (item.get("execution") or {}).get(key)
+                for key in (
+                    "publish_supported", "delivery_state", "external_id",
+                    "superseded_external_id",
+                )
+            },
+        }
+        for item in sessions
+    ]
+
 class FakeIntervals:
     """One injected fetcher standing in for every intervals.icu call the gateway makes.
 
@@ -1152,8 +1176,10 @@ class GatewaySessionTests(GatewayTestCase):
 
     def test_session_reports_observable_delivery_state_only(self):
         _, payload = self.route("session", body={"read": "all", }, token=TOKEN_A)
-        states = {entry["delivery_state"] for entry in payload["delivery"]["sessions"]}
+        states = {entry["delivery_state"] for entry in delivery_rows(payload)}
         self.assertEqual({"not_published"}, states)
+        # The plan is in this response, so its week is not listed a second time.
+        self.assertNotIn("sessions", payload["delivery"])
         self.assertNotIn("garmin", json.dumps(payload["delivery"]).lower())
 
     def test_unique_same_day_candidates_are_available_for_review_without_a_write_or_question(self):
@@ -1312,7 +1338,7 @@ class GatewaySessionTests(GatewayTestCase):
         self.assertEqual("2026-08-13", group["window_end"])
         self.assertEqual(48.0, group["days"][0]["readiness_score"])
         self.assertFalse(
-            [note for note in payload["unknowns"] if "no client upload supplied" in note]
+            [note for note in payload["context"]["unknowns"] if "no client upload supplied" in note]
         )
         # The group is context input, not a second owner store or a retained health copy.
         self.assertEqual(before, self.snapshot(self.state_dir))
@@ -1327,7 +1353,7 @@ class GatewaySessionTests(GatewayTestCase):
         self.assertTrue(
             [
                 note
-                for note in next_session["unknowns"]
+                for note in next_session["context"]["unknowns"]
                 if note.startswith("recovery_signals:")
             ]
         )
@@ -1347,7 +1373,7 @@ class GatewaySessionTests(GatewayTestCase):
         self.assertFalse(
             [
                 note
-                for note in payload["unknowns"]
+                for note in payload["context"]["unknowns"]
                 if "no client upload supplied" in note
             ]
         )
@@ -4520,6 +4546,74 @@ class ReadingByPurposeTests(GatewayTestCase):
             sha256_text(judgment)[:12], again["coaching_guidance"]
         )
         self.assertIn("guidance_received", again["coaching_guidance"])
+
+    def test_a_plan_version_the_conversation_holds_is_named_not_resent(self):
+        """The PlanState rides on every training read; a second copy is the same bytes.
+
+        Issue #654: a client asking today, then recovery, then the week was handed the
+        whole plan three times. Named by version, it is sent once, and the identifiers
+        the decision calls take stay in the response.
+        """
+        _, first = self.read({"all_clear": True, "read": ["today"]})
+        version = first["plan_state"]["plan_version"]
+
+        status, again = self.read({"read": ["recovery"], "plan_version_held": version})
+
+        self.assertEqual(200, status, again)
+        held = again["plan_state"]
+        self.assertNotIn("current_plan", held)
+        self.assertIn(f"plan_version {version}", held["current_plan_held"])
+        self.assertIn("plan_version_held", held["current_plan_held"])
+        self.assertEqual(first["plan_state"]["plan_id"], held["plan_id"])
+        self.assertEqual(version, held["plan_version"])
+        self.assertLess(len(json.dumps(again)), len(json.dumps(first)))
+
+    def test_a_held_plan_that_has_moved_arrives_in_full(self):
+        _, first = self.read({"all_clear": True, "read": ["today"]})
+        stale = first["plan_state"]["plan_version"] - 1
+
+        _, again = self.read({"read": ["today"], "plan_version_held": stale})
+
+        self.assertEqual(first["plan_state"]["current_plan"], again["plan_state"]["current_plan"])
+        self.assertNotIn("current_plan_held", again["plan_state"])
+
+    def test_plan_version_held_is_the_integer_a_read_returned(self):
+        for value in ("1", True, 1.0):
+            with self.subTest(value=value):
+                status, refused = self.read({"read": ["today"], "plan_version_held": value})
+                self.assertEqual(400, status, refused)
+
+    def test_the_status_read_takes_the_same_held_fields(self):
+        """getCoachState returned the whole guidance on every call (issue #654)."""
+        _, first = self.route("state", body={"read": ["today"]}, token=TOKEN_A)
+        status, again = self.route(
+            "state",
+            body={
+                "read": ["week"],
+                "guidance_received": True,
+                "guidance_digest": first["guidance_digest"],
+                "plan_version_held": first["plan_state"]["plan_version"],
+            },
+            token=TOKEN_A,
+        )
+
+        self.assertEqual(200, status, again)
+        self.assertIn("Unchanged", again["coaching_guidance"])
+        self.assertIn("current_plan_held", again["plan_state"])
+        self.assertLess(len(json.dumps(again)) * 2, len(json.dumps(first)))
+
+    def test_unknowns_and_the_weeks_delivery_fields_are_sent_once(self):
+        _, carried = self.read({"all_clear": True, "read": ["today"]})
+        self.assertNotIn("unknowns", carried)
+        self.assertIsInstance(carried["context"]["unknowns"], list)
+        self.assertNotIn("sessions", carried["delivery"])
+        self.assertIn("max_delivery_state", carried["delivery"])
+
+        # A read that does not carry the plan still lists each session's delivery state:
+        # there it is the only place the week's delivery is stated.
+        _, correcting = self.read({"read": ["records"]})
+        self.assertNotIn("current_plan", correcting["plan_state"])
+        self.assertTrue(correcting["delivery"]["sessions"])
 
     def test_unnamed_held_guidance_is_unverified_even_after_the_text_changes(self):
         """A receipt flag alone cannot establish which release's text is held."""
@@ -10105,7 +10199,7 @@ class GatewayWithdrawalTests(GatewayDeliveryTests):
         self.assertEqual(200, status, payload)
         session = next(
             item
-            for item in payload["delivery"]["sessions"]
+            for item in delivery_rows(payload)
             if item["session_id"] == "run-quality-01"
         )
         self.assertEqual("not_published", session["delivery_state"])
@@ -10713,7 +10807,7 @@ class AthleteEvidenceRouteTests(GatewayTestCase):
         constraints = session["context"]["constraints"]
         self.assertEqual(["tue", "thu", "sat"], constraints["available_days"])
         self.assertEqual("athlete_evidence", constraints["availability_source"])
-        self.assertNotIn("available_days_not_confirmed", session["unknowns"])
+        self.assertNotIn("available_days_not_confirmed", session["context"]["unknowns"])
 
     def test_a_single_week_statement_stops_answering_once_that_week_is_over(self):
         self.availability({"recurring": {"basis": "athlete_stated", "available_days": ["mon", "wed", "fri"]}})
@@ -12281,7 +12375,7 @@ class EndToEndLoopTests(GatewayTestCase):
     def delivery_view(self, session_id: str) -> dict[str, Any]:
         return next(
             item
-            for item in self.session()["delivery"]["sessions"]
+            for item in delivery_rows(self.session())
             if item["session_id"] == session_id
         )
 
@@ -12715,7 +12809,7 @@ class InterruptedDeliveryRecoveryTests(GatewayTestCase):
         # reconciled is still reported exactly as the plan holds it.
         quality = next(
             item
-            for item in payload["delivery"]["sessions"]
+            for item in delivery_rows(payload)
             if item["session_id"] == "run-quality-01"
         )
         self.assertEqual("planned", quality["match_status"])
@@ -12760,7 +12854,7 @@ class InterruptedDeliveryRecoveryTests(GatewayTestCase):
         outstanding = self.session()["delivery"]["unresolved_delivery"]
         landed = next(
             item["session_id"]
-            for item in self.session()["delivery"]["sessions"]
+            for item in delivery_rows(self.session())
             if item["session_id"] in outstanding["session_ids"]
             and item["delivery_state"] == "intervals_accepted"
         )
@@ -13669,7 +13763,7 @@ class TwoAthleteJourneyTests(GatewayTestCase):
         self.assertEqual(3, reopened_b["plan_state"]["plan_version"])
         delivered_view = next(
             item
-            for item in reopened_b["delivery"]["sessions"]
+            for item in delivery_rows(reopened_b)
             if item["session_id"] == b_session_id
         )
         self.assertEqual("intervals_accepted", delivered_view["delivery_state"])

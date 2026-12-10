@@ -103,6 +103,7 @@ START_SESSION_RUNTIME = {
         "unknowns",
         "guidance_received",
         "guidance_digest",
+        "plan_version_held",
         "recovery_signals",
     },
     ("red_flags",): set(RED_FLAG_FIELDS),

@@ -254,7 +254,8 @@ def _hosted_session_summary(gateway: str, payload: dict[str, Any]) -> dict[str, 
             if isinstance(session, dict)
         ],
         "delivery": payload.get("delivery"),
-        "unknowns": payload.get("unknowns"),
+        # A session that read a plan carries its unknowns once, inside the context.
+        "unknowns": payload.get("unknowns", (payload.get("context") or {}).get("unknowns")),
         "reconciliation": payload.get("reconciliation"),
         "reconciliation_statement": _reconciliation_statement(payload),
     }

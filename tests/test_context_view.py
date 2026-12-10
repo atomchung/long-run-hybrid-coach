@@ -30,6 +30,7 @@ import unittest
 
 from garmin_coach_loop import context_view
 from garmin_coach_loop.context_view import (
+    fields_for,
     ALL_GROUPS,
     CORE_FIELDS,
     DEFAULT_READ,
@@ -213,15 +214,32 @@ class TheIndexSaysWhatIsMissingTests(unittest.TestCase):
     def test_every_group_left_out_is_named_with_what_it_holds(self):
         index = evidence_index(self.context, ("today",))
 
-        self.assertEqual(["today"], index["loaded"])
+        # A today read already carries every recovery field this account holds, so the
+        # recovery group is in the response rather than missing from it.
+        self.assertEqual(["today", "recovery"], index["loaded"])
         named = {row["group"] for row in index["not_loaded"]}
-        self.assertEqual(set(ALL_GROUPS) - {"today"}, named)
-        history = next(row for row in index["not_loaded"] if row["group"] == "history")
-        held = {entry["field"] for entry in history["holds"]}
-        self.assertIn("training_history", held)
-        rows = next(entry for entry in history["holds"] if entry["field"] == "training_history")
+        self.assertEqual(set(ALL_GROUPS) - {"today", "recovery"}, named)
+        cycle = next(row for row in index["not_loaded"] if row["group"] == "cycle")
+        rows = next(entry for entry in cycle["holds"] if entry["field"] == "training_history")
         self.assertGreater(rows["rows"], 0)
         self.assertIn("..", rows["spans"])
+        # The history group holds it too, and says so by name without counting it again.
+        history = next(row for row in index["not_loaded"] if row["group"] == "history")
+        self.assertIn("training_history", history["also_holds"])
+        self.assertNotIn("training_history", {entry["field"] for entry in history["holds"]})
+
+    def test_a_field_this_read_carries_is_never_listed_as_missing(self):
+        index = evidence_index(self.context, ("today",))
+        loaded = set(fields_for(("today",)))
+        for row in index["not_loaded"]:
+            with self.subTest(group=row["group"]):
+                listed = {entry["field"] for entry in row["holds"]} | set(row.get("also_holds", ()))
+                self.assertFalse(listed & loaded)
+
+    def test_each_field_left_out_is_counted_once(self):
+        index = evidence_index(self.context, ("recovery",))
+        counted = [entry["field"] for row in index["not_loaded"] for entry in row["holds"]]
+        self.assertEqual(len(counted), len(set(counted)))
 
     def test_a_group_with_nothing_on_record_is_named_as_holding_nothing(self):
         """"There is no strength evidence" and "it was not loaded" are different answers.

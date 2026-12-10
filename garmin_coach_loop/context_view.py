@@ -332,9 +332,19 @@ def evidence_index(
     withheld = [group for group in ALL_GROUPS if group not in set(groups)]
     if not withheld:
         return None
+    # Groups share fields on purpose, so the same field used to be described once per
+    # group that carries it -- including groups whose field this very read had already
+    # loaded (issue #654). Now a field is described once: a field in this response is
+    # not listed as missing from it, and one described under an earlier group is named
+    # under a later one without its counts again.
+    in_this_read = set(fields_for(groups))
+    described: set[str] = set()
+    loaded = list(groups)
     rows = []
     for group in withheld:
         holdings = []
+        also: list[str] = []
+        covered = False
         for field in EVIDENCE_GROUPS[group]:
             value = context.get(field)
             if value is None:
@@ -342,6 +352,13 @@ def evidence_index(
             count = _row_count(value)
             if count == 0:
                 continue
+            if field in in_this_read:
+                covered = True
+                continue
+            if field in described:
+                also.append(field)
+                continue
+            described.add(field)
             entry: dict[str, Any] = {"field": field}
             if count is not None:
                 entry["rows"] = count
@@ -349,9 +366,17 @@ def evidence_index(
             if span is not None:
                 entry["spans"] = span
             holdings.append(entry)
-        rows.append({"group": group, "holds": holdings})
+        if covered and not holdings and not also:
+            # Everything this group holds is already in the response. Listing it with no
+            # holdings would read as "nothing on record", which is the opposite.
+            loaded.append(group)
+            continue
+        row: dict[str, Any] = {"group": group, "holds": holdings}
+        if also:
+            row["also_holds"] = also
+        rows.append(row)
     return {
-        "loaded": list(groups),
+        "loaded": [group for group in ALL_GROUPS if group in set(loaded)],
         "not_loaded": rows,
         # What this line is for, measured: without it, six of seven blind coaching turns
         # answered the index by fetching *every* group named in it, which is a compact
