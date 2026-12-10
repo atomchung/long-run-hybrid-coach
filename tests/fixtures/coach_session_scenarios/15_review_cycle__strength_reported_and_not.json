@@ -1041,48 +1041,6 @@
     "context_id": "ctx-20260904-083000",
     "delivery": {
       "max_delivery_state": "intervals_accepted",
-      "sessions": [
-        {
-          "delivery_state": "not_published",
-          "external_id": null,
-          "match_status": "planned",
-          "publish_supported": true,
-          "scheduled_date": "2026-09-01",
-          "session_id": "run-easy-04",
-          "sport": "running",
-          "superseded_external_id": null
-        },
-        {
-          "delivery_state": "not_published",
-          "external_id": null,
-          "match_status": "planned",
-          "publish_supported": true,
-          "scheduled_date": "2026-09-02",
-          "session_id": "strength-full-04",
-          "sport": "strength",
-          "superseded_external_id": null
-        },
-        {
-          "delivery_state": "not_published",
-          "external_id": null,
-          "match_status": "planned",
-          "publish_supported": true,
-          "scheduled_date": "2026-09-03",
-          "session_id": "run-measure-01",
-          "sport": "running",
-          "superseded_external_id": null
-        },
-        {
-          "delivery_state": "not_published",
-          "external_id": null,
-          "match_status": "planned",
-          "publish_supported": true,
-          "scheduled_date": "2026-09-05",
-          "session_id": "run-easy-05",
-          "sport": "running",
-          "superseded_external_id": null
-        }
-      ],
       "unresolved_delivery": null
     },
     "generated_at": "2026-09-04T00:30:00Z",
@@ -1401,14 +1359,6 @@
       ]
     },
     "status": "passed",
-    "unknowns": [
-      "available_days_not_confirmed",
-      "session_minutes_not_confirmed",
-      "red_flags_not_confirmed",
-      "segment_execution: no per-segment execution available; recent quality sessions readable only as whole-session averages",
-      "goal_context.measurement: this cycle names no reference session and no measurement week, so nothing in it is scheduled to be read as its comparison; a first plan could not name one -- declaring one is a goal change: declare cycle scope, which may include the week changes",
-      "movement_history: 輔助引體 matched no baseline entry by name; baselines with no observations in this window: pull-up -- if any pair names one lift, only the athlete can join them"
-    ],
     "validation": {
       "errors": [],
       "status": "passed",
