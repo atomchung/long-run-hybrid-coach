@@ -1,7 +1,7 @@
 {
   "scenario_snapshot": "tests/fixtures/coach_session_scenarios/34_plan_week__the_first_interval_session_of_a_new_cycle.json",
   "decision_revision": "7755daecaadc97ed409c37cd3477f3155100bba0",
-  "base_response_sha256": "d68d4adac529e6bcb9a36e702851027e9cfa4dc92032099edcc74fe775236698",
+  "base_response_sha256": "80e22d79ace7e8c8ffa3f120b0ea5d44341ad048c13f67fcabb4572e6b308914",
   "session_overrides": [
     {
       "path": [

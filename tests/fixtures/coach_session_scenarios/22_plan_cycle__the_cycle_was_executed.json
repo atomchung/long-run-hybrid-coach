@@ -1690,11 +1690,7 @@
       "errors": [],
       "status": "passed",
       "warnings": [
-        "red flag pain is not explicitly false",
-        "red flag illness is not explicitly false",
-        "red flag chest_pain is not explicitly false",
-        "red flag dizziness is not explicitly false",
-        "red flag unusual_symptoms is not explicitly false"
+        "red flag values not explicitly false: pain, illness, chest_pain, dizziness, unusual_symptoms"
       ]
     }
   },

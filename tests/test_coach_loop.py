@@ -939,7 +939,7 @@ class CoachLoopV1Tests(unittest.TestCase):
         report = validate_bundle(context, self.before, self.after, replace)
         self.assertEqual([], report["errors"])
         self.assertEqual("passed", report["status"])
-        self.assertTrue(any("pain is not explicitly false" in warning for warning in report["warnings"]))
+        self.assertTrue(any("not explicitly false" in warning and "pain" in warning for warning in report["warnings"]))
 
         keep = copy.deepcopy(self.event)
         keep.update(

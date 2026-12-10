@@ -5,5 +5,5 @@
   "note": "before issue #602: no week_edges field; the week's dates only, in review_frame",
   "overlay": {},
   "scenario": "39_plan_week__a_menu_whose_sunday_runs_into_monday",
-  "untouched_sha256": "0f9486b653ef890b2ed0ff292b653a5694a12cff82669124309464497c6d5369"
+  "untouched_sha256": "41b3fe3b80cf80a69c0a14732043c0165f6eb5e4f35a90847d71f0b568a8e608"
 }

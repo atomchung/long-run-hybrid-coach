@@ -2501,6 +2501,7 @@ def validate_coach_context(context: dict[str, Any]) -> dict[str, Any]:
     red_flags = _mapping(constraints.get("red_flags"), "context.constraints.red_flags", errors)
     red_flag_fields = ("pain", "illness", "chest_pain", "dizziness", "unusual_symptoms")
     _keys(red_flags, "context.constraints.red_flags", red_flag_fields, errors)
+    not_false: list[str] = []
     for field in red_flag_fields:
         value = red_flags.get(field)
         # Checked by type, not by `in (True, False, None)`: equality coerces 1 == True
@@ -2509,7 +2510,14 @@ def validate_coach_context(context: dict[str, Any]) -> dict[str, Any]:
         if not (isinstance(value, bool) or value is None):
             errors.append(f"context.constraints.red_flags.{field} must be true, false, or null")
         elif value is not False:
-            warnings.append(f"red flag {field} is not explicitly false")
+            not_false.append(field)
+    # One line naming every flag, not one line per flag: an athlete who stated nothing
+    # was handed the same five warnings on every read, beside an unknowns entry saying
+    # the same thing, and five identical lines read as noise rather than as a question
+    # worth asking (issue #656). Which flags is unchanged; the values are in
+    # constraints.red_flags.
+    if not_false:
+        warnings.append(f"red flag values not explicitly false: {', '.join(not_false)}")
     for field in ("leg_fatigue", "soreness"):
         _enum(
             constraints.get(field),
