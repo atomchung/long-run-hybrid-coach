@@ -1099,7 +1099,8 @@ def _object_field(body: dict[str, Any], field: str) -> dict[str, Any]:
 
 
 _CONTEXT_REQUIRED = (
-    "context is required: send the CoachContext from a fresh coaching read, or -- when "
+    "context is required: call getCoachState with read first and send the CoachContext it "
+    "returns, or -- when "
     'this client cannot resend it -- send context as {"context_id": ...} carrying the '
     "context_id inside that CoachContext; the gateway keeps each CoachContext it "
     f"returned resolvable that way for {CONTEXT_RETENTION_SECONDS // 60} minutes"
@@ -5439,6 +5440,23 @@ class CoachGateway:
             reported = {**previous, **stated}
             self._hold(owner_id, HELD_SAFETY_REPORT, key=day, digest=canonical_hash(reported),
                        payload=reported, until=now + dt.timedelta(seconds=CONTEXT_RETENTION_SECONDS))
+        # What the athlete already said today answers this read too, not only the next
+        # confirmation (issue #601). Without it, a symptom reported in one conversation
+        # was absent from the next read of the same day -- the coach offered training to
+        # an athlete who had said their knee hurt, and the confirmation that did merge it
+        # was then refused as moved. Only unstated flags are filled: a value stated on
+        # this request is already the latest entry in the held report.
+        held_today = self._held_payload(
+            owner_id, HELD_SAFETY_REPORT, key=window.as_of.date().isoformat()
+        ) or {}
+        if held_today:
+            request = replace(
+                request,
+                red_flags={
+                    field: held_today.get(field) if value is None else value
+                    for field, value in request.red_flags.items()
+                },
+            )
         recovery_recording: dict[str, Any] = {}
         storable_recovery = (
             [

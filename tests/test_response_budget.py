@@ -45,14 +45,12 @@ def _size(value: Any) -> int:
     return len(json.dumps(value, ensure_ascii=False, separators=(",", ":")))
 
 
-# A real account with no red flag stated returns five warnings on every read (issue
-# #656). Measured as it is, not as it should be.
+# A real account with no red flag stated today returns this warning on every read.
 _VALIDATION = {
     "status": "passed",
     "errors": [],
     "warnings": [
-        f"red flag {name} is not explicitly false"
-        for name in ("pain", "illness", "chest_pain", "dizziness", "unusual_symptoms")
+        "red flag values not explicitly false: pain, illness, chest_pain, dizziness, unusual_symptoms"
     ],
 }
 _RECONCILIATION = {"status": "read_only", "applied": [], "ambiguous": [], "unmatched_planned": []}

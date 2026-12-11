@@ -94,6 +94,23 @@ class RefusedFieldTests(unittest.TestCase):
             with self.subTest(detail=detail):
                 self.assertIsNone(refused_field("invalid_request", detail))
 
+    def test_a_top_level_field_is_kept_when_the_validator_names_it(self):
+        """Issue #622: preparing before reading recorded no field at all."""
+        self.assertEqual(
+            "context",
+            refused_field("invalid_request", "context is required: call getCoachState with read first"),
+        )
+        self.assertEqual(
+            "available_days",
+            refused_field("invalid_request", "available_days must be an array of weekday names"),
+        )
+        # The false-positive control: one lowercase word that is not followed by the
+        # validator's verb is a sentence, not a field.
+        for detail in ("the value 3.5 is too high", "no CoachContext with that id is held",
+                       "context was not sent"):
+            with self.subTest(detail=detail):
+                self.assertIsNone(refused_field("invalid_request", detail))
+
     def test_a_long_path_is_cut_rather_than_kept_whole(self):
         path = "a." + ".".join(["segment"] * 40)
         self.assertLessEqual(len(refused_field("invalid_request", path)), 160)
