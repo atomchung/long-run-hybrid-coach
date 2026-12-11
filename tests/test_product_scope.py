@@ -108,7 +108,8 @@ class TrainingSurfaceTests(unittest.TestCase):
         self.assertIn("not_kept", received)
 
     def test_the_hybrid_tools_themselves_are_not_mutated(self):
-        self.assertIn("red_flags", mcp_transport.TOOLS_BY_NAME["startCoachSession"].input_schema["properties"])
+        self.assertIn("all_clear", mcp_transport.TOOLS_BY_NAME["startCoachSession"].input_schema["properties"])
+        self.assertIn("symptom", mcp_transport.TOOLS_BY_NAME["recordTrainingPreference"].input_schema["properties"])
         self.assertIn("recordBodyMeasurement", mcp_transport.TOOLS_BY_NAME)
         product_scope.tools_without_health(mcp_transport.TOOLS)
         self.assertEqual(mcp_transport.tool_catalogue_sha256(), FULL.tool_catalogue_sha256())
@@ -141,7 +142,7 @@ class TrainingSurfaceTests(unittest.TestCase):
 
     def test_a_changed_hybrid_text_fails_the_derivation_instead_of_serving_it(self):
         with self.assertRaises(product_scope.ProductScopeError):
-            product_scope.instructions_without_health(orchestration.instructions().replace("red_flags", "symptom_flags"))
+            product_scope.instructions_without_health(orchestration.instructions().replace("A symptom is recorded", "A symptom is noted"))
         with self.assertRaises(product_scope.ProductScopeError):
             product_scope.judgment_without_health(orchestration.training_judgment() + "\n\n## A later section\n\nText.")
         session = mcp_transport.TOOLS_BY_NAME["startCoachSession"]
@@ -228,6 +229,7 @@ class RefusalTests(unittest.TestCase):
             ("session", {"all_clear": True}),
             ("session", {"recovery_signals": {"source": "watch", "days": [{"date": "2026-08-13"}]}}),
             ("decision_prepare", {"red_flags": {"illness": True}}),
+            ("training_preference_record", {"topic": "膝", "statement": "膝蓋痛", "symptom": "pain"}),
             ("decision_prepare", {"change_request": {"reason_codes": ["recovery_signal_mixed"]}}),
             ("athlete_record_retract", {"kind": "recovery_reading", "date": "2026-08-13"}),
             ("athlete_record_retract", {"kind": "body_measurement", "date": "2026-08-13"}),
@@ -241,6 +243,7 @@ class RefusalTests(unittest.TestCase):
             ("session", {"read": ["today"], "leg_fatigue": "elevated", "soreness": "normal"}),
             ("session", {"red_flags": None, "recovery_signals": None}),
             ("subjective_state_record", {"note": "我覺得很累"}),
+            ("training_preference_record", {"topic": "出差", "statement": "下週出差", "symptom": None}),
             ("decision_prepare", {"change_request": {"reason_codes": ["actual_load_above_plan"]}}),
             ("athlete_record_retract", {"kind": "subjective_state", "date": "2026-08-13"}),
             ("history_import", {"format": "apple_health_xml", "content": APPLE_XML}),
@@ -270,8 +273,8 @@ class RefusalTests(unittest.TestCase):
 
         The Plugin entry's served text for recordTrainingPreference -- its description and
         every field description -- names no symptom, injury or other health category, and
-        points at no red_flags field it does not serve. The full product keeps the one
-        positive sentence that sends pain or a symptom today to red_flags.
+        points at no symptom field it does not serve. The full product's note is also the
+        body record, so it names the body and the symptom field the Plugin entry lacks.
         """
         excluded = (
             "sleep", "hrv", "resting heart rate", "body weight", "body fat", "symptom",
@@ -285,11 +288,10 @@ class RefusalTests(unittest.TestCase):
                 self.assertNotIn(term, text)
 
         full = FULL.tools_by_name["recordTrainingPreference"]
-        full_text = (full.description + " " + json.dumps(full.input_schema, ensure_ascii=False)).lower()
-        for term in ("injury", "illness", "surgery", "膝", "傷", "術"):
-            with self.subTest(full=term):
-                self.assertNotIn(term, full_text)
-        self.assertIn("Pain or a symptom today goes to startCoachSession's red_flags", full.description)
+        self.assertIn("or their body", full.description)
+        self.assertIn("Set symptom only for one they have now", full.description)
+        self.assertIn("symptom", full.input_schema["properties"])
+        self.assertNotIn("symptom", served.input_schema["properties"])
 
 
 class TrainingImportTests(unittest.TestCase):
@@ -378,6 +380,7 @@ class TrainingGatewayTests(unittest.TestCase):
             ("body_measurement_record", {"date": "2026-08-13", "weight_kg": 72}),
             ("session", {"red_flags": {"chest_pain": True}}),
             ("session", {"recovery_signals": {"source": "watch", "days": [{"date": "2026-08-13", "resting_hr_bpm": 48}]}}),
+            ("training_preference_record", {"topic": "膝", "statement": "膝蓋痛", "symptom": "pain"}),
         ):
             with self.subTest(kind=kind), self.assertRaises(GatewayError) as caught:
                 gateway.route(kind, owner, TOKEN_A, body)
@@ -386,6 +389,7 @@ class TrainingGatewayTests(unittest.TestCase):
         evidence = athlete_evidence.load_evidence(gateway._state_dir(owner))
         self.assertFalse(evidence["body_measurements"])
         self.assertFalse(evidence["reported_recovery"])
+        self.assertFalse(evidence["training_preferences"])
 
     def test_how_the_athlete_feels_is_still_heard(self):
         gateway, owner = self._with_first_plan("training"), self.owners["training"]

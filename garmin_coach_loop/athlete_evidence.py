@@ -46,13 +46,18 @@
   which day carries what, paces, loads and exercises are the schedule, read from the
   recent weeks, and have no slot.
 
-  A **note for a period** is an arrangement the athlete plans around -- a break, travel,
+  A **note for a period** is something the athlete plans around -- a break, travel,
   a busy stretch, a stretch of doing less, a standing instruction such as "log body part,
-  not load" -- stored as the athlete's sentence under a topic, with the day it starts and
-  the day to look at it again, which may be absent. Pain or a symptom today is not a
-  note: it is the session's ``red_flags``, which limit the day. It is stored in the ``training_preferences`` container under that
-  name, and a record written before notes existed reads as a note that started on the
-  day it was recorded, with no review day.
+  not load", or their body: a knee that hurts, an illness, a surgery -- stored as the
+  athlete's sentence under a topic, with the day it starts and the day to look at it
+  again, which may be absent. A symptom and a background condition are the same record.
+  The one thing a note may add is ``symptom``: which of the five named symptoms the
+  athlete says they have *now*. Its rule follows from a date and nothing else -- on the
+  day it is stated it limits that day to rest or a human decision, exactly as the
+  session's explicit symptom always has (AGENTS.md 9); from the next day it is a note the
+  coach reads and asks about. It is stored in the ``training_preferences`` container
+  under that name, and a record written before notes existed reads as a note that
+  started on the day it was recorded, with no review day.
 
   What expires with its week instead is the availability week statement: a ``note``
   beside the days it already carries, gone when the week is.
@@ -137,7 +142,7 @@
   the coach's judgment over the notes and their dates (AGENTS.md 4, 5).
 
   It is **not** the symptom channel. Pain, illness, chest pain, dizziness and unusual
-  symptoms are ``red_flags`` on the session request, where an explicit true limits the day
+  symptoms are a note for a period with its ``symptom``, which limits the day it is stated
   to rest deterministically (AGENTS.md 9). A symptom written here would be a sentence the
   coach may read and nothing would act on, which is the one failure this product may not
   have. The two tool descriptions say so on both sides of the line.
@@ -1850,6 +1855,11 @@ def _note_date(value: Any, field: str) -> str:
         raise AthleteEvidenceError(f"{field} must be an ISO date: {value!r}") from exc
 
 
+# The five symptoms a note may name as present now. The same names the session's
+# ``constraints.red_flags`` carries, because that is what a stated one becomes on its day.
+NOTE_SYMPTOMS: tuple[str, ...] = ("pain", "illness", "chest_pain", "dizziness", "unusual_symptoms")
+
+
 def record_training_preference(
     state_dir: Path | str,
     *,
@@ -1857,35 +1867,55 @@ def record_training_preference(
     statement: Any,
     starts_on: Any = None,
     review_on: Any = None,
+    symptom: Any = None,
     timezone_name: str = DEFAULT_TIMEZONE,
     now: dt.datetime | None = None,
 ) -> dict[str, Any]:
-    """Store one note for a period: an arrangement the athlete plans around.
+    """Store one note for a period: something the athlete plans around, body included.
 
-    A break, travel, a busy stretch, a stretch of doing less, or a standing instruction
-    about how they train or record. ``topic`` is what the note is about -- the identity a
-    later restatement lands on -- and ``statement`` is the athlete's sentence; both are
-    free text and neither is parsed. ``starts_on`` is the day it starts and ``review_on``
-    the day to look at it again, or ``None``.
+    A break, travel, a busy stretch, a stretch of doing less, a standing instruction
+    about how they train or record, or their body -- a knee that hurts, a cold, a
+    surgery. ``topic`` is what the note is about -- the identity a later restatement
+    lands on -- and ``statement`` is the athlete's sentence; both are free text and
+    neither is parsed. ``starts_on`` is the day it starts and ``review_on`` the day to
+    look at it again, or ``None``.
+
+    ``symptom`` names which of ``NOTE_SYMPTOMS`` the athlete says they have now, or is
+    ``None``. It is the athlete's statement, never a reading of the sentence. Its only
+    rule is a date: the day it is stated, that day is limited the way an explicit symptom
+    always limited it (``symptoms_stated_on``); after that it is a note. A restatement
+    that leaves it out says the athlete no longer has it now.
 
     Restating a topic replaces the note. Without a ``starts_on`` a restatement keeps the
     start of the note it replaces -- confirming a note does not move when it began, and a
     retry after the athlete's midnight writes the same note -- and a new note starts today
-    in the athlete's timezone.
+    in the athlete's timezone. A symptom stated with no ``starts_on`` starts today, and
+    may not start in the future: nobody has a symptom tomorrow.
 
-    A stored note changes nothing deterministically: no plan is refused for it and no
-    session is moved by it. The coach respects it while it stands.
+    Apart from a symptom on the day it is stated, a stored note changes nothing
+    deterministically: no plan is refused for it and no session is moved by it. The coach
+    respects it while it stands.
     """
+    if symptom is not None and symptom not in NOTE_SYMPTOMS:
+        raise AthleteEvidenceError(
+            f"symptom must be one of {', '.join(NOTE_SYMPTOMS)}, or null"
+        )
+    today = athlete_today(timezone_name, now)
     content = {
         "topic": _standing_text(topic, "topic"),
         "statement": _standing_text(statement, "statement"),
         "starts_on": (
-            athlete_today(timezone_name, now).isoformat()
-            if starts_on is None
-            else _note_date(starts_on, "starts_on")
+            today.isoformat() if starts_on is None else _note_date(starts_on, "starts_on")
         ),
         "review_on": None if review_on is None else _note_date(review_on, "review_on"),
     }
+    if symptom is not None:
+        if content["starts_on"] > today.isoformat():
+            raise AthleteEvidenceError(
+                "a symptom is one the athlete has now, so starts_on may not be after "
+                "today; a note for later carries no symptom"
+            )
+        content["symptom"] = symptom
 
     def standing_start(replaced: dict[str, Any]) -> dict[str, Any]:
         held = _stored_date(replaced.get("starts_on")) or _local_day(
@@ -1900,7 +1930,8 @@ def record_training_preference(
         content=content,
         operation="record-training-preference",
         now=now,
-        carry_from=standing_start if starts_on is None else None,
+        # A symptom is about the day it is said, so restating one starts it today.
+        carry_from=standing_start if starts_on is None and symptom is None else None,
     )
     # The notes come from the rows the write itself held under its lock, so ``note``
     # and ``training_notes`` are one snapshot: a later write cannot slip between them.
@@ -1913,6 +1944,29 @@ def record_training_preference(
             evidence, as_of=athlete_today(timezone_name, now), timezone_name=timezone_name
         ),
     }
+
+
+def symptoms_stated_on(
+    evidence: dict[str, Any], *, day: dt.date, timezone_name: str = DEFAULT_TIMEZONE
+) -> frozenset[str]:
+    """The symptoms a note says the athlete had on ``day``, stated that same day.
+
+    The rule a body note carries, derived from a date and nothing else: a note naming a
+    symptom limits the athlete's calendar day it was stated on -- its ``recorded_at`` in
+    their timezone -- and no other. "膝蓋從週一開始痛" said today is a symptom today even
+    though the note starts Monday; yesterday's knee is context today, not a limit. A
+    restatement today re-dates it, which is how "still hurts" limits today again.
+
+    Read from the store, so it outlives a conversation, a redeploy and a restart; a note
+    taken back with the retraction route stops limiting the day at the next read.
+    """
+    stated: set[str] = set()
+    for record in evidence.get("training_preferences") or []:
+        if not isinstance(record, dict) or record.get("symptom") not in NOTE_SYMPTOMS:
+            continue
+        if _local_day(record.get("recorded_at"), timezone_name) == day:
+            stated.add(record["symptom"])
+    return frozenset(stated)
 
 
 def retract_training_preference(state_dir: Path | str, *, topic: Any) -> dict[str, Any]:
@@ -2041,16 +2095,19 @@ def training_notes(
             record.get("recorded_at"), timezone_name
         )
         review_on = _stored_date(record.get("review_on"))
-        rows.append(
-            {
-                "topic": record["topic"],
-                "statement": record["statement"],
-                "starts_on": starts_on.isoformat() if starts_on is not None else None,
-                "review_on": review_on.isoformat() if review_on is not None else None,
-                "recorded_at": record.get("recorded_at"),
-                "review_due": review_on is not None and review_on <= as_of,
-            }
-        )
+        row = {
+            "topic": record["topic"],
+            "statement": record["statement"],
+            "starts_on": starts_on.isoformat() if starts_on is not None else None,
+            "review_on": review_on.isoformat() if review_on is not None else None,
+            "recorded_at": record.get("recorded_at"),
+            "review_due": review_on is not None and review_on <= as_of,
+        }
+        # Only on a note that names one, so a note about travel carries no symptom key
+        # for every reader to pay for.
+        if record.get("symptom") in NOTE_SYMPTOMS:
+            row["symptom"] = record["symptom"]
+        rows.append(row)
     if not rows:
         return None
     # Newest first by when each was last recorded; the topic breaks a tie so two notes
@@ -3737,8 +3794,8 @@ def record_subjective_state(
     coach's judgment over them (AGENTS.md 4, 5).
 
     **This is not the symptom channel.** Pain, illness, chest pain, dizziness and unusual
-    symptoms belong in the session request's ``red_flags``, where an explicit true limits
-    the day deterministically (AGENTS.md 9). Nothing here inspects the sentence to find out
+    symptoms belong in a note for a period with its ``symptom``, which limits the day it is
+    stated deterministically (AGENTS.md 9). Nothing here inspects the sentence to find out
     which of the two it is -- a store that read the words would be diagnosing from prose,
     and would fail exactly on the phrasings that matter. The boundary is stated in the tool
     descriptions on both sides of it, where the model choosing between them reads.

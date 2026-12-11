@@ -127,7 +127,7 @@ The safety boundary is separately covered: `_check_first_plan_symptom_boundary`
 | `plan.week.sessions[]` — `hard`, `priority`, `scheduled_date` | PlanState | this week |
 | `current_calendar[]` — `date`, `status`, `cost` | PlanState | this week |
 | `constraints.session_minutes`, `available_days`, `unavailable_days`, `week_constraints` | athlete statement | this turn / this week |
-| `constraints.red_flags` | athlete statement | this turn — the one deterministic gate |
+| `constraints.red_flags` | athlete statement: a note's `symptom`, true on the day it was stated | today — the one deterministic gate |
 | `athlete_baseline` + `baseline_evidence` | PlanState, checked against reads | claim vs 42-day observation; the weekly rows reach back as far as the athlete's own record does |
 
 **Supporting.** `recovery_trends` (7-day), `recovery_signals` (per-day, this
@@ -146,9 +146,10 @@ what has already happened this cycle.
 
 **Missing evidence.** Lowers confidence, never blocks — AGENTS.md 5, and
 `validation.py`'s own comment: evidence quality does not choose the coaching
-response. The exception is an explicit positive `red_flags` field, which is the
-only input in the whole context that is not an inference, and which limits today
-to rest or a human decision (`_check_explicit_symptom_boundary`).
+response. The exception is an explicit positive `red_flags` field -- a symptom the athlete
+stated today on a note -- which is the only input in the whole context that is not
+an inference, and which limits today to rest or a human decision
+(`_check_explicit_symptom_boundary`).
 
 **May change.** Today. Not the week, not the cycle.
 

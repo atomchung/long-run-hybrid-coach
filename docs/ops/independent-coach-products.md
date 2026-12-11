@@ -34,7 +34,7 @@ otherwise reach the data:
 | Layer | Health data off |
 | --- | --- |
 | Provider read | Never requests `/wellness`. The context carries `recovery_not_collected` in `unknowns` instead of a permission or outage note. |
-| Catalogue | No `recordBodyMeasurement`; `startCoachSession` has no `red_flags`, `all_clear` or `recovery_signals`; `prepareCoachDecision` has no `red_flags` and no recovery or illness reason codes; retraction has no body or recovery kinds. |
+| Catalogue | No `recordBodyMeasurement`; `startCoachSession` has no `all_clear` or `recovery_signals`; `recordTrainingPreference` has no `symptom`; `prepareCoachDecision` has no recovery or illness reason codes; retraction has no body or recovery kinds. |
 | Direct calls | The gateway refuses those fields, tools and codes with `outside_product_scope` before any handler or provider request, so a cached full catalogue cannot reach them. |
 | Uploads | An Apple Health export keeps its workouts; its body, recovery, HRV and sleep records are counted under one heading in `not_kept` before any value is parsed. |
 | What the model reads | The context is shown without the recovery and symptom fields the contract still requires internally; every answer is stripped of health records and of validation notes and unknowns that ask for a refused reading (`product_scope.visible_answer`); the instructions and coaching guidance drop the body-composition section and the wearable-recovery sentences. |

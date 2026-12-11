@@ -2552,6 +2552,64 @@ class TrainingNoteTests(unittest.TestCase):
         )
         self.assertEqual("出差", result["note"]["topic"])
 
+    def test_a_body_note_is_the_same_record_and_names_a_symptom_only_when_stated(self):
+        """A symptom and a condition are one kind of record; only the date gives a rule."""
+        from garmin_coach_loop.athlete_evidence import load_evidence, symptoms_stated_on
+
+        surgery = record_training_preference(
+            self.state_dir, topic="膝蓋手術", statement="上個月做了半月板手術",
+            timezone_name=TIMEZONE, now=NOW,
+        )["note"]
+        knee = record_training_preference(
+            self.state_dir, topic="膝蓋", statement="膝蓋外側有點痛", symptom="pain",
+            starts_on="2026-08-11", timezone_name=TIMEZONE, now=NOW,
+        )
+        self.assertNotIn("symptom", surgery)
+        self.assertEqual("pain", knee["note"]["symptom"])
+        rows = {row["topic"]: row for row in knee["training_notes"]["notes"]}
+        self.assertEqual("pain", rows["膝蓋"]["symptom"])
+        self.assertNotIn("symptom", rows["膝蓋手術"])
+
+        evidence = load_evidence(self.state_dir)
+        today = dt.date(2026, 8, 13)
+        # Stated today, so today is limited even though the knee started on Monday.
+        self.assertEqual({"pain"}, symptoms_stated_on(evidence, day=today, timezone_name=TIMEZONE))
+        # The next day it is context, not a limit.
+        self.assertEqual(
+            frozenset(),
+            symptoms_stated_on(evidence, day=today + dt.timedelta(days=1), timezone_name=TIMEZONE),
+        )
+
+    def test_restating_a_symptom_dates_it_to_the_day_it_is_said_again(self):
+        record_training_preference(
+            self.state_dir, topic="膝蓋", statement="膝蓋痛", symptom="pain",
+            timezone_name=TIMEZONE, now=NOW,
+        )
+        again = record_training_preference(
+            self.state_dir, topic="膝蓋", statement="膝蓋還是痛", symptom="pain",
+            timezone_name=TIMEZONE, now=NOW + dt.timedelta(days=2),
+        )["note"]
+        self.assertEqual("2026-08-15", again["starts_on"])
+        # Restated without a symptom, the athlete no longer has it now.
+        lifted = record_training_preference(
+            self.state_dir, topic="膝蓋", statement="膝蓋好了",
+            timezone_name=TIMEZONE, now=NOW + dt.timedelta(days=3),
+        )["note"]
+        self.assertNotIn("symptom", lifted)
+        self.assertEqual("2026-08-15", lifted["starts_on"])
+
+    def test_a_symptom_must_be_a_named_one_and_cannot_start_tomorrow(self):
+        for kwargs in (
+            {"symptom": "knee"},
+            {"symptom": True},
+            {"symptom": "pain", "starts_on": "2026-08-14"},
+        ):
+            with self.subTest(kwargs=kwargs), self.assertRaises(AthleteEvidenceError):
+                record_training_preference(
+                    self.state_dir, topic="膝蓋", statement="膝蓋痛",
+                    timezone_name=TIMEZONE, now=NOW, **kwargs,
+                )
+
     def test_a_note_carries_the_days_it_was_given(self):
         note = record_training_preference(
             self.state_dir, topic="出差", statement="下週出差，只有飯店健身房",

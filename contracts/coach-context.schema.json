@@ -913,7 +913,7 @@
       ]
     },
     "subjective_states": {
-      "description": "What the athlete said about how they felt, day by day over the last two weeks, in their own words — or null when they have said nothing, which is the ordinary starting state. Optional so a context built before the field existed still validates. Stored as the sentence and never as a figure: a subjective feeling translated into a number is exactly what recovery_signals refuses, and this is the sentence that ban was protecting. Nothing deterministic reads these rows — no score, no run length, no comparison against the recovery readings beside them. \"This is the third week of it\" is the reading with the most value in it and it is the coach's to make. NOT the symptom channel: pain, illness, chest pain, dizziness and unusual symptoms belong in constraints.red_flags, where an explicit true limits the day deterministically rather than waiting to be read.",
+      "description": "What the athlete said about how they felt, day by day over the last two weeks, in their own words — or null when they have said nothing, which is the ordinary starting state. Optional so a context built before the field existed still validates. Stored as the sentence and never as a figure: a subjective feeling translated into a number is exactly what recovery_signals refuses, and this is the sentence that ban was protecting. Nothing deterministic reads these rows — no score, no run length, no comparison against the recovery readings beside them. \"This is the third week of it\" is the reading with the most value in it and it is the coach's to make. NOT the symptom channel: pain, illness, chest pain, dizziness and unusual symptoms are a training note with its symptom, which sets constraints.red_flags on the day it is stated and so limits that day deterministically rather than waiting to be read.",
       "anyOf": [
         {
           "type": "null"
@@ -3898,6 +3898,16 @@
               "review_due": {
                 "description": "True when review_on is on or before this read's date. A note with no review_on is never due: it stands until restated or removed, and is read whenever a cycle is planned.",
                 "type": "boolean"
+              },
+              "symptom": {
+                "description": "Present only on a note the athlete stated as a symptom they had: which one. On the day it was stated it sets that day's constraints.red_flags entry true; on any later day it is context, not a limit. A note for an arrangement or a condition such as a surgery has none.",
+                "enum": [
+                  "pain",
+                  "illness",
+                  "chest_pain",
+                  "dizziness",
+                  "unusual_symptoms"
+                ]
               }
             }
           }

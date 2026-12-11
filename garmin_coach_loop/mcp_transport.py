@@ -842,17 +842,6 @@ _TIMEZONE_PROPERTY: dict[str, Any] = {
     ),
 }
 
-# One vocabulary of symptoms, spelled the same wherever the athlete reports one. The
-# descriptions differ per tool because what an unstated symptom means differs; the five
-# names never do.
-_RED_FLAG_PROPERTIES: dict[str, Any] = {
-    "pain": {"type": ["boolean", "null"]},
-    "illness": {"type": ["boolean", "null"]},
-    "chest_pain": {"type": ["boolean", "null"]},
-    "dizziness": {"type": ["boolean", "null"]},
-    "unusual_symptoms": {"type": ["boolean", "null"]},
-}
-
 _RECOVERY_SIGNALS_DAY_UPLOAD: dict[str, Any] = {
     "type": "object",
     "additionalProperties": False,
@@ -1814,7 +1803,7 @@ TOOLS: tuple[Tool, ...] = (
             affects_intervals=False,
         ),
         description=(
-            "Use for recording supplied recovery evidence or explicit symptoms while refreshing "
+            "Use for recording supplied recovery evidence while refreshing "
             "the session. For an ordinary coaching read call getCoachState with read. "
             "The returned PlanState is the only durable plan across "
             "conversations and holds the current prescription, beside stored athlete "
@@ -1883,18 +1872,6 @@ TOOLS: tuple[Tool, ...] = (
                     "type": ["integer", "null"],
                     "description": "Confirmed minutes available for today's session.",
                 },
-                "red_flags": {
-                    "type": "object",
-                    "description": (
-                        "Tri-state per symptom -- true, false, or omitted/null for "
-                        "unassessed. Never infer a value the athlete did not give. This is "
-                        "where a symptom goes: a true one limits today deterministically, "
-                        "here and nowhere else. Tiredness, poor sleep and heavy legs are "
-                        "not symptoms -- they are recordSubjectiveState, which stores the "
-                        "sentence and fires no rule."
-                    ),
-                    "properties": _RED_FLAG_PROPERTIES,
-                },
                 "all_clear": {
                     "type": "boolean",
                     # "No red flags reported" was the old wording, and reported is the
@@ -1905,9 +1882,10 @@ TOOLS: tuple[Tool, ...] = (
                     # record rather than a report about this field.
                     "description": (
                         "True only when the athlete said in this conversation that they "
-                        "have none of these. It writes false into every red_flags entry "
-                        "not otherwise given, so it is their denial, not your reading of "
-                        "one. Unmentioned is unassessed: omit it."
+                        "have no pain, illness, chest pain, dizziness or unusual symptom: "
+                        "their denial, not your reading of one. Unmentioned is "
+                        "unassessed: omit it. A symptom they have is a note on "
+                        "recordTrainingPreference."
                     ),
                 },
                 "leg_fatigue": {
@@ -2504,16 +2482,21 @@ TOOLS: tuple[Tool, ...] = (
             affects_intervals=False,
         ),
         description=(
-            "Call when the athlete states an arrangement to plan around for a while: a "
-            "break, travel, a busy stretch, a stretch of doing less, or a standing "
-            "instruction about how they train or record. Stores their sentence under a "
+            "Call when the athlete states something to plan around for a while: a "
+            "break, travel, a busy stretch, a stretch of doing less, a standing "
+            "instruction about how they train or record, or their body -- a knee that "
+            "hurts, a cold, a surgery. Stores their sentence under a "
             "topic, with the day it starts and, when they give one or it is clear, the "
             "day to look at it again. Restating a topic replaces the note and keeps its "
             "start unless a new one is given; a note with no review day stands until "
             "restated or removed, and is read whenever a cycle is planned. One step, and "
-            "does not modify PlanState. Pain or a symptom today goes to "
-            "startCoachSession's red_flags; a note holds an arrangement the athlete plans "
-            "around. The days they can train, their weekly time and their sports are "
+            "does not modify PlanState. For their body, confirm what you will record "
+            "before recording it. Set symptom only for one they have now: the day it is "
+            "stated it limits that day to rest or a human decision, and from the next "
+            "day the note is context to train around and ask about. On its review day "
+            "ask whether it has resolved, and remove it with retractAthleteRecord when "
+            "it has. Tiredness or poor sleep is recordSubjectiveState. The days they can "
+            "train, their weekly time and their sports are "
             "recordAthleteAvailability. A pace, a load or a session is the schedule."
         ),
         input_schema={
@@ -2543,6 +2526,23 @@ TOOLS: tuple[Tool, ...] = (
                     "description": (
                         "ISO date to look at the note again: the day they gave, or the "
                         "day it clearly ends. Null or left out when there is none."
+                    ),
+                },
+                "symptom": {
+                    "type": ["string", "null"],
+                    "enum": [
+                        "pain",
+                        "illness",
+                        "chest_pain",
+                        "dizziness",
+                        "unusual_symptoms",
+                        None,
+                    ],
+                    "description": (
+                        "Which symptom the athlete says they have now; never inferred "
+                        "from the sentence. Left out for anything else, a surgery or a "
+                        "healed injury included. Restating the topic without it says "
+                        "they no longer have it now."
                     ),
                 },
             },
@@ -2795,8 +2795,8 @@ TOOLS: tuple[Tool, ...] = (
             "separate conversations and never a pattern -- and what a run means is yours "
             "to read from the notes and their dates, not something stored here. "
             "Symptoms do not come here: pain, illness, chest pain, dizziness or unusual "
-            "symptoms are startCoachSession's red_flags, which limit the day rather than "
-            "wait to be read. Only what the athlete stated, never how you read it."
+            "symptoms are a note on recordTrainingPreference, which limits the day they "
+            "are stated. Only what the athlete stated, never how you read it."
         ),
         input_schema={
             "type": "object",
@@ -3194,8 +3194,8 @@ TOOLS: tuple[Tool, ...] = (
             "already delivered. "
             "When preview.calendar_delivery is present it carries target_account: name "
             "that account, email first, in the same confirmation. "
-            "First plan after no_plan_state: omit plan_id and context. Report current "
-            "symptoms in red_flags. Use this change_request shape:\n"
+            "First plan after no_plan_state: omit plan_id and context. "
+            "Use this change_request shape:\n"
             "{decision_scope: cycle, summary, evidence: [{field, observation}], "
             "goal: {outcome, measurement_protocol}, cycle: {start, primary_adaptation, "
             "planned_evidence, adjust_conditions, stop_conditions, outlook: "
@@ -3236,17 +3236,6 @@ TOOLS: tuple[Tool, ...] = (
                         "where there is no context to name."
                     ),
                 },
-                "red_flags": {
-                    "type": "object",
-                    "description": (
-                        "For a first plan only, since no context exists to carry them: "
-                        "symptoms the athlete stated in this turn -- true, false, or "
-                        "omitted for unassessed. Never infer a value they did not give. "
-                        "An explicitly true symptom limits their own today to rest, so "
-                        "a first week that trains today is refused rather than written."
-                    ),
-                    "properties": _RED_FLAG_PROPERTIES,
-                },
                 "publish_new_workouts": {
                     "type": "boolean", "default": True,
                     "description": "Leave unset: the preview then includes sending this plan's new, undelivered future sessions, every sport but rest, and the one confirmation sends them. "
@@ -3277,8 +3266,8 @@ TOOLS: tuple[Tool, ...] = (
         description=(
             (
             'Save exactly what prepareCoachDecision previewed, using its proposal. '
-            'Set confirmed true when its preview requires confirmation. Report new symptoms through '
-            'startCoachSession before applying. Retry incomplete committed calendar effects with the '
+            'Set confirmed true when its preview requires confirmation. Record a new symptom with '
+            'recordTrainingPreference before applying. Retry incomplete committed calendar effects with the '
             'same proposal without another yes; a missing uncommitted preview requires prepare again.'
         )
         ),

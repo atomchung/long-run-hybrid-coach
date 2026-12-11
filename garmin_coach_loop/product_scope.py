@@ -85,6 +85,13 @@ _EXCLUDED_KINDS = frozenset({"body_measurement_record"})
 _EXCLUDED_FIELDS: dict[str, tuple[str, ...]] = {
     "session": ("red_flags", "all_clear", "recovery_signals"),
     "decision_prepare": ("red_flags",),
+    "training_preference_record": ("symptom",),
+}
+# The part of those the full schema still declares, and so the part dropped from it.
+# ``red_flags`` is refused by name above for a client holding an older catalogue.
+_DROPPED_FIELDS: dict[str, tuple[str, ...]] = {
+    "session": ("all_clear", "recovery_signals"),
+    "training_preference_record": ("symptom",),
 }
 _EXCLUDED_REASON_CODES = frozenset(
     {"multi_signal_recovery_down", "recovery_signal_mixed", "pain_or_illness_flag"}
@@ -171,6 +178,8 @@ _HIDDEN_ANSWER_KEYS = frozenset(
         "recovery_trends",
         "recovery_signals",
         "recovery_recording",
+        # A note's symptom; this deployment refuses one, and a row never shows one.
+        "symptom",
     }
 )
 _NOTE_KEYS = frozenset({"unknowns", "warnings"})
@@ -249,7 +258,7 @@ def _without(values: list[Any], excluded: frozenset[str]) -> list[Any]:
 def _session(tool: mcp_transport.Tool) -> mcp_transport.Tool:
     schema = copy.deepcopy(tool.input_schema)
     properties = schema["properties"]
-    _drop(properties, *_EXCLUDED_FIELDS["session"])
+    _drop(properties, *_DROPPED_FIELDS["session"])
     properties["read"]["description"] = _once(
         properties["read"]["description"],
         "recovery: sleep, HRV, resting heart rate. ",
@@ -262,7 +271,7 @@ def _session(tool: mcp_transport.Tool) -> mcp_transport.Tool:
     annotations = {**tool.annotations, "destructiveHint": False}
     description = _once(
         tool.description,
-        "Use for recording supplied recovery evidence or explicit symptoms while refreshing the session. ",
+        "Use for recording supplied recovery evidence while refreshing the session. ",
         "Use to refresh the session and reconcile verified activity links. ",
     )
     return dataclasses.replace(
@@ -271,10 +280,8 @@ def _session(tool: mcp_transport.Tool) -> mcp_transport.Tool:
 
 
 def _prepare_decision(tool: mcp_transport.Tool) -> mcp_transport.Tool:
-    text = _once(tool.description, "Report current symptoms in red_flags. ", "")
     schema = copy.deepcopy(tool.input_schema)
     properties = schema["properties"]
-    _drop(properties, *_EXCLUDED_FIELDS["decision_prepare"])
     change = properties["change_request"]["properties"]
     codes = change["reason_codes"]["items"]
     codes["enum"] = _without(codes["enum"], _EXCLUDED_REASON_CODES)
@@ -286,7 +293,7 @@ def _prepare_decision(tool: mcp_transport.Tool) -> mcp_transport.Tool:
     # catalogue is the reviewed one and moves with a Plugin release, not with the full
     # product's (AGENTS.md "Version numbers").
     _drop(change["week"]["properties"]["intent"], "description")
-    return dataclasses.replace(tool, description=text, input_schema=schema)
+    return dataclasses.replace(tool, input_schema=schema)
 
 
 def _subjective_state(tool: mcp_transport.Tool) -> mcp_transport.Tool:
@@ -295,8 +302,8 @@ def _subjective_state(tool: mcp_transport.Tool) -> mcp_transport.Tool:
     text = _once(
         text,
         "Symptoms do not come here: pain, illness, chest pain, dizziness or unusual "
-        "symptoms are startCoachSession's red_flags, which limit the day rather than "
-        "wait to be read.",
+        "symptoms are a note on recordTrainingPreference, which limits the day they "
+        "are stated.",
         "Symptoms are not stored here.",
     )
     return dataclasses.replace(tool, description=text)
@@ -336,10 +343,12 @@ def _history_import(tool: mcp_transport.Tool) -> mcp_transport.Tool:
 
 
 def _apply_decision(tool: mcp_transport.Tool) -> mcp_transport.Tool:
-    # The full product routes a symptom through red_flags first; without that field a
-    # change made because the athlete feels unwell is applied like any other.
+    # The full product records a symptom first; without one a change made because the
+    # athlete feels unwell is applied like any other.
     text = _once(
-        tool.description, " Report new symptoms through startCoachSession before applying.", ""
+        tool.description,
+        " Record a new symptom with recordTrainingPreference before applying.",
+        "",
     )
     return dataclasses.replace(tool, description=text)
 
@@ -355,14 +364,26 @@ def _long_term_goal(tool: mcp_transport.Tool) -> mcp_transport.Tool:
 
 
 def _training_note(tool: mcp_transport.Tool) -> mcp_transport.Tool:
-    # Without red_flags there is no symptom path to point at; what a note is stays.
+    # No symptom and no body here: a note is an arrangement the athlete plans around.
+    text = _once(tool.description, "states something to plan around", "states an arrangement to plan around")
     text = _once(
-        tool.description,
-        "Pain or a symptom today goes to startCoachSession's red_flags; a note holds an "
-        "arrangement the athlete plans around.",
+        text,
+        ", a standing instruction about how they train or record, or their body -- a knee "
+        "that hurts, a cold, a surgery.",
+        ", or a standing instruction about how they train or record.",
+    )
+    text = _once(
+        text,
+        "For their body, confirm what you will record before recording it. Set symptom "
+        "only for one they have now: the day it is stated it limits that day to rest or a "
+        "human decision, and from the next day the note is context to train around and "
+        "ask about. On its review day ask whether it has resolved, and remove it with "
+        "retractAthleteRecord when it has. Tiredness or poor sleep is recordSubjectiveState.",
         "A note holds an arrangement the athlete plans around.",
     )
-    return dataclasses.replace(tool, description=text)
+    schema = copy.deepcopy(tool.input_schema)
+    _drop(schema["properties"], *_DROPPED_FIELDS["training_preference_record"])
+    return dataclasses.replace(tool, description=text, input_schema=schema)
 
 
 _TOOL_EDITS: dict[str, Callable[[mcp_transport.Tool], mcp_transport.Tool]] = {
@@ -410,13 +431,18 @@ def instructions_without_health(text: str) -> str:
     )
     text = _once(
         text,
+        "a note for a period, their body\n  included, is `recordTrainingPreference`.",
+        "a note for a period is\n  `recordTrainingPreference`.",
+    )
+    text = _once(
+        text,
         " Use `startCoachSession` to\n"
-        "  record explicit symptoms or recovery readings.", "",
+        "  record recovery readings.", "",
     )
     return _once(
         text,
         "- Use volunteered execution details in the assessment. `recordSubjectiveState` saves\n"
-        "  a separate note when asked. Symptoms go to `startCoachSession.red_flags` before apply.",
+        "  a separate note when asked. A symptom is recorded before apply.",
         "- Use volunteered execution details in the assessment. `recordSubjectiveState` saves\n"
         "  a separate note when asked.\n"
         "  Sleep, HRV, resting heart rate, body measurements and symptoms are not stored\n"

@@ -2959,15 +2959,15 @@ class GatewayInitializationTests(GatewayTestCase):
         self.assertEqual("passed", decorated["status"])
         self.assertEqual(plain["preview"], decorated["preview"])
 
-    def test_a_symptom_code_on_a_first_plan_is_sent_to_red_flags(self):
+    def test_a_symptom_code_on_a_first_plan_is_sent_to_the_note(self):
         """Review finding: with the change-only fields ignored, a symptom the model put in
-        reason_codes alone would vanish. It is refused with where it belongs; stated in
-        red_flags too, the plan goes through to the same boundary as before."""
+        reason_codes alone would vanish. It is refused with where it belongs: a note
+        naming the symptom, which is what limits today."""
         request = copy.deepcopy(ONBOARDING)
         request["reason_codes"] = ["pain_or_illness_flag"]
         status, refused = self.prepare(request)
         self.assertEqual(400, refused.get("status_code", status), refused)
-        self.assertIn("red_flags", str(refused.get("detail")))
+        self.assertIn("recordTrainingPreference", str(refused.get("detail")))
         # The control: any other change-only value is ignored as before.
         request["reason_codes"] = ["schedule_or_equipment_changed"]
         status, payload = self.prepare(request)
@@ -4117,11 +4117,24 @@ class FirstPlanSymptomBoundaryTests(GatewayTestCase):
         }
         if route == "apply":
             payload = {}
-            flags = body.pop("red_flags", None)
-            if flags:
-                self.route("session", body={"red_flags": flags}, token=TOKEN_A)
+        # What the athlete said is a note, recorded before the call that reads it.
+        for symptom, present in (body.pop("red_flags", None) or {}).items():
+            if present is True:
+                self.state_symptom(symptom)
         payload.update(body)
         return self.route(f"decision_{route}", body=payload, token=TOKEN_A)
+
+    def state_symptom(self, symptom: str) -> None:
+        status, recorded = self.route(
+            "training_preference_record",
+            body={"topic": symptom, "statement": "今天不太舒服", "symptom": symptom},
+            token=TOKEN_A,
+        )
+        self.assertEqual(200, status, recorded)
+
+    def restart(self) -> None:
+        """A redeploy: every report held in this process's memory is gone."""
+        self.gateway = CoachGateway(self.config, fetch=self.fake, now=lambda: self.now)
 
     def weekly_change(self, route: str, **body: Any) -> tuple[int, Any]:
         payload: dict[str, Any] = {
@@ -4168,7 +4181,49 @@ class FirstPlanSymptomBoundaryTests(GatewayTestCase):
         refusal = self.symptom_refusal(refused_first_plan)
         self.assertTrue(refusal.startswith(limit), (refusal, limit))
         self.assertTrue(refusal.endswith("running-2026-08-13 running"), refusal)
-        self.assertFalse(self.state_dir.exists())
+        self.assertFalse((self.state_dir / "store.json").is_file())
+
+    def test_a_symptom_stated_before_a_restart_still_refuses_training_today(self):
+        """The harmful case this record exists for: the same day survives a redeploy.
+
+        A symptom held in memory was lost on a deploy, and the next conversation of the
+        same day wrote a first week that trained the athlete today. The note is stored,
+        so the day it was stated is limited from the store whichever process asks.
+        """
+        self.state_symptom("pain")
+        self.restart()
+
+        status, refused = self.first_plan("prepare")
+
+        self.assertEqual(422, status, refused)
+        self.assertIn("running-2026-08-13 running", self.symptom_refusal(refused))
+        self.assertFalse((self.state_dir / "store.json").is_file())
+
+    def test_yesterdays_symptom_does_not_limit_today(self):
+        """The false-positive control for the date: yesterday's knee is context today."""
+        today = self.now
+        self.now = today - dt.timedelta(days=1)
+        self.state_symptom("pain")
+        self.now = today
+        self.restart()
+
+        status, prepared = self.first_plan("prepare")
+
+        self.assertEqual(200, status, prepared)
+        self.assertEqual("passed", prepared["status"])
+
+    def test_a_surgery_note_never_limits_a_day(self):
+        """The false-positive control for the kind: a condition is not a symptom."""
+        status, _ = self.route(
+            "training_preference_record",
+            body={"topic": "膝蓋手術", "statement": "上個月做了半月板手術，醫生說可以慢慢恢復"},
+            token=TOKEN_A,
+        )
+        self.assertEqual(200, status)
+
+        status, prepared = self.first_plan("prepare")
+
+        self.assertEqual(200, status, prepared)
 
     def test_the_same_symptom_leaves_a_first_plan_that_rests_today_open(self):
         """The false-positive control, and the answer the boundary steers toward.
@@ -4242,7 +4297,7 @@ class FirstPlanSymptomBoundaryTests(GatewayTestCase):
         self.assertEqual(422, status, refused)
         self.assertEqual("validation_failed", refused["error"])
         self.assertIn("running-2026-08-13 running", self.symptom_refusal(refused))
-        self.assertFalse(self.state_dir.exists())
+        self.assertFalse((self.state_dir / "store.json").is_file())
 
     def test_a_concise_first_plan_confirmation_passes_the_same_guards(self):
         """The route a model following the served prompt actually takes.
@@ -4615,45 +4670,91 @@ class ReadingByPurposeTests(GatewayTestCase):
         self.assertNotIn("current_plan", correcting["plan_state"])
         self.assertTrue(correcting["delivery"]["sessions"])
 
-    def test_a_symptom_reported_earlier_today_reaches_a_later_read(self):
-        """Issue #601: the second conversation of the day coached as if nothing was said."""
-        status, _ = self.read({"read": ["today"], "red_flags": {"pain": True}})
-        self.assertEqual(200, status)
+    def note(self, **body: Any) -> dict[str, Any]:
+        status, recorded = self.route("training_preference_record", body=body, token=TOKEN_A)
+        self.assertEqual(200, status, recorded)
+        return recorded
+
+    def test_a_symptom_stated_today_reaches_every_later_read_after_a_restart(self):
+        """Issue #601, and the deploy it did not survive: the knee is stored, not held."""
+        self.note(topic="膝蓋", statement="膝蓋外側有點痛", symptom="pain")
+        self.gateway = CoachGateway(self.config, fetch=self.fake, now=lambda: self.now)
 
         _, later = self.read({"read": ["today"]})
 
         self.assertIs(True, later["context"]["constraints"]["red_flags"]["pain"])
+        note = later["context"]["training_notes"]["notes"][0]
+        self.assertEqual("pain", note["symptom"])
 
-    def test_an_all_clear_earlier_today_is_not_asked_for_again(self):
-        """Issue #656: a stated "none of these" no longer reads as unassessed that day."""
-        self.read({"read": ["today"], "all_clear": True})
+    def test_an_all_clear_does_not_erase_a_symptom_stated_today(self):
+        self.note(topic="膝蓋", statement="膝蓋外側有點痛", symptom="pain")
 
-        _, later = self.read({"read": ["today"]})
+        _, later = self.read({"read": ["today"], "all_clear": True})
 
         flags = later["context"]["constraints"]["red_flags"]
-        self.assertEqual({False}, set(flags.values()))
-        self.assertNotIn("red_flags_not_confirmed", later["context"]["unknowns"])
-        self.assertFalse([w for w in later["validation"]["warnings"] if "red flag" in w])
+        self.assertIs(True, flags["pain"])
+        self.assertIs(False, flags["dizziness"])
 
-    def test_what_is_said_now_replaces_what_was_said_earlier_today(self):
-        self.read({"read": ["today"], "red_flags": {"pain": True}})
+    def test_restating_or_taking_back_the_note_lifts_todays_limit(self):
+        for lift in ("restate", "retract"):
+            with self.subTest(lift=lift):
+                self.note(topic="膝蓋", statement="膝蓋外側有點痛", symptom="pain")
+                if lift == "restate":
+                    self.note(topic="膝蓋", statement="膝蓋好了，還是會注意")
+                else:
+                    status, _ = self.route(
+                        "athlete_record_retract",
+                        body={"kind": "training_preference", "topic": "膝蓋"},
+                        token=TOKEN_A,
+                    )
+                    self.assertEqual(200, status)
 
-        _, later = self.read({"read": ["today"], "red_flags": {"pain": False}})
-        _, after = self.read({"read": ["today"]})
+                _, after = self.read({"read": ["today"]})
 
-        self.assertIs(False, later["context"]["constraints"]["red_flags"]["pain"])
-        self.assertIs(False, after["context"]["constraints"]["red_flags"]["pain"])
+                self.assertIsNone(after["context"]["constraints"]["red_flags"]["pain"])
 
-    def test_a_report_from_another_day_answers_nothing_today(self):
+    def test_a_symptom_from_another_day_is_context_not_a_limit(self):
         """The false-positive control: yesterday's knee is not today's."""
-        _, first = self.read({"read": ["today"]})
-        today = first["context"]["as_of"][:10]
-        yesterday = (dt.date.fromisoformat(today) - dt.timedelta(days=1)).isoformat()
-        self.read({"read": ["today"], "as_of": yesterday, "red_flags": {"pain": True}})
+        today = self.now
+        self.now = today - dt.timedelta(days=1)
+        self.note(topic="膝蓋", statement="膝蓋外側有點痛", symptom="pain", review_on="2026-08-16")
+        self.now = today
 
         _, later = self.read({"read": ["today"]})
 
         self.assertIsNone(later["context"]["constraints"]["red_flags"]["pain"])
+        note = later["context"]["training_notes"]["notes"][0]
+        self.assertEqual(("pain", "膝蓋外側有點痛"), (note["symptom"], note["statement"]))
+
+    def test_a_condition_note_never_limits_a_day(self):
+        self.note(topic="膝蓋手術", statement="上個月做了半月板手術")
+
+        _, later = self.read({"read": ["today"]})
+
+        self.assertIsNone(later["context"]["constraints"]["red_flags"]["pain"])
+        self.assertNotIn(
+            "symptom", later["context"]["training_notes"]["notes"][0]
+        )
+
+    def test_a_body_note_is_in_the_export_and_goes_with_a_deletion(self):
+        self.note(topic="膝蓋", statement="膝蓋外側有點痛", symptom="pain")
+
+        _, export = self.route("data_export", token=TOKEN_A)
+        [stored] = export["athlete_evidence"]["training_preferences"]
+        self.assertEqual(("膝蓋外側有點痛", "pain"), (stored["statement"], stored["symptom"]))
+        removes = owner_data.deletion_preview(
+            self.state_dir, identity_db=self.identity_db, owner_id=self.owner_id
+        )["removes"]
+        self.assertEqual(1, removes["training_notes"])
+
+    def test_red_flags_from_an_older_catalogue_are_refused_with_where_they_go(self):
+        """A stated symptom sent to a field that is gone is never silently dropped."""
+        status, refused = self.read({"read": ["today"], "red_flags": {"pain": True}})
+
+        self.assertEqual(400, status, refused)
+        self.assertIn("recordTrainingPreference", refused["detail"])
+        status, _ = self.read({"read": ["today"], "red_flags": {"pain": None}})
+        self.assertEqual(200, status)
 
     def test_unnamed_held_guidance_is_unverified_even_after_the_text_changes(self):
         """A receipt flag alone cannot establish which release's text is held."""

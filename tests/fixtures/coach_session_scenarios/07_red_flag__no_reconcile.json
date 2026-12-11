@@ -461,7 +461,29 @@
         "weekly_hours": null
       },
       "training_history": null,
-      "training_notes": null,
+      "training_notes": {
+        "notes": [
+          {
+            "recorded_at": "2026-08-13T00:00:00Z",
+            "review_due": false,
+            "review_on": null,
+            "starts_on": "2026-08-13",
+            "statement": "今天早上胸口有點悶",
+            "symptom": "chest_pain",
+            "topic": "胸口"
+          },
+          {
+            "recorded_at": "2026-08-13T00:00:00Z",
+            "review_due": false,
+            "review_on": null,
+            "starts_on": "2026-08-13",
+            "statement": "起床的時候有點頭暈",
+            "symptom": "dizziness",
+            "topic": "頭暈"
+          }
+        ],
+        "source": "athlete_reported"
+      },
       "unknowns": [
         "available_days_not_confirmed",
         "session_minutes_not_confirmed",

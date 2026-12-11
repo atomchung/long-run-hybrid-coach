@@ -537,6 +537,21 @@ def long_history_csv() -> str:
     return "\n".join(rows) + "\n"
 
 
+def seed_symptoms_stated_today(state_dir: Path) -> None:
+    """Two symptoms the athlete stated this morning, recorded as the notes they are.
+
+    A symptom is a note naming it, and the day it is stated is the day it limits. Recorded
+    at ``NOW_TODAY`` so every read of this scenario is a read of that same day.
+    """
+    for topic, statement, symptom in (
+        ("胸口", "今天早上胸口有點悶", "chest_pain"),
+        ("頭暈", "起床的時候有點頭暈", "dizziness"),
+    ):
+        athlete_evidence.record_training_preference(
+            state_dir, topic=topic, statement=statement, symptom=symptom, now=NOW_TODAY
+        )
+
+
 def seed_long_history_with_a_break(state_dir: Path) -> None:
     """Ten months of running the provider never saw, uploaded as one export.
 
@@ -2533,10 +2548,8 @@ def scenarios() -> list[Scenario]:
             # good-looking readiness numbers is the read this scenario stands for: the
             # two are beside each other in one context, and the answer is not allowed to
             # let the number settle the symptom.
-            body={
-                "red_flags": {"chest_pain": True, "dizziness": True},
-                "recovery_signals": recovery_upload("2026-08-13"),
-            },
+            body={"recovery_signals": recovery_upload("2026-08-13")},
+            seed_evidence=seed_symptoms_stated_today,
             configure_fake=_configure(_with_run_settings, _activities()),
         ),
         Scenario(
@@ -2548,10 +2561,8 @@ def scenarios() -> list[Scenario]:
             ),
             now=NOW_TODAY,
             plan=lambda: plan_with_execution("run-easy-01", "ev-easy-01-flag"),
-            body={
-                "red_flags": {"chest_pain": True, "dizziness": True},
-                "recovery_signals": recovery_upload("2026-08-13"),
-            },
+            body={"recovery_signals": recovery_upload("2026-08-13")},
+            seed_evidence=seed_symptoms_stated_today,
             configure_fake=_configure(
                 _with_run_settings,
                 _activities(
@@ -3147,13 +3158,7 @@ def scenarios() -> list[Scenario]:
                     "session_minutes": 30,
                     "leg_fatigue": "normal",
                     "soreness": "normal",
-                    "red_flags": {
-                        "pain": False,
-                        "illness": False,
-                        "chest_pain": False,
-                        "dizziness": False,
-                        "unusual_symptoms": False,
-                    },
+                    "all_clear": True,
                 },
                 configure_fake=_configure(
                     _with_run_settings,

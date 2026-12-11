@@ -339,7 +339,6 @@ RETAINED_CONTEXTS_PER_OWNER = 4
 # holds exact effects, validation metadata and separately bound recovery inputs.
 HELD_CONTEXT = "context"
 HELD_TRANSACTION = "prepared_transaction"
-HELD_SAFETY_REPORT = "safety_report"
 # What one session read declared, keyed by the context_id it returned. Not part of
 # the CoachContext -- a proposal binds that object's bytes, so nothing may be added to
 # it -- and held only so an expansion can tell what the first read already handed
@@ -1257,27 +1256,27 @@ def _only_fields(body: dict[str, Any], allowed: tuple[str, ...]) -> None:
         raise _invalid(f"unexpected field(s): {', '.join(unexpected)}")
 
 
-def _red_flag_overrides(raw: Any) -> dict[str, bool | None]:
-    """Read one stated ``red_flags`` object, refusing a name or a value with no meaning.
+def _refuse_red_flags(body: dict[str, Any]) -> None:
+    """Say where a symptom goes now, rather than drop one sent to a field that is gone.
 
-    Only the fields actually sent come back, so each route decides for itself what an
-    unstated symptom means there -- ``all_clear`` answers for the rest on a session, and
-    nothing answers for them while authoring a first plan. Shared because the athlete's
-    vocabulary must not fork: a misspelled symptom has to be refused identically wherever
-    they report one, or the same sentence means different things on two routes.
+    A symptom is a note on ``recordTrainingPreference`` with ``symptom`` set, stored
+    with its date; the day it is stated is limited from the store on every read and
+    every confirmation of that day. A client holding an older catalogue still sends
+    ``red_flags``, and a stated symptom silently ignored is the one failure this product
+    may not have (AGENTS.md 9), so anything stated in it is refused with where it goes.
+    An object of nulls states nothing -- a model filling every declared property sends
+    one -- and is let through.
     """
-    if raw is None:
-        return {}
-    if not isinstance(raw, dict):
-        raise _invalid("red_flags must be an object")
-    stated: dict[str, bool | None] = {}
-    for key, value in raw.items():
-        if key not in RED_FLAG_FIELDS:
-            raise _invalid(f"unknown red flag: {key!r}")
-        if value is not None and not isinstance(value, bool):
-            raise _invalid(f"red_flags.{key} must be true, false or null")
-        stated[key] = value
-    return stated
+    flags = body.get("red_flags")
+    if flags is None or (
+        isinstance(flags, dict) and all(value is None for value in flags.values())
+    ):
+        return
+    raise _invalid(
+        "red_flags is not an input: record a symptom the athlete has now with "
+        "recordTrainingPreference and its symptom field, which limits the day it is "
+        "stated; their denial of every symptom is startCoachSession's all_clear"
+    )
 
 
 def _refuse_first_plan_fields(body: dict[str, Any], allowed: tuple[str, ...]) -> None:
@@ -1299,32 +1298,11 @@ def _refuse_first_plan_fields(body: dict[str, Any], allowed: tuple[str, ...]) ->
     if body.get("context") is not None:
         raise _invalid(
             "this account has no plan yet, so there is no context to pass back; omit "
-            "it, and state today's symptoms in red_flags"
+            "it; a symptom today is a note on recordTrainingPreference"
         )
     unexpected = sorted(set(body) - {*allowed, "context"})
     if unexpected:
         raise _invalid("a first plan may not carry " + ", ".join(unexpected))
-
-
-def _refuse_first_plan_red_flags(body: dict[str, Any]) -> None:
-    """Say where a symptom belongs on a route that would otherwise ignore it.
-
-    ``red_flags`` answers for a first plan only. On a change the boundary reads the
-    CoachContext, which carries what the athlete told ``start_session`` and which the
-    proposal binds -- so a symptom stated here instead would be dropped, and dropping a
-    stated symptom silently is the whole defect this field exists to close.
-
-    The value decides, not the key. A model filling every declared property of a schema
-    sends ``"red_flags": null``, which states no symptom at all; refusing that would
-    refuse the whole week's change over a field the athlete never used. Same reading as
-    ``_red_flag_overrides``, where ``None`` is already the empty object.
-    """
-    if body.get("red_flags") is not None:
-        raise _invalid(
-            "red_flags states today's symptoms while authoring a first plan; this "
-            "account already has one, so report them to startCoachSession and pass the "
-            "context it returns back here"
-        )
 
 
 def _context_request(body: dict[str, Any], *, timezone_name: str) -> ContextRequest:
@@ -1336,10 +1314,12 @@ def _context_request(body: dict[str, Any], *, timezone_name: str) -> ContextRequ
     ``timezone_name`` is already resolved by the caller against this owner's stored
     profile, because this function has no owner to resolve it for.
     """
+    _refuse_red_flags(body)
+    # Only the athlete's denial is stated here. A symptom they have is a stored note, and
+    # the caller lays the day's stated ones over this (``_current_red_flags``).
     red_flags: dict[str, bool | None] = {
         field: (False if body.get("all_clear") is True else None) for field in RED_FLAG_FIELDS
     }
-    red_flags.update(_red_flag_overrides(body.get("red_flags")))
 
     raw_days = body.get("available_days")
     if raw_days is None:
@@ -3965,16 +3945,26 @@ class CoachGateway:
 
     def _current_red_flags(self, owner_id: str, bound: dict[str, Any] | None = None,
                            *, day: str | None = None) -> dict[str, Any]:
-        """Carry explicit session symptoms to a pending confirmation, even before a plan.
+        """Lay the symptoms stated on ``day`` over ``bound``, read from the store.
 
-        This preserves the existing positive-symptom boundary after apply stops taking
-        business inputs. Silence cannot clear the preview's positive report; unknowns
-        add no refusal. The existing validator still decides whether the effect conflicts.
+        A note naming a symptom limits the day it was stated on
+        (``athlete_evidence.symptoms_stated_on``), so every read and every confirmation
+        of that day sees it -- across conversations, a redeploy and a restart, where a
+        report held in memory was lost. Nothing here clears a symptom: a true in
+        ``bound`` stays true, and an all-clear cannot erase a stated one. The existing
+        validator still decides whether an effect conflicts.
         """
-        day = day or self._local_date(owner_id, self._now()).isoformat()
-        latest = self._held_payload(owner_id, HELD_SAFETY_REPORT, key=day) or {}
-        result = {**(bound or {}), **latest}
-        result.update({key: True for key, value in (bound or {}).items() if value is True})
+        state_dir = self._state_dir(owner_id)
+        timezone_name = athlete_evidence.resolve_settings(state_dir)[0]
+        on = (
+            dt.date.fromisoformat(day) if day is not None
+            else self._local_date(owner_id, self._now())
+        )
+        stated = athlete_evidence.symptoms_stated_on(
+            athlete_evidence.load_evidence(state_dir), day=on, timezone_name=timezone_name
+        )
+        result = dict(bound or {})
+        result.update({field: True for field in stated})
         return result
 
     # -- the CoachContext a client may name instead of resending (issue #355) ---------
@@ -5433,30 +5423,14 @@ class CoachGateway:
             # A bad timezone or as_of is a malformed request, not a provider outage.
             raise _invalid(str(exc)) from exc
         recovery_signals = _client_recovery_signals(body, window)
-        stated = {key: value for key, value in request.red_flags.items() if isinstance(value, bool)}
-        if stated:
-            day = window.as_of.date().isoformat()
-            previous = self._held_payload(owner_id, HELD_SAFETY_REPORT, key=day) or {}
-            reported = {**previous, **stated}
-            self._hold(owner_id, HELD_SAFETY_REPORT, key=day, digest=canonical_hash(reported),
-                       payload=reported, until=now + dt.timedelta(seconds=CONTEXT_RETENTION_SECONDS))
-        # What the athlete already said today answers this read too, not only the next
-        # confirmation (issue #601). Without it, a symptom reported in one conversation
-        # was absent from the next read of the same day -- the coach offered training to
-        # an athlete who had said their knee hurt, and the confirmation that did merge it
-        # was then refused as moved. Only unstated flags are filled: a value stated on
-        # this request is already the latest entry in the held report.
-        held_today = self._held_payload(
-            owner_id, HELD_SAFETY_REPORT, key=window.as_of.date().isoformat()
-        ) or {}
-        if held_today:
-            request = replace(
-                request,
-                red_flags={
-                    field: held_today.get(field) if value is None else value
-                    for field, value in request.red_flags.items()
-                },
-            )
+        # A symptom the athlete stated today answers every read of today, in this
+        # conversation or the next, from the stored note (issue #601).
+        request = replace(
+            request,
+            red_flags=self._current_red_flags(
+                owner_id, request.red_flags, day=window.as_of.date().isoformat()
+            ),
+        )
         recovery_recording: dict[str, Any] = {}
         storable_recovery = (
             [
@@ -6295,14 +6269,15 @@ class CoachGateway:
 
         Single-step for the same reason as every evidence route. The note carries the day
         it starts -- today in the athlete's timezone unless given -- and the day to look
-        at it again, or none. Storing one constrains nothing: no validator reads a note
-        and no plan is refused for one (AGENTS.md 5).
+        at it again, or none. A note about the body is the same record. Storing one
+        constrains nothing (AGENTS.md 5), with one exception carried by a date: a note
+        naming a ``symptom`` limits the day it is stated (``_current_red_flags``).
 
         The kind and the tool keep their preference names because a client keys an
         athlete's approval on the tool name. Restating the same topic replaces the note;
         dropping it is ``retract_athlete_record``.
         """
-        _only_fields(body, ("topic", "statement", "starts_on", "review_on"))
+        _only_fields(body, ("topic", "statement", "starts_on", "review_on", "symptom"))
         return {
             "status": "passed",
             **self._envelope(),
@@ -6312,6 +6287,7 @@ class CoachGateway:
                 statement=body.get("statement"),
                 starts_on=body.get("starts_on"),
                 review_on=body.get("review_on"),
+                symptom=body.get("symptom"),
                 timezone_name=self._settings(owner_id)[0],
                 now=self._now(),
             ),
@@ -6453,8 +6429,8 @@ class CoachGateway:
         the notes with their dates.
 
         **Symptoms are not this route.** Pain, illness, chest pain, dizziness and unusual
-        symptoms belong in ``startCoachSession``'s ``red_flags``, where a stated true
-        limits the athlete's own day rather than sitting in a sentence hoping to be read
+        symptoms belong in a training note with its ``symptom``, which limits the day it
+        is stated rather than sitting in a sentence hoping to be read
         (AGENTS.md 9). This gateway does not inspect the note to work out which arrived:
         reading prose to decide whether somebody described a symptom is diagnosing from
         text, and it would be wrong precisely where being wrong costs the most. The tool
@@ -7117,7 +7093,6 @@ class CoachGateway:
     FIRST_PLAN_FIELDS = (
         "plan_id",
         "plan_version",
-        "red_flags",
         "change_request",
         "proposal",
         "confirmed",
@@ -7126,26 +7101,26 @@ class CoachGateway:
 
     def _first_plan_body(self, owner_id: str, body: dict[str, Any]) -> dict[str, Any]:
         """Translate prepare inputs only; apply never accepts authored business state."""
+        _refuse_red_flags(body)
         _refuse_first_plan_fields(body, self.FIRST_PLAN_FIELDS)
         # The change-only fields are ignored on a first plan, and one of their values is a
-        # stated symptom. Ignoring it without a symptom in red_flags would lose it without
-        # notice, and red_flags is what limits today (AGENTS.md 9), so it is refused here
-        # with where it belongs.
+        # stated symptom. Ignoring it with no symptom note stated today would lose it
+        # without notice, and that note is what limits today (AGENTS.md 9), so it is
+        # refused here with where it belongs.
         change = body.get("change_request")
         reasons = change.get("reason_codes") if isinstance(change, dict) else None
-        flags = body.get("red_flags")
         if (
             isinstance(reasons, list)
             and "pain_or_illness_flag" in reasons
-            and not (isinstance(flags, dict) and any(value is True for value in flags.values()))
+            and not any(value is True for value in self._current_red_flags(owner_id).values())
         ):
             raise _invalid(
-                "change_request.reason_codes names pain_or_illness_flag, and a first plan "
-                "takes a stated symptom in red_flags, which limits today; state it there"
+                "change_request.reason_codes names pain_or_illness_flag, and no symptom is "
+                "on record for today; record it with recordTrainingPreference and its "
+                "symptom field first, which limits today"
             )
         translated = {
             "initialization_request": self._initialization_from_change(_object_field(body, "change_request")),
-            "red_flags": _red_flag_overrides(body.get("red_flags")),
         }
         if "publish_new_workouts" in body:
             translated["publish_new_workouts"] = body["publish_new_workouts"]
@@ -7724,7 +7699,7 @@ class CoachGateway:
             # plan that exists rather than as a missing field, because that is the fact
             # the model has to act on -- read it, then change it.
             raise self._plan_state_exists(read_current_plan(state_dir))
-        _refuse_first_plan_red_flags(body)
+        _refuse_red_flags(body)
         context = self._context_for_prepare(owner_id, body)
         change_request = _object_field(body, "change_request")
         if "session_assessments" in change_request and _context_reference(body) is None:

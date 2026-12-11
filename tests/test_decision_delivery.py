@@ -347,7 +347,7 @@ class CombinedDecisionJourneyTests(McpTestCase):
         self.fake.calendar_status = 503
         self.apply(prepared)
         self.fake.calendar_status = None
-        self.tool("startCoachSession", {"red_flags": {"chest_pain": True}})
+        self.tool("recordTrainingPreference", {"topic": "胸口", "statement": "胸口悶", "symptom": "chest_pain"})
         count = len(self.fake.bulk_calls)
         # Fail only the evidence reader; calendar/account reads remain observable.
         from garmin_coach_loop.context_core import ContextBuildError
@@ -378,7 +378,7 @@ class CombinedDecisionJourneyTests(McpTestCase):
             "planned_minutes": 0, "plan": {"kind": "unstructured"},
         }]))
         claims = open_proposal(prepared["proposal"], key=HMAC_KEY, now=self.now)["claims"]
-        self.tool("startCoachSession", {"red_flags": {"chest_pain": True}})
+        self.tool("recordTrainingPreference", {"topic": "胸口", "statement": "胸口悶", "symptom": "chest_pain"})
         from garmin_coach_loop.context_core import ContextBuildError
         with mock.patch.object(self.gateway, "_build_context", side_effect=ContextBuildError("provider unavailable")):
             applied = self.apply(prepared)
@@ -399,7 +399,7 @@ class CombinedDecisionJourneyTests(McpTestCase):
         passing half of it would be missed.
         """
         prepared = self.prepare(copy.deepcopy(WEEKLY_CHANGE))
-        self.tool("startCoachSession", {"red_flags": {"chest_pain": True}})
+        self.tool("recordTrainingPreference", {"topic": "胸口", "statement": "胸口悶", "symptom": "chest_pain"})
         before, calls = self.snapshot(self.state_dir), len(self.fake.bulk_calls)
 
         from garmin_coach_loop.context_core import ContextBuildError

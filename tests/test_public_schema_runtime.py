@@ -94,7 +94,6 @@ START_SESSION_RUNTIME = {
         "timezone",
         "available_days",
         "session_minutes",
-        "red_flags",
         "all_clear",
         "leg_fatigue",
         "soreness",
@@ -106,7 +105,6 @@ START_SESSION_RUNTIME = {
         "plan_version_held",
         "recovery_signals",
     },
-    ("red_flags",): set(RED_FLAG_FIELDS),
     ("recovery_signals",): {"source", "days"},
     ("recovery_signals", "days", "[]"): set(RECOVERY_SIGNALS_DAY_FIELDS),
 }
@@ -133,7 +131,6 @@ EXISTING_PLAN_TOP_RUNTIME = {
         "plan_id",
         "plan_version",
         "context",
-        "red_flags",
         "publish_new_workouts",
         "change_request",
     }
@@ -153,7 +150,6 @@ EXISTING_PLAN_TOP_DISPOSITIONS = {
     ("plan_id",): LOAD_BEARING,
     ("plan_version",): LOAD_BEARING,
     ("context",): LOAD_BEARING,
-    ("red_flags",): REJECTED,
     ("publish_new_workouts",): LOAD_BEARING,
     ("change_request",): LOAD_BEARING,
 }
@@ -411,14 +407,21 @@ class StartCoachSessionDispositionTests(PublicRuntimeCase):
         flags = cleared["context"]["constraints"]["red_flags"]
         self.assertEqual({name: False for name in RED_FLAG_FIELDS}, flags)
 
-    def test_a_stated_red_flag_is_carried_and_is_not_dropped(self):
-        flagged = self.session(red_flags={"pain": True})
-        self.assertIs(True, flagged["context"]["constraints"]["red_flags"]["pain"])
+    def test_red_flags_from_an_older_catalogue_are_refused_not_dropped(self):
+        refused, payload = self.invoke("startCoachSession", {"red_flags": {"pain": True}})
+        self.assertTrue(refused, payload)
+        self.assertIn("recordTrainingPreference", str(payload.get("detail") or payload))
 
-    def test_each_red_flag_name_the_schema_declares_is_load_bearing(self):
+    def test_each_symptom_name_a_note_declares_is_load_bearing(self):
+        """The note's symptom is what sets the day's red flag; no name is decoration."""
         for name in RED_FLAG_FIELDS:
             with self.subTest(flag=name):
-                payload = self.session(red_flags={name: True})
+                refused, recorded = self.invoke(
+                    "recordTrainingPreference",
+                    {"topic": name, "statement": "今天不舒服", "symptom": name},
+                )
+                self.assertFalse(refused, recorded)
+                payload = self.session()
                 self.assertIs(
                     True, payload["context"]["constraints"]["red_flags"][name]
                 )
