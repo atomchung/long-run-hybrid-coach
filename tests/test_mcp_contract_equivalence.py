@@ -47,7 +47,7 @@ class ProductContractEquivalenceTests(unittest.TestCase):
         # Git, in its own interpreter, rather than inherit this checkout's objects.
         with mock.patch.object(product_scope, "surface", side_effect=AssertionError("checkout leaked")):
             base = gate.base_surface("HEAD", "training")
-        self.assertEqual(23, len(base["tools"]))
+        self.assertEqual(22, len(base["tools"]))
         self.assertNotIn("recordBodyMeasurement", {tool["name"] for tool in base["tools"]})
 
     def test_health_override_selects_capability_without_changing_product_default(self):
