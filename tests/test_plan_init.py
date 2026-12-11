@@ -354,6 +354,32 @@ class DeclaredMinutesTests(PlanInitTestCase):
         self.assertEqual([], report["errors"])
 
 
+class StrengthMinutesPrefillTests(PlanInitTestCase):
+    def test_a_first_plans_strength_session_left_without_a_length_gets_an_hour(self):
+        strength = {
+            "sport": "strength", "scheduled_date": "2026-08-19",
+            "purpose": "全身重訓", "adaptation": "strength", "body_stress": "full",
+            "cost": "moderate", "priority": "flexible",
+            "plan": {"kind": "movement_list", "movements": [{
+                "exercise": "squat", "display_name": "深蹲", "sets": 3, "reps": 8,
+                "load_kg": None, "assist_kg": None, "load_basis": "unmeasured",
+            }]},
+            "fallback": {"action": "reduce", "description": "減少組數"},
+        }
+        plan = self.project(initialization_request(
+            sessions=[copy.deepcopy(EASY_RUN), strength, copy.deepcopy(REST_DAY)]
+        ))["plan"]
+
+        lifted = [s for s in plan["week"]["sessions"] if s["sport"] == "strength"]
+        self.assertEqual([60], [s["planned_minutes"] for s in lifted])
+
+    def test_a_first_plans_run_still_states_its_length(self):
+        run = copy.deepcopy(EASY_RUN)
+        run.pop("planned_minutes")
+        with self.assertRaises(ChangeRequestError):
+            self.project(initialization_request(sessions=[run, copy.deepcopy(REST_DAY)]))
+
+
 class StatedSymptomTests(PlanInitTestCase):
     """The explicit-symptom boundary as the validator itself takes it (issue #19).
 

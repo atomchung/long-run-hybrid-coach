@@ -38,6 +38,7 @@ import datetime as dt
 from typing import Any
 
 from .plan_change import (
+    STRENGTH_MINUTES_DEFAULT,
     ChangeRequestError,
     _Errors,
     _array,
@@ -549,6 +550,10 @@ def _evidence(value: Any, errors: _Errors | None = None) -> list[dict[str, str]]
 
 def _session(raw: Any, field: str, taken: set[str], language: str) -> dict[str, Any]:
     session_request = _object(raw, field)
+    if session_request.get("sport") == "strength" and "planned_minutes" not in session_request:
+        # A first plan has no recent sessions read yet, so the fixed hour stands in for
+        # the athlete's own figure (plan_change.strength_minutes_default).
+        session_request = {**session_request, "planned_minutes": STRENGTH_MINUTES_DEFAULT}
     _keys(session_request, field, _SESSION_REQUIRED, _SESSION_OPTIONAL)
     sport = _enum(session_request.get("sport"), f"{field}.sport", SPORTS)
     scheduled_date = _date(session_request.get("scheduled_date"), f"{field}.scheduled_date")

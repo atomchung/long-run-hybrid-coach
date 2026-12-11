@@ -456,7 +456,10 @@ _SESSION_CHANGE: dict[str, Any] = {
         "planned_minutes": {
             "type": "integer",
             "description": (
-                "Required for reduce (must be below the current value), replace and add."
+                "Required for reduce (must be below the current value), replace and add. "
+                "For strength, leave it out on add and replace: it is prefilled with "
+                "the athlete's usual strength session length, 60 when none is on record. "
+                "Never ask the athlete for it."
             ),
         },
         "plan": _SESSION_PLAN,
@@ -823,7 +826,7 @@ _FIRST_PLAN_CHANGE_REQUIREMENTS: dict[str, Any] = {
             "items": {
                 "required": [
                     "sport", "scheduled_date", "purpose", "adaptation", "body_stress",
-                    "cost", "priority", "planned_minutes", "plan", "fallback",
+                    "cost", "priority", "plan", "fallback",
                 ],
                 "properties": {"operation": {"enum": ["add"]}},
             },
