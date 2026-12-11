@@ -49,35 +49,36 @@ def _size(value: Any) -> int:
 _VALIDATION = {"status": "passed", "errors": [], "warnings": []}
 _RECONCILIATION = {"status": "read_only", "applied": [], "ambiguous": [], "unmatched_planned": []}
 
-# Measured on this fixture, plus about one percent. Raised for athlete_notes: a
-# fortnight of what the athlete said (3,185 on this fixture) moved from the `today` and
-# `recovery` groups into the core every read carries, less the validation warning that
-# no longer exists. The default first read measures 65,224, which leaves 776 characters
-# under MAX_CLIENT_RESULT_CHARACTERS.
+# Measured on this fixture, plus about two percent. What the athlete said is one
+# `athlete_notes` list in the core every read carries (a fortnight of daily notes and a
+# standing one: 1,271 on this fixture), where a day's note used to ride only `today` and
+# `recovery`. So those two reads and the default read are a little smaller than before
+# and the other groups a little larger. The default first read measures
+# 63,310.
 FIRST_READ_CEILINGS: dict[tuple[str, ...], int] = {
-    ("today",): 48_800,
-    ("week",): 49_200,
-    ("cycle",): 53_600,
-    ("strength",): 39_100,
-    ("session_detail",): 34_900,
-    ("recovery",): 34_100,
-    ("history",): 39_200,
-    ("records",): 31_100,
-    context_view.DEFAULT_READ: 65_700,
+    ("today",): 47_500,
+    ("week",): 47_800,
+    ("cycle",): 52_300,
+    ("strength",): 37_600,
+    ("session_detail",): 33_300,
+    ("recovery",): 32_500,
+    ("history",): 37_700,
+    ("records",): 29_500,
+    context_view.DEFAULT_READ: 64_800,
 }
 HELD_READ_CEILINGS: dict[tuple[str, ...], int] = {
-    ("today",): 30_300,
-    ("week",): 30_600,
-    ("cycle",): 35_000,
-    ("strength",): 20_500,
-    ("session_detail",): 16_300,
-    ("recovery",): 15_500,
-    ("history",): 27_800,
-    ("records",): 19_700,
-    context_view.DEFAULT_READ: 47_300,
+    ("today",): 28_600,
+    ("week",): 29_000,
+    ("cycle",): 33_500,
+    ("strength",): 18_700,
+    ("session_detail",): 14_500,
+    ("recovery",): 13_600,
+    ("history",): 26_200,
+    ("records",): 17_900,
+    context_view.DEFAULT_READ: 45_900,
 }
-# 93,726 measured with athlete_notes in the core (88,465 after issue #654).
-JOURNEY_CEILING = 94_500
+# 87,984 measured (88,465 after issue #654).
+JOURNEY_CEILING = 90_000
 
 
 class ResponseBudgetTests(unittest.TestCase):

@@ -186,8 +186,8 @@ FIELD_BUDGETS: dict[str, int] = {
     # with a review day until it is removed, and the last fortnight of the rest. Grows
     # with how often they say something rather than with how much they train. Set for
     # one note on each day of the fortnight beside a standing instruction, measured at
-    # 3,189 with a sentence of eighteen characters each.
-    "athlete_notes": 3_400,
+    # 1,271 with a sentence of eighteen characters each.
+    "athlete_notes": 1_400,
     # Null on this fixture -- a year of continuous training has no stop in it -- so the
     # ceiling is set from the shape rather than the mix, the same rule run_drift and
     # set_structure above follow. TRAINING_BREAKS_MAX_ROWS caps the list at six, and the
@@ -783,19 +783,15 @@ def _evidence_groups() -> dict[str, Any]:
         "athlete_notes": {
             "source": "athlete_reported",
             "notes": [{
-                "note_id": f"{offset:064x}",
+                "note_id": f"{offset:012x}",
                 "statement": "腿還是很沉，睡得不錯但起床沒什麼精神",
                 "date": (AS_OF_DATE - dt.timedelta(days=offset)).isoformat(),
-                "review_on": None,
-                "review_due": False,
-                "recorded_at": "2026-01-08T12:00:00+00:00",
             } for offset in range(14)] + [{
-                "note_id": "f" * 64,
+                "note_id": "f" * 12,
                 "statement": "跑步排在早上",
                 "date": "2026-01-08",
                 "review_on": "2026-03-01",
                 "review_due": False,
-                "recorded_at": "2026-01-08T12:00:00+00:00",
             }],
         },
         "training_history_activities": history_activities,
