@@ -1764,11 +1764,7 @@ def _validate_subjective_states(value: Any, field: str, errors: list[str]) -> No
     reading: "this is the third week of it" is a reading, and readings are the coach's
     (AGENTS.md 4, 5).
 
-    Nor is this the symptom channel. Pain, illness, chest pain, dizziness and unusual
-    symptoms travel as ``constraints.red_flags``, where an explicit true limits the day
-    deterministically. This validator does not inspect the words to work out which of the
-    two arrived -- reading prose to decide whether it was a symptom is diagnosing from
-    text, and it would fail on exactly the phrasing that mattered.
+    Read only on contexts committed before ``athlete_notes`` replaced this group.
     """
     if value is None:
         return
@@ -2285,6 +2281,7 @@ def validate_coach_context(context: dict[str, Any]) -> dict[str, Any]:
             "step_execution",
             "body_measurements",
             "reported_activities",
+            # Carried by contexts committed before athlete_notes replaced it.
             "subjective_states",
             "reported_recovery",
             "long_term_goals",
@@ -2292,7 +2289,9 @@ def validate_coach_context(context: dict[str, Any]) -> dict[str, Any]:
             # builds write the two fields below instead.
             "training_preferences",
             "training_habits",
+            # Carried by contexts committed before athlete_notes replaced it.
             "training_notes",
+            "athlete_notes",
             "weekly_training",
             "training_history",
             "training_breaks",
@@ -2442,7 +2441,6 @@ def validate_coach_context(context: dict[str, Any]) -> dict[str, Any]:
         "unavailable_days",
         "availability_source",
         "session_minutes",
-        "red_flags",
         "leg_fatigue",
         "soreness",
         "schedule_changed",
@@ -2455,7 +2453,8 @@ def validate_coach_context(context: dict[str, Any]) -> dict[str, Any]:
         "context.constraints",
         constraint_fields,
         errors,
-        optional=("week_constraints",),
+        # ``red_flags`` is what contexts committed before ``unfit_today`` carried.
+        optional=("week_constraints", "unfit_today", "red_flags"),
     )
     if constraints.get("week_constraints") is not None:
         _string_array(
@@ -2498,26 +2497,17 @@ def validate_coach_context(context: dict[str, Any]) -> dict[str, Any]:
         )
     if constraints.get("session_minutes") is not None:
         _integer(constraints.get("session_minutes"), "context.constraints.session_minutes", errors, minimum=1)
-    red_flags = _mapping(constraints.get("red_flags"), "context.constraints.red_flags", errors)
-    red_flag_fields = ("pain", "illness", "chest_pain", "dizziness", "unusual_symptoms")
-    _keys(red_flags, "context.constraints.red_flags", red_flag_fields, errors)
-    not_false: list[str] = []
-    for field in red_flag_fields:
-        value = red_flags.get(field)
-        # Checked by type, not by `in (True, False, None)`: equality coerces 1 == True
-        # and 0 == False, so an integer would read as a valid flag here while the
-        # daily safety gate tests `is True` and would not see it as a symptom.
-        if not (isinstance(value, bool) or value is None):
-            errors.append(f"context.constraints.red_flags.{field} must be true, false, or null")
-        elif value is not False:
-            not_false.append(field)
-    # One line naming every flag, not one line per flag: an athlete who stated nothing
-    # was handed the same five warnings on every read, beside an unknowns entry saying
-    # the same thing, and five identical lines read as noise rather than as a question
-    # worth asking (issue #656). Which flags is unchanged; the values are in
-    # constraints.red_flags.
-    if not_false:
-        warnings.append(f"red flag values not explicitly false: {', '.join(not_false)}")
+    if "unfit_today" in constraints and not isinstance(constraints.get("unfit_today"), bool):
+        errors.append("context.constraints.unfit_today must be true or false")
+    if "red_flags" in constraints:
+        legacy = _mapping(constraints.get("red_flags"), "context.constraints.red_flags", errors)
+        for field, value in legacy.items():
+            # Checked by type, not by `in (True, False, None)`: equality coerces 1 == True,
+            # and the daily safety gate tests `is True`.
+            if not (isinstance(value, bool) or value is None):
+                errors.append(
+                    f"context.constraints.red_flags.{field} must be true, false, or null"
+                )
     for field in ("leg_fatigue", "soreness"):
         _enum(
             constraints.get(field),
@@ -4479,7 +4469,7 @@ def _check_max_session_minutes(
 def validate_adopted_plan(
     plan: dict[str, Any],
     *,
-    red_flags: Any = None,
+    unfit_today: bool = False,
     today: dt.date | None = None,
 ) -> dict[str, Any]:
     """Ask of one plan alone what ``validate_bundle`` asks of a plan being adopted.
@@ -4506,13 +4496,11 @@ def validate_adopted_plan(
     false-positive cost is bounded by where the anchors come from: the athlete's own
     answers, in the same request that carries the sessions.
 
-    The last check from ``validate_bundle`` is the explicit-symptom boundary (#84), and
-    it needs evidence rather than a before plan: the symptoms the athlete stated in the
-    turn that authored this one. There is no context on this path to hold them -- an
+    The last check from ``validate_bundle`` is the not-fit-today boundary (#84), and it
+    needs evidence rather than a before plan: whether a note said today records that the
+    athlete is not fit to train. There is no context on this path to hold it -- an
     account with no PlanState is reported as such and no context is built for it -- so
-    the caller passes what the athlete said, with ``today`` naming their own day. Both
-    default to nothing, and nothing is unknown: a plan authored without them is validated
-    exactly as it was before this existed, never as an all-clear (issue #19).
+    the caller passes it, with ``today`` naming the athlete's own day (issue #19).
     """
     errors: list[str] = []
     warnings: list[str] = []
@@ -4528,7 +4516,7 @@ def validate_adopted_plan(
     )
     _check_declared_minutes_match_the_steps(_actionable_trained_sessions(plan), errors)
     _check_rest_days_prescribe_nothing(plan, errors)
-    _check_first_plan_symptom_boundary(plan, red_flags, today, errors)
+    _check_first_plan_symptom_boundary(plan, unfit_today, today, errors)
     return _report(errors, warnings)
 
 
@@ -4628,28 +4616,25 @@ def _ownership_backed(
     return len(same_day_actuals) == 1 and len(same_day_sessions) == 1
 
 
-def _positive_flags(red_flags: Any) -> list[str]:
-    """Every symptom one ``red_flags`` object reports as explicitly present.
+def _unfit_reasons(unfit_today: Any, legacy_red_flags: Any = None) -> list[str]:
+    """Why today is limited: ``unfit_today`` when a note said today records it.
 
-    ``is True`` by identity, never truthiness and never membership: null means the flag
-    was not assessed and an absent field means nothing was asked, and both are unknown
-    (AGENTS.md 3). Neither may trigger the boundaries below, and neither is evidence of
-    safety either -- an unassessed athlete's plan stays exactly as free as it was.
-
-    One reading for both routes, because the athlete's report is the same report whether
-    it arrives inside a context or beside the request authoring their first plan.
+    ``is True`` by identity, never truthiness. A context committed before notes carried
+    the limit names its explicitly present symptoms instead, and they still limit the day
+    that context is about.
     """
-    if not isinstance(red_flags, dict):
-        return []
-    return sorted(field for field, value in red_flags.items() if value is True)
+    reasons = ["unfit_today"] if unfit_today is True else []
+    if isinstance(legacy_red_flags, dict):
+        reasons += sorted(field for field, value in legacy_red_flags.items() if value is True)
+    return reasons
 
 
 def _positive_red_flags(context: dict[str, Any]) -> list[str]:
-    """Every symptom this context reports as explicitly present."""
+    """Why the day this context is about is limited, or nothing."""
     constraints = context.get("constraints")
-    return _positive_flags(
-        constraints.get("red_flags") if isinstance(constraints, dict) else None
-    )
+    if not isinstance(constraints, dict):
+        return []
+    return _unfit_reasons(constraints.get("unfit_today"), constraints.get("red_flags"))
 
 
 def _context_date(context: dict[str, Any]) -> dt.date | None:
@@ -4791,7 +4776,7 @@ def _check_explicit_symptom_boundary(
         # Unreadable as_of with a symptom present: fail closed rather than skip. The
         # context validator refuses this bundle for the same field anyway.
         errors.append(
-            f"explicit red flag ({reported}) cannot be applied: context.as_of does not "
+            f"not fit to train today ({reported}) cannot be applied: context.as_of does not "
             "name the day it is about"
         )
     else:
@@ -4802,7 +4787,7 @@ def _check_explicit_symptom_boundary(
                 for session in trained_today
             )
             errors.append(
-                f"explicit red flag ({reported}) limits {today.isoformat()} to rest or a "
+                f"not fit to train today ({reported}) limits {today.isoformat()} to rest or a "
                 f"human decision; this plan still trains today: {named}"
             )
 
@@ -4811,24 +4796,24 @@ def _check_explicit_symptom_boundary(
     if before_minutes is None or after_minutes is None:
         if changed:
             errors.append(
-                f"explicit red flag ({reported}) requires known planned minutes to prove "
+                f"not fit to train today ({reported}) requires known planned minutes to prove "
                 "this change adds no volume"
             )
     elif after_minutes > before_minutes:
         errors.append(
-            f"explicit red flag ({reported}) forbids adding volume: weekly planned "
+            f"not fit to train today ({reported}) forbids adding volume: weekly planned "
             f"minutes {before_minutes} -> {after_minutes}"
         )
     if _hard_count(after) > _hard_count(before):
         errors.append(
-            f"explicit red flag ({reported}) forbids adding hard sessions: "
+            f"not fit to train today ({reported}) forbids adding hard sessions: "
             f"{_hard_count(before)} -> {_hard_count(after)}"
         )
 
 
 def _check_first_plan_symptom_boundary(
     plan: dict[str, Any],
-    red_flags: Any,
+    unfit_today: Any,
     today: dt.date | None,
     errors: list[str],
 ) -> None:
@@ -4872,7 +4857,7 @@ def _check_first_plan_symptom_boundary(
     is one day, on the one path where nothing has been committed yet, against a symptom
     they stated themselves in that same conversation.
     """
-    positive = _positive_flags(red_flags)
+    positive = _unfit_reasons(unfit_today)
     if not positive:
         return
     reported = ", ".join(positive)
@@ -4881,7 +4866,7 @@ def _check_first_plan_symptom_boundary(
         # A stated symptom with no day to apply it to: fail closed, exactly as the
         # change path does for a context whose as_of cannot be read.
         errors.append(
-            f"explicit red flag ({reported}) cannot be applied: nothing names the day "
+            f"not fit to train today ({reported}) cannot be applied: nothing names the day "
             "this plan is being authored on"
         )
         return
@@ -4893,7 +4878,7 @@ def _check_first_plan_symptom_boundary(
             for session in trained_today
         )
         errors.append(
-            f"explicit red flag ({reported}) limits {today.isoformat()} to rest or a "
+            f"not fit to train today ({reported}) limits {today.isoformat()} to rest or a "
             f"human decision; this plan still trains today: {named}"
         )
 

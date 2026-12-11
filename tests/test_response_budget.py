@@ -45,40 +45,39 @@ def _size(value: Any) -> int:
     return len(json.dumps(value, ensure_ascii=False, separators=(",", ":")))
 
 
-# A real account with no red flag stated today returns this warning on every read.
-_VALIDATION = {
-    "status": "passed",
-    "errors": [],
-    "warnings": [
-        "red flag values not explicitly false: pain, illness, chest_pain, dizziness, unusual_symptoms"
-    ],
-}
+# A real account with nothing limiting today validates with no warning.
+_VALIDATION = {"status": "passed", "errors": [], "warnings": []}
 _RECONCILIATION = {"status": "read_only", "applied": [], "ambiguous": [], "unmatched_planned": []}
 
-# Measured on this fixture, plus about two percent.
+# Measured on this fixture, plus about one percent. Raised for athlete_notes: a
+# fortnight of what the athlete said (3,185 on this fixture) moved from the `today` and
+# `recovery` groups into the core every read carries, less the validation warning that
+# no longer exists. The default first read measures 65,224, which leaves 776 characters
+# under MAX_CLIENT_RESULT_CHARACTERS.
 FIRST_READ_CEILINGS: dict[tuple[str, ...], int] = {
-    ("today",): 48_000,
-    ("week",): 47_000,
-    ("cycle",): 51_500,
-    ("strength",): 36_800,
-    ("session_detail",): 32_500,
-    ("recovery",): 33_000,
-    ("history",): 36_900,
-    ("records",): 28_700,
-    context_view.DEFAULT_READ: 65_200,
+    ("today",): 48_800,
+    ("week",): 49_200,
+    ("cycle",): 53_600,
+    ("strength",): 39_100,
+    ("session_detail",): 34_900,
+    ("recovery",): 34_100,
+    ("history",): 39_200,
+    ("records",): 31_100,
+    context_view.DEFAULT_READ: 65_700,
 }
 HELD_READ_CEILINGS: dict[tuple[str, ...], int] = {
-    ("today",): 29_200,
-    ("week",): 28_200,
-    ("cycle",): 32_700,
-    ("strength",): 18_000,
-    ("session_detail",): 13_700,
-    ("recovery",): 14_200,
-    ("history",): 25_400,
-    ("records",): 17_200,
-    context_view.DEFAULT_READ: 46_400,
+    ("today",): 30_300,
+    ("week",): 30_600,
+    ("cycle",): 35_000,
+    ("strength",): 20_500,
+    ("session_detail",): 16_300,
+    ("recovery",): 15_500,
+    ("history",): 27_800,
+    ("records",): 19_700,
+    context_view.DEFAULT_READ: 47_300,
 }
-JOURNEY_CEILING = 90_300
+# 93,726 measured with athlete_notes in the core (88,465 after issue #654).
+JOURNEY_CEILING = 94_500
 
 
 class ResponseBudgetTests(unittest.TestCase):

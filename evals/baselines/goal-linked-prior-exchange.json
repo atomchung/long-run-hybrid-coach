@@ -1,7 +1,7 @@
 {
   "scenario_snapshot": "tests/fixtures/coach_session_scenarios/34_plan_week__the_first_interval_session_of_a_new_cycle.json",
   "decision_revision": "7755daecaadc97ed409c37cd3477f3155100bba0",
-  "base_response_sha256": "80e22d79ace7e8c8ffa3f120b0ea5d44341ad048c13f67fcabb4572e6b308914",
+  "base_response_sha256": "746b7d049aad2854cbb93c3ef8804e6933fb09d72c162c7cef58b0b8d0a46425",
   "session_overrides": [
     {
       "path": [
@@ -372,7 +372,6 @@
       "value": [
         "available_days_not_confirmed",
         "session_minutes_not_confirmed",
-        "red_flags_not_confirmed",
         "strength_execution: no local strength log configured; recent lift execution unverified"
       ]
     },
@@ -383,7 +382,6 @@
       "value": [
         "available_days_not_confirmed",
         "session_minutes_not_confirmed",
-        "red_flags_not_confirmed",
         "strength_execution: no local strength log configured; recent lift execution unverified"
       ]
     }

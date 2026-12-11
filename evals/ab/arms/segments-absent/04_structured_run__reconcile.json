@@ -28,7 +28,6 @@
     "unknowns": [
       "available_days_not_confirmed",
       "session_minutes_not_confirmed",
-      "red_flags_not_confirmed",
       "sleep_data_unavailable",
       "hrv_data_unavailable",
       "resting_hr_unavailable",
@@ -39,5 +38,5 @@
     ]
   },
   "scenario": "04_structured_run__reconcile",
-  "untouched_sha256": "eb6babba5c784aa84db38c854afb01f4d1d44f9293e22d89ce1e9529ba73b1de"
+  "untouched_sha256": "c2ea2329a86b0037a805d0eafa8b9f5d75f0719d658e03b83ddced572d4e3e32"
 }

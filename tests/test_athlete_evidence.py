@@ -21,9 +21,11 @@ from garmin_coach_loop.athlete_evidence import (
     ATHLETE_REPORTED_SOURCE,
     PRESCRIBED_CONFIRMED_SOURCE,
     REPORTABLE_SPORTS,
-    SUBJECTIVE_STATE_MAX_CHARS,
+    NOTE_MAX_CHARS,
+    NOTE_WINDOW_DAYS,
     AthleteEvidenceError,
     all_reported_activity_summaries,
+    athlete_notes,
     all_reported_strength_sessions,
     availability_fingerprint,
     body_measurement_series,
@@ -42,22 +44,19 @@ from garmin_coach_loop.athlete_evidence import (
     record_profile,
     record_long_term_goal,
     record_strength_report,
-    record_subjective_state,
-    record_training_preference,
+    record_athlete_note,
     reported_activity_summaries,
     reported_strength_sessions,
-    reported_subjective_states,
     resolve_settings,
     retract_activity_summary,
     retract_body_measurement,
     retract_long_term_goal,
     retract_strength_report,
-    retract_subjective_state,
-    retract_training_preference,
+    retract_athlete_note,
     settle_initialization_availability,
     stated_long_term_goals,
     training_habits,
-    training_notes,
+    unfit_stated_on,
     statement_key,
     stored_profile,
     week_start_for,
@@ -81,7 +80,7 @@ def _window(as_of: str = "2026-08-13T12:00:00+08:00"):
         timezone_name=TIMEZONE,
         available_days=[],
         session_minutes=None,
-        red_flags={},
+        unfit_today=False,
         leg_fatigue="unknown",
         soreness="unknown",
         schedule_changed=None,
@@ -2494,256 +2493,6 @@ class LongTermGoalTests(unittest.TestCase):
         )
 
 
-class TrainingNoteTests(unittest.TestCase):
-    """Issue #575: a note for a period -- a sentence under a topic, a start, a review day."""
-
-    def setUp(self):
-        self._tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self._tmp.cleanup)
-        self.state_dir = Path(self._tmp.name) / "owner"
-
-    def test_a_note_is_stored_in_the_athletes_own_words_from_today(self):
-        result = record_training_preference(
-            self.state_dir, topic="出差", statement="下週出差，只有飯店健身房",
-            timezone_name=TIMEZONE, now=NOW,
-        )
-
-        note = result["note"]
-        self.assertEqual("出差", note["topic"])
-        self.assertEqual("下週出差，只有飯店健身房", note["statement"])
-        self.assertEqual(ATHLETE_REPORTED_SOURCE, note["source"])
-        # Today in the athlete's timezone, and no review day unless one was given.
-        self.assertEqual("2026-08-13", note["starts_on"])
-        self.assertIsNone(note["review_on"])
-        self.assertEqual(
-            {"topic", "statement", "starts_on", "review_on", "recorded_at", "source"},
-            set(note),
-        )
-        # The record tool answers with every note in the shape a read carries them.
-        self.assertEqual(["出差"], [row["topic"] for row in result["training_notes"]["notes"]])
-        self.assertIn("review_due", result["training_notes"]["notes"][0])
-
-    def test_the_answer_is_the_snapshot_the_write_held(self):
-        """`note` and `training_notes` come from one snapshot, taken under the lock.
-
-        A retraction landing between the write and a second read would otherwise leave
-        `training_notes` null beside the note just written, which the declared output
-        refuses after the write has already committed. Every read after the first one
-        here sees the note gone.
-        """
-        from garmin_coach_loop import athlete_evidence as module
-
-        real = module.load_evidence
-        calls = {"count": 0}
-
-        def first_read_only(state_dir):
-            calls["count"] += 1
-            if calls["count"] == 1:
-                return real(state_dir)
-            return module.empty_evidence()
-
-        with mock.patch.object(module, "load_evidence", side_effect=first_read_only):
-            result = record_training_preference(
-                self.state_dir, topic="出差", statement="出差一週", now=NOW
-            )
-
-        self.assertEqual(
-            ["出差"], [row["topic"] for row in result["training_notes"]["notes"]]
-        )
-        self.assertEqual("出差", result["note"]["topic"])
-
-    def test_a_body_note_is_the_same_record_and_names_a_symptom_only_when_stated(self):
-        """A symptom and a condition are one kind of record; only the date gives a rule."""
-        from garmin_coach_loop.athlete_evidence import load_evidence, symptoms_stated_on
-
-        surgery = record_training_preference(
-            self.state_dir, topic="膝蓋手術", statement="上個月做了半月板手術",
-            timezone_name=TIMEZONE, now=NOW,
-        )["note"]
-        knee = record_training_preference(
-            self.state_dir, topic="膝蓋", statement="膝蓋外側有點痛", symptom="pain",
-            starts_on="2026-08-11", timezone_name=TIMEZONE, now=NOW,
-        )
-        self.assertNotIn("symptom", surgery)
-        self.assertEqual("pain", knee["note"]["symptom"])
-        rows = {row["topic"]: row for row in knee["training_notes"]["notes"]}
-        self.assertEqual("pain", rows["膝蓋"]["symptom"])
-        self.assertNotIn("symptom", rows["膝蓋手術"])
-
-        evidence = load_evidence(self.state_dir)
-        today = dt.date(2026, 8, 13)
-        # Stated today, so today is limited even though the knee started on Monday.
-        self.assertEqual({"pain"}, symptoms_stated_on(evidence, day=today, timezone_name=TIMEZONE))
-        # The next day it is context, not a limit.
-        self.assertEqual(
-            frozenset(),
-            symptoms_stated_on(evidence, day=today + dt.timedelta(days=1), timezone_name=TIMEZONE),
-        )
-
-    def test_restating_a_symptom_dates_it_to_the_day_it_is_said_again(self):
-        record_training_preference(
-            self.state_dir, topic="膝蓋", statement="膝蓋痛", symptom="pain",
-            timezone_name=TIMEZONE, now=NOW,
-        )
-        again = record_training_preference(
-            self.state_dir, topic="膝蓋", statement="膝蓋還是痛", symptom="pain",
-            timezone_name=TIMEZONE, now=NOW + dt.timedelta(days=2),
-        )["note"]
-        self.assertEqual("2026-08-15", again["starts_on"])
-        # Restated without a symptom, the athlete no longer has it now.
-        lifted = record_training_preference(
-            self.state_dir, topic="膝蓋", statement="膝蓋好了",
-            timezone_name=TIMEZONE, now=NOW + dt.timedelta(days=3),
-        )["note"]
-        self.assertNotIn("symptom", lifted)
-        self.assertEqual("2026-08-15", lifted["starts_on"])
-
-    def test_a_symptom_must_be_a_named_one_and_cannot_start_tomorrow(self):
-        for kwargs in (
-            {"symptom": "knee"},
-            {"symptom": True},
-            {"symptom": "pain", "starts_on": "2026-08-14"},
-        ):
-            with self.subTest(kwargs=kwargs), self.assertRaises(AthleteEvidenceError):
-                record_training_preference(
-                    self.state_dir, topic="膝蓋", statement="膝蓋痛",
-                    timezone_name=TIMEZONE, now=NOW, **kwargs,
-                )
-
-    def test_a_note_carries_the_days_it_was_given(self):
-        note = record_training_preference(
-            self.state_dir, topic="出差", statement="下週出差，只有飯店健身房",
-            starts_on="2026-08-17", review_on="2026-08-23", now=NOW,
-        )["note"]
-
-        self.assertEqual(("2026-08-17", "2026-08-23"), (note["starts_on"], note["review_on"]))
-
-    def test_a_date_that_is_not_one_is_refused(self):
-        for field in ("starts_on", "review_on"):
-            with self.subTest(field=field):
-                with self.assertRaises(AthleteEvidenceError):
-                    record_training_preference(
-                        self.state_dir, topic="減量", statement="這陣子少練一點", now=NOW,
-                        **{field: "next week"},
-                    )
-        self.assertEqual([], load_evidence(self.state_dir)["training_preferences"])
-
-    def test_restating_a_topic_replaces_the_note_and_keeps_its_start(self):
-        record_training_preference(
-            self.state_dir, topic="減量", statement="這陣子少練一點",
-            starts_on="2026-08-03", review_on="2026-09-01", now=NOW,
-        )
-
-        result = record_training_preference(
-            self.state_dir, topic="減量", statement="再少練兩週", now=NOW
-        )
-
-        self.assertEqual(1, len(result["training_notes"]["notes"]))
-        self.assertEqual("這陣子少練一點", result["replaced"]["statement"])
-        self.assertIsNone(result["note"]["review_on"])
-        self.assertEqual("2026-08-03", result["note"]["starts_on"])
-
-    def test_a_retry_after_the_athletes_midnight_writes_the_same_note(self):
-        """The idempotent annotation holds across a day boundary."""
-        first = record_training_preference(
-            self.state_dir, topic="出差", statement="出差一週", timezone_name=TIMEZONE, now=NOW
-        )["note"]
-        next_day = NOW + dt.timedelta(days=1)
-
-        retried = record_training_preference(
-            self.state_dir, topic="出差", statement="出差一週", timezone_name=TIMEZONE,
-            now=next_day,
-        )["note"]
-
-        self.assertEqual(
-            {key: first[key] for key in ("topic", "statement", "starts_on", "review_on")},
-            {key: retried[key] for key in ("topic", "statement", "starts_on", "review_on")},
-        )
-
-    def test_restating_an_old_preference_keeps_the_day_it_was_recorded_as_its_start(self):
-        _write_evidence(self.state_dir, {"training_preferences": [
-            {"topic": "長跑日", "statement": "習慣週日長跑",
-             "recorded_at": "2026-07-01T20:00:00Z", "source": ATHLETE_REPORTED_SOURCE}
-        ]})
-
-        note = record_training_preference(
-            self.state_dir, topic="長跑日", statement="改週六長跑", timezone_name=TIMEZONE,
-            now=NOW,
-        )["note"]
-
-        self.assertEqual("2026-07-02", note["starts_on"])
-
-    def test_a_note_is_dropped_by_being_dropped(self):
-        record_training_preference(
-            self.state_dir, topic="出差", statement="出差一週", now=NOW
-        )
-
-        result = retract_training_preference(self.state_dir, topic="出差")
-
-        self.assertEqual("出差一週", result["removed"]["statement"])
-        self.assertEqual([], result["training_preferences"])
-
-    def test_the_context_group_is_none_until_something_is_stated(self):
-        self.assertIsNone(training_notes(load_evidence(self.state_dir), as_of=NOW.date()))
-
-    def test_an_old_preference_reads_as_a_note_with_no_review_day(self):
-        """No migration: a record written before notes existed carries no dates."""
-        evidence = load_evidence(self.state_dir)
-        evidence["training_preferences"] = [
-            {"topic": "長跑日", "statement": "習慣週日長跑",
-             "recorded_at": "2026-07-01T20:00:00Z", "source": ATHLETE_REPORTED_SOURCE}
-        ]
-
-        [note] = training_notes(evidence, as_of=NOW.date(), timezone_name=TIMEZONE)["notes"]
-
-        self.assertEqual("2026-07-02", note["starts_on"])
-        self.assertIsNone(note["review_on"])
-        self.assertFalse(note["review_due"])
-
-    def test_review_due_is_its_own_review_day_and_nothing_else(self):
-        as_of = dt.date(2026, 8, 13)
-        evidence = {"training_preferences": [
-            # A review day reached.
-            {"topic": "a", "statement": "x", "starts_on": "2026-08-01",
-             "review_on": "2026-08-13", "recorded_at": "2026-08-12T00:00:00Z"},
-            # A review day ahead.
-            {"topic": "b", "statement": "x", "starts_on": "2026-08-01",
-             "review_on": "2026-08-14", "recorded_at": "2026-08-01T00:00:00Z"},
-            # No review day, recorded long ago: it stands until restated or removed.
-            {"topic": "c", "statement": "x", "starts_on": "2026-01-01",
-             "review_on": None, "recorded_at": "2026-01-01T00:00:00Z"},
-            # No review day, recorded yesterday.
-            {"topic": "d", "statement": "x", "starts_on": "2026-08-11",
-             "review_on": None, "recorded_at": "2026-08-11T00:00:00Z"},
-        ]}
-
-        notes = training_notes(evidence, as_of=as_of, timezone_name=TIMEZONE)["notes"]
-
-        self.assertEqual(
-            {"a": True, "b": False, "c": False, "d": False},
-            {note["topic"]: note["review_due"] for note in notes},
-        )
-        # Newest first, by when each was last recorded.
-        self.assertEqual(["a", "d", "b", "c"], [note["topic"] for note in notes])
-
-    def test_nothing_in_this_module_edits_a_note_from_what_was_trained(self):
-        record_training_preference(
-            self.state_dir, topic="紀錄方式", statement="重訓只記部位", now=NOW
-        )
-        for day, exercise in (("2026-08-10", "bench press"), ("2026-08-12", "squat")):
-            record_strength_report(
-                self.state_dir,
-                date=day,
-                exercise=exercise,
-                sets=[{"weight_kg": 60, "reps": 5}],
-                timezone_name=TIMEZONE,
-                now=NOW,
-            )
-
-        notes = load_evidence(self.state_dir)["training_preferences"]
-        self.assertEqual(["重訓只記部位"], [note["statement"] for note in notes])
-
-
 def _write_evidence(state_dir: Path, extra: dict[str, Any]) -> None:
     """An evidence file holding ``extra`` on top of the empty shape, written by hand."""
     evidence = load_evidence(state_dir)
@@ -2965,225 +2714,497 @@ class HabitSlotTests(unittest.TestCase):
         )
 
 
-class SubjectiveStateTests(unittest.TestCase):
-    """Issue #188: how the athlete says they feel, stored so a run of it is visible."""
+class AthleteNoteTests(unittest.TestCase):
+    """One record for everything the athlete says about themselves or their training."""
 
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
         self.state_dir = Path(self._tmp.name) / "owner"
 
-    def _record(self, **overrides: Any) -> dict[str, Any]:
-        payload: dict[str, Any] = {"note": "這幾天覺得很累"}
+    def _record(self, now: dt.datetime = NOW, **overrides: Any) -> dict[str, Any]:
+        payload: dict[str, Any] = {"statement": "下週出差，只有飯店健身房"}
         payload.update(overrides)
-        return record_subjective_state(
-            self.state_dir, timezone_name=TIMEZONE, now=NOW, **payload
+        return record_athlete_note(
+            self.state_dir, timezone_name=TIMEZONE, now=now, **payload
         )
 
-    def test_the_sentence_is_stored_verbatim_with_its_day_and_provenance(self):
+    def test_a_note_is_stored_in_the_athletes_own_words_about_today(self):
         result = self._record()
 
-        state = result["state"]
-        self.assertEqual("這幾天覺得很累", state["note"])
-        self.assertEqual(TODAY, state["date"])
-        self.assertEqual(ATHLETE_REPORTED_SOURCE, state["source"])
-        self.assertEqual("2026-08-13T04:00:00Z", state["recorded_at"])
+        note = result["note"]
+        self.assertEqual("下週出差，只有飯店健身房", note["statement"])
+        self.assertEqual(ATHLETE_REPORTED_SOURCE, note["source"])
+        # Today in the athlete's timezone, and no review day unless one was given.
+        self.assertEqual(TODAY, note["date"])
+        self.assertIsNone(note["review_on"])
+        self.assertEqual("2026-08-13T04:00:00Z", note["recorded_at"])
+        # Nothing scored, ranked or categorised on the way in, and no unfit_today
+        # unless the coach recorded it.
+        self.assertEqual(
+            {"note_id", "statement", "date", "review_on", "recorded_at", "source"},
+            set(note),
+        )
         self.assertFalse(result["idempotent_replay"])
-        self.assertIsNone(result["replaced"])
-        self.assertEqual(1, result["state_count"])
+        # The record tool answers with every note in the shape a read carries them.
+        [row] = result["athlete_notes"]["notes"]
+        self.assertEqual(note["note_id"], row["note_id"])
+        # Lean row: no review day on this note, so neither review key is carried.
+        self.assertEqual({"note_id", "statement", "date"}, set(row))
 
-    def test_nothing_is_scored_ranked_or_categorised_on_the_way_in(self):
-        """The whole reason the sentence is stored rather than a reading of it.
+    def test_the_answer_is_the_snapshot_the_write_held(self):
+        """`note` and `athlete_notes` come from one snapshot, taken under the lock.
 
-        A severity, a scale or a category here is a judgment made in the store, and it
-        would come back looking like something the athlete said (AGENTS.md 4, 5).
+        A retraction landing between the write and a second read would otherwise leave
+        `athlete_notes` null beside the note just written. Every read after the first one
+        here sees the note gone.
         """
-        state = self._record(note="完全爬不起來，超級累")["state"]
+        from garmin_coach_loop import athlete_evidence as module
+
+        real = module.load_evidence
+        calls = {"count": 0}
+
+        def first_read_only(state_dir):
+            calls["count"] += 1
+            if calls["count"] == 1:
+                return real(state_dir)
+            return module.empty_evidence()
+
+        with mock.patch.object(module, "load_evidence", side_effect=first_read_only):
+            result = self._record(statement="出差一週")
 
         self.assertEqual(
-            {"state_id", "date", "note", "recorded_at", "source"}, set(state)
+            ["出差一週"], [row["statement"] for row in result["athlete_notes"]["notes"]]
         )
+        self.assertEqual("出差一週", result["note"]["statement"])
 
-    def test_a_day_the_athlete_names_is_the_day_it_is_about(self):
-        """「昨天很累」 is an ordinary thing to say a day late."""
-        state = self._record(date="2026-08-12", note="昨天很累")["state"]
+    def test_a_note_carries_the_days_it_was_given_past_or_future(self):
+        ahead = self._record(date="2026-08-17", review_on="2026-08-23")["note"]
+        past = self._record(statement="昨天很累", date="2026-08-12")["note"]
 
-        self.assertEqual("2026-08-12", state["date"])
+        self.assertEqual(("2026-08-17", "2026-08-23"), (ahead["date"], ahead["review_on"]))
+        self.assertEqual(("2026-08-12", None), (past["date"], past["review_on"]))
 
-    def test_a_future_day_is_refused(self):
-        with self.assertRaises(AthleteEvidenceError):
-            self._record(date="2026-08-14")
-        self.assertEqual([], load_evidence(self.state_dir)["subjective_states"])
+    def test_unfit_today_is_stored_only_when_true(self):
+        tired = self._record(statement="很累", unfit_today=False)["note"]
+        knee = self._record(statement="膝蓋外側很痛，今天不想跑", unfit_today=True)["note"]
 
-    def test_restating_the_day_replaces_it_rather_than_doubling_it(self):
-        first = self._record(note="很累")
-        second = self._record(note="很累，其實是沒睡好")
+        self.assertNotIn("unfit_today", tired)
+        self.assertIs(True, knee["unfit_today"])
 
-        self.assertEqual(first["state"], second["replaced"])
-        self.assertEqual(1, second["state_count"])
-        stored = load_evidence(self.state_dir)["subjective_states"]
-        self.assertEqual(1, len(stored))
-        self.assertEqual("很累，其實是沒睡好", stored[0]["note"])
-
-    def test_the_same_sentence_sent_twice_is_stored_once_and_says_so(self):
-        first = self._record()
-        second = self._record()
+    def test_the_same_note_said_again_the_same_day_is_one_record(self):
+        first = self._record(statement="很累")
+        # Later the same local day: 17:00 in Taipei.
+        again = self._record(statement="很累", now=NOW + dt.timedelta(hours=5))
 
         self.assertFalse(first["idempotent_replay"])
-        self.assertTrue(second["idempotent_replay"])
-        self.assertEqual(first["state_id"], second["state_id"])
-        self.assertEqual(1, len(load_evidence(self.state_dir)["subjective_states"]))
+        self.assertTrue(again["idempotent_replay"])
+        self.assertEqual(first["note"], again["note"])
+        self.assertEqual(1, len(load_evidence(self.state_dir)["athlete_notes"]))
 
-    def test_another_day_is_a_second_record_not_a_replacement(self):
-        self._record()
-        other = self._record(date="2026-08-12", note="還是很沉")
+    def test_the_same_statement_the_next_day_is_a_second_note(self):
+        """A run of the same sentence is what makes a pattern visible."""
+        first = self._record(statement="很累")["note"]
+        # 01:00 the next day in Taipei: the athlete's midnight decides, not UTC's.
+        next_day = self._record(statement="很累", now=NOW + dt.timedelta(hours=13))
 
-        self.assertIsNone(other["replaced"])
-        self.assertEqual(2, other["state_count"])
+        self.assertFalse(next_day["idempotent_replay"])
+        self.assertNotEqual(first["note_id"], next_day["note"]["note_id"])
+        self.assertEqual("2026-08-14", next_day["note"]["date"])
+        self.assertEqual(2, len(load_evidence(self.state_dir)["athlete_notes"]))
 
-    def test_an_empty_or_non_string_note_is_refused(self):
-        for note in ("", "   ", None, 5, ["累"]):
-            with self.subTest(note=note):
+    def test_a_statement_that_is_not_one_is_refused(self):
+        for statement in ("", "   ", None, 5, ["累"]):
+            with self.subTest(statement=statement):
                 with self.assertRaises(AthleteEvidenceError):
-                    self._record(note=note)
+                    self._record(statement=statement)
+        self.assertEqual([], load_evidence(self.state_dir)["athlete_notes"])
 
-    def test_a_note_past_the_length_cap_is_refused_rather_than_truncated(self):
+    def test_a_statement_past_the_length_cap_is_refused_rather_than_truncated(self):
         """Half a sentence read as the whole of one is worse than a refusal."""
         with self.assertRaises(AthleteEvidenceError) as caught:
-            self._record(note="累" * (SUBJECTIVE_STATE_MAX_CHARS + 1))
+            self._record(statement="累" * (NOTE_MAX_CHARS + 1))
 
-        self.assertIn(str(SUBJECTIVE_STATE_MAX_CHARS), str(caught.exception))
-        self.assertEqual([], load_evidence(self.state_dir)["subjective_states"])
+        self.assertIn(str(NOTE_MAX_CHARS), str(caught.exception))
+        self.assertEqual([], load_evidence(self.state_dir)["athlete_notes"])
         # The boundary itself stores.
-        self._record(note="累" * SUBJECTIVE_STATE_MAX_CHARS)
-        self.assertEqual(1, len(load_evidence(self.state_dir)["subjective_states"]))
+        self._record(statement="累" * NOTE_MAX_CHARS)
+        self.assertEqual(1, len(load_evidence(self.state_dir)["athlete_notes"]))
 
-    def test_three_weeks_of_it_reads_as_three_rows_and_no_verdict(self):
-        """The pattern issue #188 exists for, and the layer it is *not* computed in."""
-        for day in ("2026-08-13", "2026-08-06", "2026-07-30"):
-            self._record(date=day, note=f"{day} 還是很累")
+    def test_a_date_that_is_not_one_is_refused(self):
+        for kwargs in (
+            {"date": "next week"},
+            {"date": 20260813},
+            {"review_on": "2026-13-01"},
+            {"review_on": "in two weeks"},
+        ):
+            with self.subTest(kwargs=kwargs):
+                with self.assertRaises(AthleteEvidenceError):
+                    self._record(**kwargs)
+        self.assertEqual([], load_evidence(self.state_dir)["athlete_notes"])
 
-        rows = reported_subjective_states(
-            load_evidence(self.state_dir), dt.date(2026, 7, 1), dt.date(2026, 8, 13)
-        )
+    def test_unfit_today_must_be_a_boolean(self):
+        for value in ("yes", 1, "true"):
+            with self.subTest(value=value):
+                with self.assertRaises(AthleteEvidenceError):
+                    self._record(unfit_today=value)
+        self.assertEqual([], load_evidence(self.state_dir)["athlete_notes"])
 
-        self.assertEqual(
-            ["2026-08-13", "2026-08-06", "2026-07-30"], [row["date"] for row in rows]
-        )
-        # Rows and dates. No run length, no count, no streak, nothing compared against a
-        # recovery reading -- "this is the third week of it" is the coach's to see.
-        self.assertEqual({"date", "note", "recorded_at"}, set(rows[0]))
+    def test_nothing_in_this_module_edits_a_note_from_what_was_trained(self):
+        self._record(statement="重訓只記部位")
+        for day, exercise in (("2026-08-10", "bench press"), ("2026-08-12", "squat")):
+            record_strength_report(
+                self.state_dir,
+                date=day,
+                exercise=exercise,
+                sets=[{"weight_kg": 60, "reps": 5}],
+                timezone_name=TIMEZONE,
+                now=NOW,
+            )
 
-    def test_a_note_outside_the_window_is_not_handed_to_the_context(self):
-        self._record(date="2026-07-01", note="那時候很累")
-
-        self.assertEqual(
-            [],
-            reported_subjective_states(
-                load_evidence(self.state_dir), dt.date(2026, 7, 31), dt.date(2026, 8, 13)
-            ),
-        )
-
-    def test_a_damaged_row_is_skipped_rather_than_failing_the_whole_build(self):
-        self._record()
-        evidence = load_evidence(self.state_dir)
-        evidence["subjective_states"].extend(
-            [{"date": "not-a-date", "note": "x"}, {"date": "2026-08-12", "note": "  "}]
-        )
-
-        rows = reported_subjective_states(
-            evidence, dt.date(2026, 8, 1), dt.date(2026, 8, 13)
-        )
-
-        self.assertEqual([TODAY], [row["date"] for row in rows])
+        notes = load_evidence(self.state_dir)["athlete_notes"]
+        self.assertEqual(["重訓只記部位"], [note["statement"] for note in notes])
 
     def test_an_evidence_file_written_before_the_container_existed_still_opens(self):
         """The precedent every optional container here set: absent reads as empty."""
         self._record()
         path = evidence_path(self.state_dir)
         stored = json.loads(path.read_text(encoding="utf-8"))
-        del stored["subjective_states"]
+        del stored["athlete_notes"]
         path.write_text(json.dumps(stored), encoding="utf-8")
 
-        self.assertEqual([], load_evidence(self.state_dir)["subjective_states"])
+        self.assertEqual([], load_evidence(self.state_dir)["athlete_notes"])
 
     def test_a_container_of_the_wrong_shape_is_an_error_not_an_empty_athlete(self):
         self._record()
         path = evidence_path(self.state_dir)
         stored = json.loads(path.read_text(encoding="utf-8"))
-        stored["subjective_states"] = "very tired"
+        stored["athlete_notes"] = "very tired"
         path.write_text(json.dumps(stored), encoding="utf-8")
 
         with self.assertRaises(StateStoreError):
             load_evidence(self.state_dir)
 
 
-class RetractSubjectiveStateTests(unittest.TestCase):
-    """Taking a day's note back rather than correcting it."""
+class AthleteNoteReadTests(unittest.TestCase):
+    """Which notes a read on a given day carries, and what each row says."""
+
+    AS_OF = dt.date(2026, 8, 13)
 
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
         self.state_dir = Path(self._tmp.name) / "owner"
 
-    def _record(self, **overrides: Any) -> dict[str, Any]:
-        payload: dict[str, Any] = {"note": "很累"}
-        payload.update(overrides)
-        return record_subjective_state(
-            self.state_dir, timezone_name=TIMEZONE, now=NOW, **payload
+    def _said_on(self, day: str, statement: str, **kwargs: Any) -> dict[str, Any]:
+        """A note said at noon in Taipei on ``day``."""
+        return record_athlete_note(
+            self.state_dir,
+            statement=statement,
+            timezone_name=TIMEZONE,
+            now=dt.datetime.fromisoformat(f"{day}T04:00:00+00:00"),
+            **kwargs,
+        )["note"]
+
+    def _read(self, as_of: dt.date | None = None) -> dict[str, Any] | None:
+        return athlete_notes(
+            load_evidence(self.state_dir),
+            as_of=as_of or self.AS_OF,
+            timezone_name=TIMEZONE,
         )
 
-    def test_the_day_is_removed_and_echoed_back(self):
-        stored = self._record()["state"]
+    def test_the_group_is_none_until_something_is_stated(self):
+        self.assertIsNone(self._read())
 
-        result = retract_subjective_state(
-            self.state_dir, timezone_name=TIMEZONE, now=NOW
+    def test_a_note_without_a_review_day_is_read_for_the_window_and_no_longer(self):
+        """The edges of NOTE_WINDOW_DAYS: as_of - 13 is in, as_of - 14 is out."""
+        self.assertEqual(14, NOTE_WINDOW_DAYS)
+        self._said_on("2026-07-30", "十四天前")
+        self._said_on("2026-07-31", "十三天前")
+        self._said_on("2026-08-13", "今天")
+
+        notes = self._read()["notes"]
+
+        self.assertEqual(["今天", "十三天前"], [row["statement"] for row in notes])
+        # Out of the read is not out of the store.
+        self.assertEqual(3, len(load_evidence(self.state_dir)["athlete_notes"]))
+
+    def test_a_note_about_an_old_day_said_inside_the_window_is_read(self):
+        """The later of the day it is about and the day it was said keeps it read."""
+        self._said_on("2026-08-10", "六月那次受傷之後就沒恢復", date="2026-06-01")
+        self._said_on("2026-07-20", "八月二十號要出差", date="2026-08-20")
+
+        notes = self._read()["notes"]
+
+        self.assertEqual(
+            {"六月那次受傷之後就沒恢復", "八月二十號要出差"},
+            {row["statement"] for row in notes},
         )
+
+    def test_a_note_with_a_review_day_stays_read_past_the_window(self):
+        self._said_on("2026-06-01", "重訓只記部位，不記重量", review_on="2026-09-01")
+        self._said_on("2026-06-02", "這陣子少練一點", review_on="2026-08-01")
+
+        rows = {row["statement"]: row for row in self._read()["notes"]}
+
+        self.assertFalse(rows["重訓只記部位，不記重量"]["review_due"])
+        self.assertTrue(rows["這陣子少練一點"]["review_due"])
+
+    def test_review_due_is_its_own_review_day_and_nothing_else(self):
+        self._said_on("2026-08-01", "a", review_on="2026-08-13")
+        self._said_on("2026-08-02", "b", review_on="2026-08-14")
+        self._said_on("2026-08-11", "c")
+
+        rows = self._read()["notes"]
+
+        self.assertEqual(
+            {"a": True, "b": False, "c": None},
+            {row["statement"]: row.get("review_due") for row in rows},
+        )
+        # A note without a review day carries neither review key.
+        c_row = next(row for row in rows if row["statement"] == "c")
+        self.assertNotIn("review_due", c_row)
+        self.assertNotIn("review_on", c_row)
+        # Newest first, by when each was said.
+        self.assertEqual(["c", "b", "a"], [row["statement"] for row in rows])
+        # And the day before the review day it is not due yet.
+        before = self._read(dt.date(2026, 8, 12))["notes"]
+        self.assertFalse(next(row for row in before if row["statement"] == "a")["review_due"])
+
+    def test_a_row_is_the_note_and_nothing_derived(self):
+        stored = self._said_on("2026-08-13", "很累")
+
+        [row] = self._read()["notes"]
+
+        self.assertEqual(
+            {"note_id", "statement", "date"},
+            set(row),
+        )
+        self.assertEqual(stored["note_id"], row["note_id"])
+        self.assertEqual(ATHLETE_REPORTED_SOURCE, self._read()["source"])
+
+    def test_unfit_today_appears_only_on_the_day_the_note_was_said(self):
+        self._said_on("2026-08-13", "膝蓋外側很痛，今天不想跑", unfit_today=True,
+                      review_on="2026-08-20")
+
+        [today] = self._read()["notes"]
+        [tomorrow] = self._read(dt.date(2026, 8, 14))["notes"]
+
+        self.assertIs(True, today["unfit_today"])
+        self.assertNotIn("unfit_today", tomorrow)
+
+    def test_unfit_today_is_true_only_on_the_day_said_in_the_athletes_timezone(self):
+        # 01:30 on 2026-08-13 in Taipei, still 2026-08-12 in UTC.
+        record_athlete_note(
+            self.state_dir,
+            statement="胸口悶，今天不練",
+            date="2026-08-11",
+            unfit_today=True,
+            timezone_name=TIMEZONE,
+            now=dt.datetime(2026, 8, 12, 17, 30, tzinfo=dt.timezone.utc),
+        )
+        evidence = load_evidence(self.state_dir)
+
+        # Said today limits today, though the note is about an earlier day.
+        self.assertTrue(unfit_stated_on(evidence, day=dt.date(2026, 8, 13), timezone_name=TIMEZONE))
+        self.assertFalse(unfit_stated_on(evidence, day=dt.date(2026, 8, 12), timezone_name=TIMEZONE))
+        self.assertFalse(unfit_stated_on(evidence, day=dt.date(2026, 8, 11), timezone_name=TIMEZONE))
+        self.assertFalse(unfit_stated_on(evidence, day=dt.date(2026, 8, 14), timezone_name=TIMEZONE))
+        # The same instant read in another timezone falls on that zone's day.
+        self.assertTrue(unfit_stated_on(evidence, day=dt.date(2026, 8, 12), timezone_name="UTC"))
+
+    def test_a_note_without_unfit_today_never_limits_a_day(self):
+        for statement in ("上個月做了半月板手術", "很累", "膝蓋外側有點痛"):
+            self._said_on("2026-08-13", statement)
+        evidence = load_evidence(self.state_dir)
+
+        self.assertFalse(unfit_stated_on(evidence, day=self.AS_OF, timezone_name=TIMEZONE))
+        for row in self._read()["notes"]:
+            self.assertNotIn("unfit_today", row)
+
+    def test_a_damaged_row_is_skipped_rather_than_failing_the_whole_read(self):
+        self._said_on("2026-08-13", "很累")
+        evidence = load_evidence(self.state_dir)
+        evidence["athlete_notes"].extend(
+            [{"statement": "沒有 id"}, {"note_id": "x", "statement": 5}]
+        )
+
+        rows = athlete_notes(evidence, as_of=self.AS_OF, timezone_name=TIMEZONE)["notes"]
+
+        self.assertEqual(["很累"], [row["statement"] for row in rows])
+
+
+class LegacyNoteTests(unittest.TestCase):
+    """The two containers notes replaced, read as notes from a file already on disk."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.state_dir = Path(self._tmp.name) / "owner"
+
+    def _legacy_file(self) -> None:
+        _write_evidence(self.state_dir, {
+            "training_preferences": [
+                {"topic": "減量", "statement": "這陣子少練一點", "starts_on": "2026-08-03",
+                 "review_on": "2026-08-24", "recorded_at": "2026-08-03T04:00:00Z",
+                 "source": ATHLETE_REPORTED_SOURCE},
+                # Written before notes carried days at all: no start and no review day.
+                {"topic": "長跑日", "statement": "習慣週日長跑",
+                 "recorded_at": "2026-07-01T04:00:00Z", "source": ATHLETE_REPORTED_SOURCE},
+                {"topic": "膝蓋", "statement": "膝蓋外側有點痛", "starts_on": "2026-08-13",
+                 "review_on": None, "symptom": "pain",
+                 "recorded_at": "2026-08-13T02:00:00Z", "source": ATHLETE_REPORTED_SOURCE},
+                # Too damaged to carry a topic: skipped, the stance every reader takes.
+                {"statement": "沒有主題", "recorded_at": "2026-08-01T04:00:00Z"},
+            ],
+            "subjective_states": [
+                {"state_id": "s1", "date": "2026-08-12", "note": "睡滿八小時還是很累",
+                 "recorded_at": "2026-08-12T13:00:00Z", "source": ATHLETE_REPORTED_SOURCE},
+                {"state_id": "s2", "date": "not-a-date", "note": "x",
+                 "recorded_at": "2026-08-12T13:00:00Z"},
+            ],
+        })
+
+    def test_legacy_records_are_read_as_notes_on_load(self):
+        self._legacy_file()
+
+        notes = {
+            note["statement"]: note
+            for note in load_evidence(self.state_dir)["athlete_notes"]
+        }
+
+        self.assertEqual(
+            {"減量: 這陣子少練一點", "長跑日: 習慣週日長跑", "膝蓋: 膝蓋外側有點痛",
+             "睡滿八小時還是很累"},
+            set(notes),
+        )
+        lighter = notes["減量: 這陣子少練一點"]
+        self.assertEqual(("2026-08-03", "2026-08-24"), (lighter["date"], lighter["review_on"]))
+        self.assertEqual("2026-08-03T04:00:00Z", lighter["recorded_at"])
+        self.assertNotIn("unfit_today", lighter)
+        # A preference with no review day is due on its own day, so it is asked about once.
+        habit = notes["長跑日: 習慣週日長跑"]
+        self.assertEqual(("2026-07-01", "2026-07-01"), (habit["date"], habit["review_on"]))
+        # A named symptom becomes unfit_today.
+        self.assertIs(True, notes["膝蓋: 膝蓋外側有點痛"]["unfit_today"])
+        # A day's note on how they felt is a note about that day, with no review.
+        felt = notes["睡滿八小時還是很累"]
+        self.assertEqual(("2026-08-12", None), (felt["date"], felt["review_on"]))
+        for note in notes.values():
+            self.assertIsInstance(note["note_id"], str)
+            self.assertEqual(ATHLETE_REPORTED_SOURCE, note["source"])
+
+    def test_a_legacy_note_reads_like_any_other(self):
+        self._legacy_file()
+        evidence = load_evidence(self.state_dir)
+
+        rows = {
+            row["statement"]: row
+            for row in athlete_notes(evidence, as_of=dt.date(2026, 8, 13), timezone_name=TIMEZONE)["notes"]
+        }
+
+        self.assertTrue(rows["長跑日: 習慣週日長跑"]["review_due"])
+        self.assertFalse(rows["減量: 這陣子少練一點"]["review_due"])
+        self.assertNotIn("review_due", rows["睡滿八小時還是很累"])
+        # The symptom was said on 2026-08-13 in Taipei, so it limits that day only.
+        self.assertIs(True, rows["膝蓋: 膝蓋外側有點痛"]["unfit_today"])
+        self.assertTrue(unfit_stated_on(evidence, day=dt.date(2026, 8, 13), timezone_name=TIMEZONE))
+        self.assertFalse(unfit_stated_on(evidence, day=dt.date(2026, 8, 14), timezone_name=TIMEZONE))
+
+    def test_the_legacy_ids_are_stable_and_the_next_write_moves_them(self):
+        self._legacy_file()
+        before = load_evidence(self.state_dir)["athlete_notes"]
+        self.assertEqual(before, load_evidence(self.state_dir)["athlete_notes"])
+
+        record_athlete_note(self.state_dir, statement="今天", timezone_name=TIMEZONE, now=NOW)
+
+        stored = json.loads(evidence_path(self.state_dir).read_text(encoding="utf-8"))
+        self.assertNotIn("training_preferences", stored)
+        self.assertNotIn("subjective_states", stored)
+        self.assertEqual(before, stored["athlete_notes"][: len(before)])
+        self.assertEqual(len(before) + 1, len(stored["athlete_notes"]))
+
+    def test_a_retracted_legacy_note_does_not_come_back(self):
+        self._legacy_file()
+        knee = next(
+            note for note in load_evidence(self.state_dir)["athlete_notes"]
+            if note["statement"].startswith("膝蓋")
+        )
+
+        result = retract_athlete_note(self.state_dir, note_id=knee["note_id"])
+
+        self.assertEqual(knee, result["removed"])
+        remaining = load_evidence(self.state_dir)["athlete_notes"]
+        self.assertNotIn(knee["note_id"], [note["note_id"] for note in remaining])
+        self.assertEqual(3, len(remaining))
+
+
+class RetractAthleteNoteTests(unittest.TestCase):
+    """Taking a note back: it no longer holds, or was never meant."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.state_dir = Path(self._tmp.name) / "owner"
+
+    def _record(self, statement: str = "很累", **kwargs: Any) -> dict[str, Any]:
+        return record_athlete_note(
+            self.state_dir, statement=statement, timezone_name=TIMEZONE, now=NOW, **kwargs
+        )["note"]
+
+    def test_the_note_is_removed_and_echoed_back(self):
+        stored = self._record()
+
+        result = retract_athlete_note(self.state_dir, note_id=stored["note_id"])
 
         self.assertTrue(result["retracted"])
         self.assertEqual(stored, result["removed"])
-        self.assertEqual(0, result["state_count"])
+        self.assertEqual(0, result["note_count"])
         self.assertIsNone(result["note"])
-        self.assertEqual([], load_evidence(self.state_dir)["subjective_states"])
+        self.assertEqual([], load_evidence(self.state_dir)["athlete_notes"])
 
-    def test_a_retraction_that_also_states_a_note_is_refused(self):
-        self._record()
+    def test_only_the_named_note_goes(self):
+        keep = self._record("膝蓋外側有點痛")
+        drop = self._record("很累")
 
-        with self.assertRaises(AthleteEvidenceError):
-            retract_subjective_state(
-                self.state_dir, note="其實還好", timezone_name=TIMEZONE, now=NOW
-            )
+        retract_athlete_note(self.state_dir, note_id=drop["note_id"])
 
-        self.assertEqual(1, len(load_evidence(self.state_dir)["subjective_states"]))
+        stored = load_evidence(self.state_dir)["athlete_notes"]
+        self.assertEqual([keep["note_id"]], [note["note_id"] for note in stored])
+
+    def test_removing_the_note_lifts_the_day_it_limited(self):
+        stored = self._record("胸口悶", unfit_today=True)
+        today = dt.date(2026, 8, 13)
+        self.assertTrue(unfit_stated_on(load_evidence(self.state_dir), day=today, timezone_name=TIMEZONE))
+
+        retract_athlete_note(self.state_dir, note_id=stored["note_id"])
+
+        self.assertFalse(unfit_stated_on(load_evidence(self.state_dir), day=today, timezone_name=TIMEZONE))
 
     def test_retracting_nothing_is_a_miss_rather_than_an_error(self):
-        result = retract_subjective_state(
-            self.state_dir, date="2026-08-11", timezone_name=TIMEZONE, now=NOW
-        )
+        self._record()
+
+        result = retract_athlete_note(self.state_dir, note_id="not-a-note")
 
         self.assertTrue(result["retracted"])
         self.assertIsNone(result["removed"])
-        self.assertIn("2026-08-11", result["note"])
+        self.assertEqual(1, result["note_count"])
+        self.assertIn("not-a-note", result["note"])
 
     def test_a_second_retraction_converges_on_that_same_miss(self):
-        self._record()
-        retract_subjective_state(self.state_dir, timezone_name=TIMEZONE, now=NOW)
+        stored = self._record()
+        retract_athlete_note(self.state_dir, note_id=stored["note_id"])
 
-        again = retract_subjective_state(self.state_dir, timezone_name=TIMEZONE, now=NOW)
+        again = retract_athlete_note(self.state_dir, note_id=stored["note_id"])
 
         self.assertTrue(again["retracted"])
         self.assertIsNone(again["removed"])
 
-    def test_only_the_named_day_goes(self):
-        self._record(date="2026-08-12", note="前一天也累")
-        self._record()
-
-        retract_subjective_state(
-            self.state_dir, date="2026-08-12", timezone_name=TIMEZONE, now=NOW
-        )
-
-        stored = load_evidence(self.state_dir)["subjective_states"]
-        self.assertEqual([TODAY], [row["date"] for row in stored])
+    def test_a_note_id_that_is_not_one_is_refused(self):
+        for note_id in ("", "   ", None, 5):
+            with self.subTest(note_id=note_id):
+                with self.assertRaises(AthleteEvidenceError):
+                    retract_athlete_note(self.state_dir, note_id=note_id)
 
 
 class StatementKeyTests(unittest.TestCase):

@@ -506,7 +506,7 @@
         "unavailable_days",
         "availability_source",
         "session_minutes",
-        "red_flags",
+        "unfit_today",
         "leg_fatigue",
         "soreness",
         "schedule_changed",
@@ -548,48 +548,9 @@
           ],
           "minimum": 1
         },
-        "red_flags": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "pain",
-            "illness",
-            "chest_pain",
-            "dizziness",
-            "unusual_symptoms"
-          ],
-          "properties": {
-            "pain": {
-              "type": [
-                "boolean",
-                "null"
-              ]
-            },
-            "illness": {
-              "type": [
-                "boolean",
-                "null"
-              ]
-            },
-            "chest_pain": {
-              "type": [
-                "boolean",
-                "null"
-              ]
-            },
-            "dizziness": {
-              "type": [
-                "boolean",
-                "null"
-              ]
-            },
-            "unusual_symptoms": {
-              "type": [
-                "boolean",
-                "null"
-              ]
-            }
-          }
+        "unfit_today": {
+          "description": "True when a note said today records that the athlete is not fit to train today. It limits this day to rest or a human decision: a change may not train today or add weekly minutes or hard sessions, and today's session is not delivered. False when no such note was said today.",
+          "type": "boolean"
         },
         "leg_fatigue": {
           "$ref": "#/$defs/subjective"
@@ -912,17 +873,6 @@
         }
       ]
     },
-    "subjective_states": {
-      "description": "What the athlete said about how they felt, day by day over the last two weeks, in their own words — or null when they have said nothing, which is the ordinary starting state. Optional so a context built before the field existed still validates. Stored as the sentence and never as a figure: a subjective feeling translated into a number is exactly what recovery_signals refuses, and this is the sentence that ban was protecting. Nothing deterministic reads these rows — no score, no run length, no comparison against the recovery readings beside them. \"This is the third week of it\" is the reading with the most value in it and it is the coach's to make. NOT the symptom channel: pain, illness, chest pain, dizziness and unusual symptoms are a training note with its symptom, which sets constraints.red_flags on the day it is stated and so limits that day deterministically rather than waiting to be read.",
-      "anyOf": [
-        {
-          "type": "null"
-        },
-        {
-          "$ref": "#/$defs/subjective_states"
-        }
-      ]
-    },
     "reported_recovery": {
       "description": "Recovery readings the athlete stated in conversation or uploaded in a file, day by day over the cycle window — or null when they have stated none, which is the ordinary starting state. Optional so a context built before the field existed still validates. Kept because nothing else keeps them: a device reading is re-read from the provider every turn, while a number the athlete typed lived only inside the context built from it and was gone by the next conversation, so \"my HRV has been in the fifties all month\" was a fact they could see and the coach could not. Beside recovery_signals and never inside it — nothing here moves coverage, freshness or a trend, and no run length, average or comparison against the device readings is computed. That reading is the coach's to make.",
       "anyOf": [
@@ -1046,14 +996,14 @@
       "description": "The athlete's habits: only what the schedule cannot tell -- the days they can train, about how much time a week, and which sports. Each slot is null until recorded, or holds its value, where it came from and when. Planning starts from them. How often each sport is trained, which day carries what, paces, loads and the sessions themselves are the schedule, read from weekly_training and cycle_sessions. Optional so a context built before the field existed still validates.",
       "$ref": "#/$defs/training_habits"
     },
-    "training_notes": {
-      "description": "Notes for a period the athlete stated -- an arrangement they plan around: a break, travel, a busy stretch, a stretch of doing less, a standing instruction about how they train or record -- respected while they stand, or null when none is on record. Optional so a context built before the field existed still validates.",
+    "athlete_notes": {
+      "description": "What the athlete said about themselves or their training -- how they felt, their body, travel, a busy stretch, a standing instruction -- newest first, or null when nothing is read. A note with a review day is read until it is removed; one without is read for 14 days. Optional so a context built before the field existed still validates.",
       "anyOf": [
         {
           "type": "null"
         },
         {
-          "$ref": "#/$defs/training_notes"
+          "$ref": "#/$defs/athlete_notes"
         }
       ]
     },
@@ -3836,7 +3786,7 @@
         }
       }
     },
-    "training_notes": {
+    "athlete_notes": {
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -3856,26 +3806,23 @@
             "type": "object",
             "additionalProperties": false,
             "required": [
-              "topic",
+              "note_id",
               "statement",
-              "starts_on",
-              "review_on",
-              "recorded_at",
-              "review_due"
+              "date"
             ],
             "properties": {
-              "topic": {
-                "description": "What the note is about, and the identity a restatement replaces.",
+              "note_id": {
+                "description": "The note's identity; retractAthleteRecord removes it by this.",
                 "type": "string",
                 "minLength": 1
               },
               "statement": {
-                "description": "The note in the athlete's own words.",
+                "description": "What the athlete said, in their own words.",
                 "type": "string",
                 "minLength": 1
               },
-              "starts_on": {
-                "description": "The day the note starts. A note recorded before notes carried dates starts on the day it was recorded.",
+              "date": {
+                "description": "The day the note is about.",
                 "type": [
                   "string",
                   "null"
@@ -3883,31 +3830,22 @@
                 "format": "date"
               },
               "review_on": {
-                "description": "The day to look at the note again, or null when none was given.",
-                "type": [
-                  "string",
-                  "null"
-                ],
+                "description": "The day to ask whether it still holds; present only on a note that has one.",
+                "type": "string",
                 "format": "date"
               },
-              "recorded_at": {
-                "description": "When the note was last stated.",
-                "type": "string",
-                "format": "date-time"
-              },
               "review_due": {
-                "description": "True when review_on is on or before this read's date. A note with no review_on is never due: it stands until restated or removed, and is read whenever a cycle is planned.",
+                "description": "Present with review_on: true when it is on or before this read's date.",
                 "type": "boolean"
               },
-              "symptom": {
-                "description": "Present only on a note the athlete stated as a symptom they had: which one. On the day it was stated it sets that day's constraints.red_flags entry true; on any later day it is context, not a limit. A note for an arrangement or a condition such as a surgery has none.",
-                "enum": [
-                  "pain",
-                  "illness",
-                  "chest_pain",
-                  "dizziness",
-                  "unusual_symptoms"
-                ]
+              "said_on": {
+                "description": "The day the athlete said it, present only when it is not the day the note is about.",
+                "type": "string",
+                "format": "date"
+              },
+              "unfit_today": {
+                "description": "Present, and true, only on a note said on this read's date recording that the athlete is not fit to train today; it sets constraints.unfit_today. On any later day the note is context, not a limit.",
+                "const": true
               }
             }
           }
@@ -4058,59 +3996,6 @@
                 "minimum": 1
               }
             ]
-          }
-        }
-      }
-    },
-    "subjective_states": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "source",
-        "window_start",
-        "window_end",
-        "states"
-      ],
-      "properties": {
-        "source": {
-          "type": "string",
-          "minLength": 1
-        },
-        "window_start": {
-          "type": "string",
-          "format": "date"
-        },
-        "window_end": {
-          "type": "string",
-          "format": "date"
-        },
-        "states": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "date",
-              "note",
-              "recorded_at"
-            ],
-            "properties": {
-              "date": {
-                "description": "The day the athlete's statement is about, which is not always the day they made it — \"昨天很累\" is an ordinary thing to say a day late.",
-                "type": "string",
-                "format": "date"
-              },
-              "note": {
-                "description": "What they said, verbatim and untranslated. Free text and unparsed on purpose: the moment this is machine-readable something starts computing with it, and a computed reading of how somebody feels is the thing this field exists instead of.",
-                "type": "string",
-                "minLength": 1
-              },
-              "recorded_at": {
-                "description": "When they said it. Age is context the coach weighs, never expiry: a statement does not stop having been made.",
-                "type": "string",
-                "format": "date-time"
-              }
-            }
           }
         }
       }

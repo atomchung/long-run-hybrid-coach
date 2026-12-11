@@ -29,7 +29,6 @@ from .context_builder import (
     build_context_with_domain,
     parse_available_days,
     parse_optional_bool,
-    parse_red_flag_overrides,
 )
 from .delivery import (
     DeliveryError,
@@ -300,8 +299,10 @@ def _add_context_arguments(parser: argparse.ArgumentParser) -> None:
         "--session-minutes", type=int, default=DEFAULT_SESSION_MINUTES,
         help="confirmed time available for one session; omit when unknown",
     )
-    parser.add_argument("--red-flag", action="append", default=[], metavar="KEY=VALUE")
-    parser.add_argument("--all-clear", action="store_true")
+    parser.add_argument(
+        "--unfit-today", action="store_true",
+        help="the athlete said they are not fit to train today",
+    )
     parser.add_argument(
         "--leg-fatigue", default="unknown", choices=["normal", "elevated", "severe", "unknown"]
     )
@@ -325,7 +326,7 @@ def _context_request(args: argparse.Namespace, timezone_name: str) -> ContextReq
         timezone_name=timezone_name,
         available_days=parse_available_days(args.available_days),
         session_minutes=args.session_minutes,
-        red_flags=parse_red_flag_overrides(args.red_flag, all_clear=args.all_clear),
+        unfit_today=args.unfit_today,
         leg_fatigue=args.leg_fatigue,
         soreness=args.soreness,
         schedule_changed=parse_optional_bool(args.schedule_changed),

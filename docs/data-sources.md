@@ -272,9 +272,9 @@ here.
 A local JSON file, `athlete-evidence.json`, beside the owner's `store.json`.
 Written by the athlete's own statements rather than by any sync: the hosted
 routes `recordAthleteProfile`, `recordAthleteAvailability`,
-`recordLongTermGoal`, `recordTrainingPreference`, `recordStrengthExecution`,
+`recordLongTermGoal`, `recordAthleteNote`, `recordStrengthExecution`,
 `confirmPrescribedStrength`, `recordBodyMeasurement`, `recordActivitySummary`,
-`recordSubjectiveState`, `confirmSessionNotTrained` and `importAthleteHistory`, the CLI
+`confirmSessionNotTrained` and `importAthleteHistory`, the CLI
 `record-profile` and `record-availability`,
 and the days named in an initialization request. Every record carries the instant
 it was recorded and one of three provenances.

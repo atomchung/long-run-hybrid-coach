@@ -87,7 +87,7 @@ CORE_FIELDS: tuple[str, ...] = (
     "recovery_trends",
     "long_term_goals",
     "training_habits",
-    "training_notes",
+    "athlete_notes",
     "evidence_expectations",
 )
 
@@ -100,7 +100,7 @@ CORE_FIELDS: tuple[str, ...] = (
 # once and making the week question ask for two groups would be a puzzle, not a saving.
 EVIDENCE_GROUPS: dict[str, tuple[str, ...]] = {
     # What to do today: what was actually trained lately, what is on the calendar, how
-    # the athlete has been sleeping and feeling, and whether recent runs held together.
+    # the athlete has been sleeping, and whether recent runs held together.
     "today": (
         "recent_actuals",
         "session_assessments",
@@ -112,7 +112,6 @@ EVIDENCE_GROUPS: dict[str, tuple[str, ...]] = {
         "step_execution",
         "current_calendar",
         "run_drift",
-        "subjective_states",
         "recovery_signals",
         # The athlete-stated half of the same reading. `recovery_signals` is what the
         # provider covered; `reported_recovery` is what they said on the days it did
@@ -175,7 +174,7 @@ EVIDENCE_GROUPS: dict[str, tuple[str, ...]] = {
     # prescribed, and whether the run drifted inside itself.
     "session_detail": ("segment_execution", "step_execution", "run_drift"),
     # Sleep, HRV and resting heart rate, from the provider and from the athlete.
-    "recovery": ("recovery_signals", "reported_recovery", "subjective_states"),
+    "recovery": ("recovery_signals", "reported_recovery"),
     # Months rather than weeks: the long evidence issue #222 asks for, delivered through
     # this mechanism rather than through a second reader.
     "history": (
@@ -515,7 +514,6 @@ _ROWS: dict[str, dict[str, Any]] = {
     "reported_recovery": {"container": "days", "dates": ("date",)},
     "body_measurements": {"container": "measurements", "dates": ("date",)},
     "reported_activities": {"container": "activities", "dates": ("date",)},
-    "subjective_states": {"container": "states", "dates": ("date",)},
     "training_history": {"container": "months", "dates": ("month",), "date_is_prefix": True},
 }
 

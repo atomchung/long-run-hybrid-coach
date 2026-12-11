@@ -34,7 +34,6 @@ from garmin_coach_loop.context_core import (
     ALL_DAYS,
     DEFAULT_SESSION_MINUTES,
     DEFAULT_TIMEZONE,
-    RED_FLAG_FIELDS,
     ContextRequest,
     assemble_context,
     coverage_entry,
@@ -183,10 +182,12 @@ FIELD_BUDGETS: dict[str, int] = {
     # reportable sport. Measured at 397 with all three slots recorded; the widest shape,
     # seven days and eight sports, is ~480. In the core, so every read pays it.
     "training_habits": 500,
-    # Notes for a period, one row each (~180 characters), newest first. Grows with how
-    # many standing notes an athlete keeps rather than with how much they train, and a
-    # note whose period is over is retracted at its review. Set for eight at once.
-    "training_notes": 1_500,
+    # What the athlete said about themselves, one row each, newest first: every note
+    # with a review day until it is removed, and the last fortnight of the rest. Grows
+    # with how often they say something rather than with how much they train. Set for
+    # one note on each day of the fortnight beside a standing instruction, measured at
+    # 3,189 with a sentence of eighteen characters each.
+    "athlete_notes": 3_400,
     # Null on this fixture -- a year of continuous training has no stop in it -- so the
     # ceiling is set from the shape rather than the mix, the same rule run_drift and
     # set_structure above follow. TRAINING_BREAKS_MAX_ROWS caps the list at six, and the
@@ -209,7 +210,6 @@ FIELD_BUDGETS: dict[str, int] = {
     # measured first and put the whole context at 66,190 against the ceiling below, which
     # is why the read is one cycle (issue #358).
     "reported_recovery": 4_300,
-    "subjective_states": 2_000,
     "current_calendar": 2_000,
     "body_measurements": 1_500,
     # The one field here that does not grow with the athlete at all: it is one row per
@@ -291,7 +291,7 @@ def _request() -> ContextRequest:
         timezone_name=DEFAULT_TIMEZONE,
         available_days=list(ALL_DAYS),
         session_minutes=DEFAULT_SESSION_MINUTES,
-        red_flags={field: False for field in RED_FLAG_FIELDS},
+        unfit_today=False,
         leg_fatigue="unknown",
         soreness="unknown",
         schedule_changed=None,
@@ -764,16 +764,6 @@ def _evidence_groups() -> dict[str, Any]:
             "window_end": AS_OF_DATE.isoformat(),
             "activities": reported,
         },
-        "subjective_states": {
-            "source": "athlete_reported",
-            "window_start": (AS_OF_DATE - dt.timedelta(days=13)).isoformat(),
-            "window_end": AS_OF_DATE.isoformat(),
-            "states": [{
-                "date": (AS_OF_DATE - dt.timedelta(days=offset)).isoformat(),
-                "note": "腿還是很沉，睡得不錯但起床沒什麼精神",
-                "recorded_at": "2026-01-08T12:00:00+00:00",
-            } for offset in range(14)],
-        },
         "long_term_goals": {
             "source": "athlete_reported",
             "goals": [{"metric": "半程馬拉松完賽時間", "target": "1:45",
@@ -790,11 +780,23 @@ def _evidence_groups() -> dict[str, Any]:
             "sports": {"value": ["running", "strength"], "basis": "athlete_stated",
                        "recorded_at": "2026-01-08T12:00:00+00:00"},
         },
-        "training_notes": {
+        "athlete_notes": {
             "source": "athlete_reported",
-            "notes": [{"topic": "跑步時段", "statement": "跑步排在早上",
-                       "starts_on": "2026-01-08", "review_on": None,
-                       "recorded_at": "2026-01-08T12:00:00+00:00", "review_due": False}],
+            "notes": [{
+                "note_id": f"{offset:064x}",
+                "statement": "腿還是很沉，睡得不錯但起床沒什麼精神",
+                "date": (AS_OF_DATE - dt.timedelta(days=offset)).isoformat(),
+                "review_on": None,
+                "review_due": False,
+                "recorded_at": "2026-01-08T12:00:00+00:00",
+            } for offset in range(14)] + [{
+                "note_id": "f" * 64,
+                "statement": "跑步排在早上",
+                "date": "2026-01-08",
+                "review_on": "2026-03-01",
+                "review_due": False,
+                "recorded_at": "2026-01-08T12:00:00+00:00",
+            }],
         },
         "training_history_activities": history_activities,
         "training_history_strength_reports": strength_sessions,

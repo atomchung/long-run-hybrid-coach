@@ -83,7 +83,6 @@ from .context_core import (
     EvidenceReader,
     DEFAULT_SESSION_MINUTES,
     DEFAULT_TIMEZONE,
-    RED_FLAG_FIELDS,
     BuildWindow,
     ContextBuildError,
     ContextRequest,
@@ -1259,23 +1258,22 @@ def _only_fields(body: dict[str, Any], allowed: tuple[str, ...]) -> None:
 def _refuse_red_flags(body: dict[str, Any]) -> None:
     """Say where a symptom goes now, rather than drop one sent to a field that is gone.
 
-    A symptom is a note on ``recordTrainingPreference`` with ``symptom`` set, stored
-    with its date; the day it is stated is limited from the store on every read and
-    every confirmation of that day. A client holding an older catalogue still sends
-    ``red_flags``, and a stated symptom silently ignored is the one failure this product
-    may not have (AGENTS.md 9), so anything stated in it is refused with where it goes.
-    An object of nulls states nothing -- a model filling every declared property sends
-    one -- and is let through.
+    A symptom is a note on ``recordAthleteNote``, with ``unfit_today`` set when the
+    athlete is not fit to train today; the day it is said is limited from the store on
+    every read and every confirmation of that day. A client holding an older catalogue
+    still sends ``red_flags``, and a stated symptom silently ignored is the one failure
+    this product may not have (AGENTS.md 9), so anything stated in it is refused with
+    where it goes. An object of nulls or falses states no symptom and is let through, as
+    is an older client's ``all_clear``: a denial is not stored.
     """
     flags = body.get("red_flags")
     if flags is None or (
-        isinstance(flags, dict) and all(value is None for value in flags.values())
+        isinstance(flags, dict) and all(value is not True for value in flags.values())
     ):
         return
     raise _invalid(
-        "red_flags is not an input: record a symptom the athlete has now with "
-        "recordTrainingPreference and its symptom field, which limits the day it is "
-        "stated; their denial of every symptom is startCoachSession's all_clear"
+        "red_flags is not an input: record what the athlete said with recordAthleteNote, "
+        "and set unfit_today when they are not fit to train today"
     )
 
 
@@ -1298,7 +1296,7 @@ def _refuse_first_plan_fields(body: dict[str, Any], allowed: tuple[str, ...]) ->
     if body.get("context") is not None:
         raise _invalid(
             "this account has no plan yet, so there is no context to pass back; omit "
-            "it; a symptom today is a note on recordTrainingPreference"
+            "it; a symptom today is a note on recordAthleteNote"
         )
     unexpected = sorted(set(body) - {*allowed, "context"})
     if unexpected:
@@ -1309,17 +1307,12 @@ def _context_request(body: dict[str, Any], *, timezone_name: str) -> ContextRequ
     """Map the athlete-input half of a session request onto the existing ContextRequest.
 
     Omission stays unknown throughout: no available day list means availability is not
-    confirmed, no red flag value means unassessed. Neither becomes a convenient default.
+    confirmed. Whether today is limited is not an input here; it is read from the notes.
 
     ``timezone_name`` is already resolved by the caller against this owner's stored
     profile, because this function has no owner to resolve it for.
     """
     _refuse_red_flags(body)
-    # Only the athlete's denial is stated here. A symptom they have is a stored note, and
-    # the caller lays the day's stated ones over this (``_current_red_flags``).
-    red_flags: dict[str, bool | None] = {
-        field: (False if body.get("all_clear") is True else None) for field in RED_FLAG_FIELDS
-    }
 
     raw_days = body.get("available_days")
     if raw_days is None:
@@ -1357,7 +1350,7 @@ def _context_request(body: dict[str, Any], *, timezone_name: str) -> ContextRequ
         timezone_name=timezone_name,
         available_days=available_days,
         session_minutes=session_minutes,
-        red_flags=red_flags,
+        unfit_today=False,
         leg_fatigue=levels["leg_fatigue"],
         soreness=levels["soreness"],
         schedule_changed=_optional_bool(body, "schedule_changed"),
@@ -2332,7 +2325,7 @@ def _delivery_view(
 STATE_READ_UNKNOWNS: tuple[str, ...] = (
     "freshness of provider evidence against Intervals -- this call made no provider "
     "request and applied no reconciliation",
-    "today's athlete-reported status (red flags, soreness, availability) -- call "
+    "today's athlete-reported status (soreness, availability) -- call "
     "startCoachSession to report it",
 )
 
@@ -2419,7 +2412,7 @@ def _request_from_context(
 ) -> ContextRequest:
     """The athlete inputs of one build, read back off the context it produced.
 
-    A confirmation carries no availability, red flags or fatigue levels -- those were
+    A confirmation carries no availability or fatigue levels -- those were
     stated on the session that built the context, and its `constraints` is the only
     record of them that outlives that call. Rebuilding from the confirmation's own body
     instead would silently answer as though the athlete had said none of it.
@@ -2430,7 +2423,6 @@ def _request_from_context(
     anything the athlete has said since.
     """
     constraints = context.get("constraints") or {}
-    stated_red_flags = constraints.get("red_flags") or {}
     from_request = constraints.get("availability_source") == "request"
     return ContextRequest(
         # Now, not the instant the preview was built: the point of this build is to read
@@ -2441,7 +2433,8 @@ def _request_from_context(
             list(constraints.get("available_days") or []) if from_request else []
         ),
         session_minutes=constraints.get("session_minutes"),
-        red_flags={field: stated_red_flags.get(field) for field in RED_FLAG_FIELDS},
+        # Read from the notes again on every build, never replayed from the context.
+        unfit_today=False,
         leg_fatigue=constraints.get("leg_fatigue") or "unknown",
         soreness=constraints.get("soreness") or "unknown",
         schedule_changed=constraints.get("schedule_changed"),
@@ -3006,12 +2999,11 @@ class CoachGateway:
         "profile_record": "recordAthleteProfile",
         "availability_record": "recordAthleteAvailability",
         "long_term_goal_record": "recordLongTermGoal",
-        "training_preference_record": "recordTrainingPreference",
+        "athlete_note_record": "recordAthleteNote",
         "strength_report": "recordStrengthExecution",
         "strength_prescribed_confirm": "confirmPrescribedStrength",
         "body_measurement_record": "recordBodyMeasurement",
         "activity_summary_record": "recordActivitySummary",
-        "subjective_state_record": "recordSubjectiveState",
         "athlete_record_retract": "retractAthleteRecord",
         "history_import": "importAthleteHistory",
     }
@@ -3035,12 +3027,11 @@ class CoachGateway:
         "profile_record": "record_athlete_profile",
         "availability_record": "record_availability",
         "long_term_goal_record": "record_long_term_goal",
-        "training_preference_record": "record_training_preference",
+        "athlete_note_record": "record_athlete_note",
         "strength_report": "record_strength_report",
         "strength_prescribed_confirm": "confirm_prescribed_strength",
         "body_measurement_record": "record_body_measurement",
         "activity_summary_record": "record_activity_summary",
-        "subjective_state_record": "record_subjective_state",
         "athlete_record_retract": "retract_athlete_record",
         "history_import": "import_athlete_history",
         "data_export": "export_owner_data",
@@ -3943,16 +3934,12 @@ class CoachGateway:
         calendar = record["effect"].get("calendar")
         return {"approval_key": _proposal_key(proposal), "prepared": calendar} if calendar is not None else None
 
-    def _current_red_flags(self, owner_id: str, bound: dict[str, Any] | None = None,
-                           *, day: str | None = None) -> dict[str, Any]:
-        """Lay the symptoms stated on ``day`` over ``bound``, read from the store.
+    def _unfit_today(self, owner_id: str, *, day: str | None = None) -> bool:
+        """Whether a note said on ``day`` records the athlete is not fit to train.
 
-        A note naming a symptom limits the day it was stated on
-        (``athlete_evidence.symptoms_stated_on``), so every read and every confirmation
-        of that day sees it -- across conversations, a redeploy and a restart, where a
-        report held in memory was lost. Nothing here clears a symptom: a true in
-        ``bound`` stays true, and an all-clear cannot erase a stated one. The existing
-        validator still decides whether an effect conflicts.
+        Read from the store (``athlete_evidence.unfit_stated_on``), so every read and
+        every confirmation of that day sees it -- across conversations, a redeploy and a
+        restart. The validator decides whether an effect conflicts with it.
         """
         state_dir = self._state_dir(owner_id)
         timezone_name = athlete_evidence.resolve_settings(state_dir)[0]
@@ -3960,12 +3947,9 @@ class CoachGateway:
             dt.date.fromisoformat(day) if day is not None
             else self._local_date(owner_id, self._now())
         )
-        stated = athlete_evidence.symptoms_stated_on(
+        return athlete_evidence.unfit_stated_on(
             athlete_evidence.load_evidence(state_dir), day=on, timezone_name=timezone_name
         )
-        result = dict(bound or {})
-        result.update({field: True for field in stated})
-        return result
 
     # -- the CoachContext a client may name instead of resending (issue #355) ---------
 
@@ -4136,9 +4120,8 @@ class CoachGateway:
         Absent is refused with the sentence that names both ways to send it. A preview
         has no proposal to read an id off, so unlike a confirmation it cannot guess
         which of an athlete's contexts the model reasoned from -- and guessing is the
-        one thing this must not do, because ``constraints.red_flags`` lives in the
-        context and a symptom stated in one session must not be judged against
-        another session's silence.
+        one thing this must not do, because each context is the evidence one
+        session read.
         """
         reference = _context_reference(body)
         if reference is None:
@@ -5423,14 +5406,6 @@ class CoachGateway:
             # A bad timezone or as_of is a malformed request, not a provider outage.
             raise _invalid(str(exc)) from exc
         recovery_signals = _client_recovery_signals(body, window)
-        # A symptom the athlete stated today answers every read of today, in this
-        # conversation or the next, from the stored note (issue #601).
-        request = replace(
-            request,
-            red_flags=self._current_red_flags(
-                owner_id, request.red_flags, day=window.as_of.date().isoformat()
-            ),
-        )
         recovery_recording: dict[str, Any] = {}
         storable_recovery = (
             [
@@ -5847,16 +5822,14 @@ class CoachGateway:
         stored_reports = evidence.get("strength_reports") or []
         stored_measurements = evidence.get("body_measurements") or []
         stored_activities = evidence.get("reported_activities") or []
-        stored_states = evidence.get("subjective_states") or []
         reports = within_window(stored_reports)
         measurements = within_window(stored_measurements)
         activities = within_window(stored_activities)
-        states = within_window(stored_states)
         # Not windowed: a long-term goal, a habit and a note are standing statements,
         # few by nature, and re-asking for one is what this view exists to stop
         # (issue #164).
         goals = evidence.get("long_term_goals") or []
-        notes = evidence.get("training_preferences") or []
+        notes = evidence.get("athlete_notes") or []
         athlete_evidence_view: dict[str, Any] | None = None
         # Whether the athlete has stated anything is asked of everything on record, not of
         # the window. Null here means the container is absent -- the contract says so in
@@ -5872,7 +5845,6 @@ class CoachGateway:
             or stored_activities
             or goals
             or notes
-            or stored_states
         ):
             athlete_evidence_view = {
                 "availability": {
@@ -5900,15 +5872,13 @@ class CoachGateway:
                 "long_term_goals": list(goals),
                 # The same two fields a session context carries.
                 "training_habits": athlete_evidence.training_habits(evidence),
-                "training_notes": athlete_evidence.training_notes(
+                # "最近睡不好" is as likely a first sentence as any of the above, and it is
+                # the one a first plan should be written knowing.
+                "athlete_notes": athlete_evidence.athlete_notes(
                     evidence,
                     as_of=window.as_of.date(),
                     timezone_name=athlete_evidence.resolve_settings(state_dir)[0],
                 ),
-                # "最近睡不好" is as likely a first sentence as any of the above, and it is
-                # the one a first plan should be written knowing. Carried whole and
-                # uninterpreted, exactly as the session context carries it.
-                "subjective_states": list(states),
             }
 
         recent_training: dict[str, Any] | None = None
@@ -6262,33 +6232,31 @@ class CoachGateway:
             ),
         }
 
-    def record_training_preference(
+    def record_athlete_note(
         self, owner_id: str, token: str, body: dict[str, Any]
     ) -> dict[str, Any]:
-        """Store one note for a period, in the athlete's own words (issues #164, #575).
+        """Store one thing the athlete said about themselves or their training.
 
-        Single-step for the same reason as every evidence route. The note carries the day
-        it starts -- today in the athlete's timezone unless given -- and the day to look
-        at it again, or none. A note about the body is the same record. Storing one
-        constrains nothing (AGENTS.md 5), with one exception carried by a date: a note
-        naming a ``symptom`` limits the day it is stated (``_current_red_flags``).
-
-        The kind and the tool keep their preference names because a client keys an
-        athlete's approval on the tool name. Restating the same topic replaces the note;
-        dropping it is ``retract_athlete_record``.
+        Single-step for the same reason as every evidence route. How they feel, their
+        body, travel, a standing instruction: one record, their sentence with the day it
+        is about and an optional review day. Storing one constrains nothing (AGENTS.md 5),
+        with one exception carried by a date: a note with ``unfit_today`` limits the day
+        it is said (``_unfit_today``). Removing one is ``retract_athlete_record``.
         """
-        _only_fields(body, ("topic", "statement", "starts_on", "review_on", "symptom"))
+        _only_fields(body, ("timezone", "statement", "date", "review_on", "unfit_today"))
         return {
             "status": "passed",
             **self._envelope(),
-            **athlete_evidence.record_training_preference(
+            **athlete_evidence.record_athlete_note(
                 self._state_dir(owner_id),
-                topic=body.get("topic"),
                 statement=body.get("statement"),
-                starts_on=body.get("starts_on"),
+                date=body.get("date"),
                 review_on=body.get("review_on"),
-                symptom=body.get("symptom"),
-                timezone_name=self._settings(owner_id)[0],
+                # Null states nothing, like an omitted field.
+                unfit_today=(
+                    False if body.get("unfit_today") is None else body.get("unfit_today")
+                ),
+                timezone_name=self._settings(owner_id, body)[0],
                 now=self._now(),
             ),
         }
@@ -6406,50 +6374,6 @@ class CoachGateway:
                 duration_minutes=body.get("duration_minutes"),
                 distance_km=body.get("distance_km"),
                 subjective_feel=body.get("subjective_feel"),
-                note=body.get("note"),
-                timezone_name=timezone_name,
-                now=now,
-            ),
-        }
-
-    def record_subjective_state(
-        self, owner_id: str, token: str, body: dict[str, Any]
-    ) -> dict[str, Any]:
-        """Store how the athlete says they feel, in their sentence (issue #188).
-
-        Single-step like every other evidence route, and deliberately inert: writing one
-        changes no plan, moves no session, and sets nothing any validator reads. What it
-        buys is that the *next* conversation can see this was the third week of it, which
-        no amount of coaching skill could recover once the statement had died with the turn
-        that carried it.
-
-        Nothing is derived from the words on the way in. The athlete's feeling is not
-        converted into a recovery figure -- ``recovery_signals`` refuses exactly that, and
-        rightly -- and it is not scored, ranked or categorised here either. The coach reads
-        the notes with their dates.
-
-        **Symptoms are not this route.** Pain, illness, chest pain, dizziness and unusual
-        symptoms belong in a training note with its ``symptom``, which limits the day it
-        is stated rather than sitting in a sentence hoping to be read
-        (AGENTS.md 9). This gateway does not inspect the note to work out which arrived:
-        reading prose to decide whether somebody described a symptom is diagnosing from
-        text, and it would be wrong precisely where being wrong costs the most. The tool
-        descriptions on both sides carry the boundary instead.
-
-        One note per day; re-sending corrects it, and the response names what that
-        displaced. To take a day's note back rather than correct it, see
-        ``retract_athlete_record``.
-        """
-        _only_fields(body, ("timezone", "date", "note"))
-        state_dir = self._state_dir(owner_id)
-        timezone_name = self._settings(owner_id, body)[0]
-        now = self._now()
-        return {
-            "status": "passed",
-            **self._envelope(),
-            **athlete_evidence.record_subjective_state(
-                state_dir,
-                date=body.get("date"),
                 note=body.get("note"),
                 timezone_name=timezone_name,
                 now=now,
@@ -6602,7 +6526,7 @@ class CoachGateway:
         ``measurement_count``, ``activity_count``, ``state_count``, ``reading_count`` --
         read back here under one name, ``record_count``, so a caller holds one response
         contract across every ``kind``. ``on_record_that_day`` is null for
-        body_measurement, subjective_state and recovery_reading: keyed by date alone,
+        body_measurement and recovery_reading: keyed by date alone,
         they have no second name to have gotten wrong.
 
         ``retracted`` is not always true. An upload can leave two sessions of one sport on
@@ -6618,12 +6542,11 @@ class CoachGateway:
         record was deleted" will report a retraction of something the athlete never
         stored.
 
-        A long-term goal and a training preference retract through here too, for the
-        reason the other three do: taking a statement back is one act with one contract,
-        and a second retraction tool would be a second place to look for it. They are
-        keyed by their own name rather than by a day -- a goal stands until it is dropped,
-        so there is no date to name -- and ``on_record_that_day`` is null for both while
-        ``note`` names what is on record when a name misses.
+        A long-term goal and an athlete note retract through here too, for the reason the
+        other three do: taking a statement back is one act with one contract, and a
+        second retraction tool would be a second place to look for it. A goal is keyed by
+        its metric and a note by its ``note_id``, neither by a day, so
+        ``on_record_that_day`` is null for both.
         """
         kind = body.get("kind")
         if kind == "strength_execution":
@@ -6632,21 +6555,19 @@ class CoachGateway:
             _only_fields(body, ("timezone", "date", "kind", "sport", "started_at"))
         elif kind == "body_measurement":
             _only_fields(body, ("timezone", "date", "kind"))
-        elif kind == "subjective_state":
-            _only_fields(body, ("timezone", "date", "kind"))
         elif kind == "recovery_reading":
             _only_fields(body, ("timezone", "date", "kind"))
         elif kind == "long_term_goal":
             _only_fields(body, ("kind", "metric"))
-        elif kind == "training_preference":
-            _only_fields(body, ("kind", "topic"))
+        elif kind == "athlete_note":
+            _only_fields(body, ("kind", "note_id"))
         elif kind == "session_not_trained":
             _only_fields(body, ("kind", "session_id"))
         else:
             raise _invalid(
                 "kind must be one of strength_execution, body_measurement, "
-                "activity_summary, subjective_state, recovery_reading, long_term_goal, "
-                f"training_preference, session_not_trained, found {kind!r}"
+                "activity_summary, recovery_reading, long_term_goal, athlete_note, "
+                f"session_not_trained, found {kind!r}"
             )
         if kind == "session_not_trained":
             # Keyed by the session rather than by a day, and scoped to the plan that
@@ -6668,14 +6589,14 @@ class CoachGateway:
                 "retracted": result["retracted"],
                 "removed": result["removed"],
                 "record_count": result["outcome_count"],
-                # Null, like long_term_goal and training_preference and for their reason:
+                # Null, like long_term_goal and athlete_note and for their reason:
                 # this kind is keyed by a session rather than by a day, so there is no
                 # "that day" to hold other records. What is still on record rides `note`.
                 "on_record_that_day": None,
                 "candidates": [],
                 "note": result["note"],
             }
-        if kind in ("long_term_goal", "training_preference"):
+        if kind in ("long_term_goal", "athlete_note"):
             # No timezone and no instant: both are keyed by name rather than by a day,
             # and a removal stamps nothing. Reaching for the athlete's "today" here would
             # read a setting this operation has no use for.
@@ -6686,10 +6607,10 @@ class CoachGateway:
                 )
                 record_count = len(result["long_term_goals"])
             else:
-                result = athlete_evidence.retract_training_preference(
-                    state_dir, topic=body.get("topic")
+                result = athlete_evidence.retract_athlete_note(
+                    state_dir, note_id=body.get("note_id")
                 )
-                record_count = len(result["training_preferences"])
+                record_count = result["note_count"]
             return {
                 "status": "passed",
                 **self._envelope(),
@@ -6738,18 +6659,6 @@ class CoachGateway:
             )
             record_count = result["reading_count"]
             on_record_that_day = None
-        elif kind == "subjective_state":
-            # Keyed by date alone, like a body measurement and for the same reason: one
-            # note per day, so there is no second name to have gotten wrong, and nothing
-            # else on record that day for the response to name.
-            result = athlete_evidence.retract_subjective_state(
-                state_dir,
-                date=body.get("date"),
-                timezone_name=timezone_name,
-                now=now,
-            )
-            record_count = result["state_count"]
-            on_record_that_day = None
         else:
             result = athlete_evidence.retract_body_measurement(
                 state_dir,
@@ -6778,7 +6687,7 @@ class CoachGateway:
         The gap, exactly: a planned session nothing ever attached to reads ``planned``
         indefinitely, and an athlete who says so in conversation had no way to put it on
         the record. ``confirmActivityMatch`` needs an activity and a pair already sitting
-        in ``reconciliation.ambiguous``; ``recordSubjectiveState`` stores a sentence
+        in ``reconciliation.ambiguous``; ``recordAthleteNote`` stores a sentence
         nothing fires on. So the one source that can tell "did not train" apart from "the
         watch missed it" -- issue #30 Part B's whole subject -- could speak and not be
         heard.
@@ -7104,20 +7013,20 @@ class CoachGateway:
         _refuse_red_flags(body)
         _refuse_first_plan_fields(body, self.FIRST_PLAN_FIELDS)
         # The change-only fields are ignored on a first plan, and one of their values is a
-        # stated symptom. Ignoring it with no symptom note stated today would lose it
-        # without notice, and that note is what limits today (AGENTS.md 9), so it is
-        # refused here with where it belongs.
+        # stated symptom. Ignoring it with no note limiting today would lose it without
+        # notice, and that note is what limits today (AGENTS.md 9), so it is refused here
+        # with where it belongs.
         change = body.get("change_request")
         reasons = change.get("reason_codes") if isinstance(change, dict) else None
         if (
             isinstance(reasons, list)
             and "pain_or_illness_flag" in reasons
-            and not any(value is True for value in self._current_red_flags(owner_id).values())
+            and not self._unfit_today(owner_id)
         ):
             raise _invalid(
-                "change_request.reason_codes names pain_or_illness_flag, and no symptom is "
-                "on record for today; record it with recordTrainingPreference and its "
-                "symptom field first, which limits today"
+                "change_request.reason_codes names pain_or_illness_flag, and no note limits "
+                "today; record what the athlete said with recordAthleteNote and "
+                "unfit_today first"
             )
         translated = {
             "initialization_request": self._initialization_from_change(_object_field(body, "change_request")),
@@ -7273,7 +7182,7 @@ class CoachGateway:
     def _complete_calendar(self, owner_id: str, token: str, plan: dict[str, Any],
                            confirmed: dict[str, Any] | None, response: dict[str, Any],
                            context: dict[str, Any] | None = None,
-                           red_flags: dict[str, Any] | None = None,
+                           unfit_today: bool = False,
                            *, account: dict[str, Any] | None) -> dict[str, Any]:
         """Retry or run the confirmed effects, and name the calendar they reached.
 
@@ -7287,12 +7196,9 @@ class CoachGateway:
             return response
         if context is None:
             context, _, _ = self._reread_evidence(owner_id, token, None)
-        if red_flags:
+        if unfit_today:
             context = copy.deepcopy(context or {})
-            current_flags = context.setdefault("constraints", {}).setdefault("red_flags", {})
-            # An earlier all-clear cannot erase a positive report read for this retry.
-            current_flags.update({key: value for key, value in red_flags.items()
-                                  if current_flags.get(key) is not True})
+            context.setdefault("constraints", {})["unfit_today"] = True
         now = self._instant()
         result = apply_decision_delivery(
             self._state_dir(owner_id), plan, confirmed["prepared"],
@@ -7323,7 +7229,7 @@ class CoachGateway:
             if warnings:
                 response["warnings"] = warnings
         return self._complete_calendar(owner_id, token, stored["plan"], stored["confirmed_delivery"], response,
-                                       red_flags=self._current_red_flags(owner_id),
+                                       unfit_today=self._unfit_today(owner_id),
                                        account=self._replayed_calendar_account(owner_id, token))
 
     def prepare_initialization(
@@ -7352,8 +7258,9 @@ class CoachGateway:
             athlete_evidence.load_evidence(state_dir)
         )
         issued_at = self._instant()
-        body = {**body, "red_flags": self._current_red_flags(owner_id, body.get("red_flags"),
-                    day=self._local_date(owner_id, issued_at).isoformat())}
+        unfit_today = self._unfit_today(
+            owner_id, day=self._local_date(owner_id, issued_at).isoformat()
+        )
         projection = project_initialization_request(
             request,
             issued_at=issued_at,
@@ -7365,7 +7272,7 @@ class CoachGateway:
         plan = projection["plan"]
         validation = self._validate_initial_plan(
             plan,
-            red_flags=body.get("red_flags"),
+            unfit_today=unfit_today,
             today=self._local_date(owner_id, issued_at),
         )
         calendar = self._prepare_calendar(owner_id, token, None, plan, body, issued_at)
@@ -7378,9 +7285,9 @@ class CoachGateway:
             claims["delivery_hash"] = canonical_hash(calendar)
         effect = {"plan": plan, **({"calendar": calendar} if calendar is not None else {})}
         issued = self._prepare_transaction(owner_id, claims=claims, effect=effect,
-            preview=projection["preview"], validation={"red_flags": body.get("red_flags"),
+            preview=projection["preview"], validation={"unfit_today": unfit_today,
                 "today": self._local_date(owner_id, issued_at).isoformat()},
-            recovery_inputs={"initialization_request": request, "red_flags": body.get("red_flags"),
+            recovery_inputs={"initialization_request": request,
                              "publish_new_workouts": publish}, confirmation_required=True, now=issued_at)
         if calendar is not None:
             self._name_calendar_account(owner_id, token, projection["preview"])
@@ -7461,8 +7368,13 @@ class CoachGateway:
             raise self._superseded_initialization(owner_id, token, record["recovery_inputs"])
         plan = record["effect"]["plan"]
         metadata = record["validation"]
-        red_flags = self._current_red_flags(owner_id, metadata.get("red_flags"), day=metadata["today"])
-        validation = self._validate_initial_plan(plan, red_flags=red_flags,
+        # ``red_flags`` is what a preview issued before ``unfit_today`` bound.
+        unfit_today = (
+            metadata.get("unfit_today") is True
+            or any(value is True for value in (metadata.get("red_flags") or {}).values())
+            or self._unfit_today(owner_id, day=metadata["today"])
+        )
+        validation = self._validate_initial_plan(plan, unfit_today=unfit_today,
                                                  today=dt.date.fromisoformat(metadata["today"]))
         confirmed_delivery = self._transaction_calendar(proposal, record)
         account = self._calendar_account_for_apply(owner_id, token, confirmed_delivery)
@@ -7483,7 +7395,7 @@ class CoachGateway:
         if not response["warnings"]:
             response.pop("warnings")
         return self._complete_calendar(owner_id, token, plan, confirmed_delivery, response,
-                                       red_flags=red_flags, account=account)
+                                       unfit_today=unfit_today, account=account)
 
     @staticmethod
     def _initialization_availability_days(request: dict[str, Any]) -> list[Any] | None:
@@ -7603,7 +7515,7 @@ class CoachGateway:
     def _validate_initial_plan(
         plan: dict[str, Any],
         *,
-        red_flags: Any = None,
+        unfit_today: bool = False,
         today: dt.date | None = None,
     ) -> dict[str, Any]:
         """The same validators every other path uses, applied to a plan with no history.
@@ -7620,7 +7532,7 @@ class CoachGateway:
         Unknown optional evidence supplies no positive safety signal or new denial.
         """
         structure = validate_plan_state(plan)
-        adopted = validate_adopted_plan(plan, red_flags=red_flags, today=today)
+        adopted = validate_adopted_plan(plan, unfit_today=unfit_today, today=today)
         errors = list(structure.get("errors") or []) + list(adopted.get("errors") or [])
         warnings = list(structure.get("warnings") or []) + list(adopted.get("warnings") or [])
         if plan.get("version") != 1:
@@ -7821,7 +7733,6 @@ class CoachGateway:
                 signals, dropped = _carried_recovery_signals(
                     bound_context, build_window(request, now)
                 )
-            request = replace(request, red_flags=self._current_red_flags(owner_id, request.red_flags))
             report, _ = self._build_context(
                 request,
                 self._state_dir(owner_id),
@@ -7975,11 +7886,11 @@ class CoachGateway:
                 moved=_moved_evidence(context, fresh), reason="the evidence has moved since this preview")
         before = current["current_plan"]
         after, event = record["effect"]["after_plan"], record["effect"]["decision_event"]
-        # New explicit symptoms still reach validation even when an optional provider
-        # read failed. The frozen context remains the original receipt binding.
+        # A note said today that limits today still reaches validation even when an
+        # optional provider read failed. The frozen context remains the receipt binding.
         validation_context = copy.deepcopy(context)
-        validation_context.setdefault("constraints", {})["red_flags"] = self._current_red_flags(
-            owner_id, (context.get("constraints") or {}).get("red_flags"))
+        if self._unfit_today(owner_id):
+            validation_context.setdefault("constraints", {})["unfit_today"] = True
         validation = validate_bundle(validation_context, before, after, event)
         if validation["status"] != "passed":
             raise GatewayError(HTTPStatus.UNPROCESSABLE_ENTITY, "validation_failed",

@@ -220,7 +220,7 @@ class OutputContractCase(McpTestCase):
         return structured
 
     def prepare_delivery(self, session_ids: list[str]) -> dict[str, Any]:
-        current = self.checked("startCoachSession", {"all_clear": True})
+        current = self.checked("startCoachSession", {})
         return self.checked(
             "prepareWorkoutDelivery",
             {
@@ -235,7 +235,7 @@ class EveryToolMeetsTheContractTests(OutputContractCase):
     """Each of the 22 tools, exercised for real, held to conformity and projection."""
 
     def test_the_session_state_and_permissions_reads(self):
-        self.checked("startCoachSession", {"all_clear": True})
+        self.checked("startCoachSession", {})
         self.checked("getCoachState")
         self.checked("inspectIntervalsPermissions")
 
@@ -247,8 +247,8 @@ class EveryToolMeetsTheContractTests(OutputContractCase):
             {"metric": "half marathon", "target": "sub 2:00", "target_date": "2026-12-31"},
         )
         self.checked(
-            "recordTrainingPreference",
-            {"topic": "long run day", "statement": "long runs feel best on Saturday"},
+            "recordAthleteNote",
+            {"statement": "long runs feel best on Saturday"},
         )
         self.checked(
             "recordStrengthExecution",
@@ -258,7 +258,7 @@ class EveryToolMeetsTheContractTests(OutputContractCase):
         self.checked(
             "recordActivitySummary", {"sport": "running", "duration_minutes": 40}
         )
-        self.checked("recordSubjectiveState", {"note": "這幾天覺得很累"})
+        self.checked("recordAthleteNote", {"statement": "這幾天覺得很累", "unfit_today": False})
         replaced = self.checked("recordBodyMeasurement", {"weight_kg": 72.3})
         # The displaced row survives the projection -- what was said is coaching
         # evidence; only the store's content hash stays behind.
@@ -275,10 +275,13 @@ class EveryToolMeetsTheContractTests(OutputContractCase):
             },
         )
         self.assertEqual(1, imported["counts"]["added"])
-        self.checked("recordSubjectiveState", {"note": "record to take back"})
-        retracted = self.checked("retractAthleteRecord", {"kind": "subjective_state"})
+        noted = self.checked("recordAthleteNote", {"statement": "record to take back"})
+        retracted = self.checked(
+            "retractAthleteRecord",
+            {"kind": "athlete_note", "note_id": noted["note"]["note_id"]},
+        )
         self.assertTrue(retracted["retracted"])
-        self.assertEqual("record to take back", retracted["removed"]["note"])
+        self.assertEqual("record to take back", retracted["removed"]["statement"])
 
     def test_the_prescribed_strength_confirmation(self):
         confirmed = self.checked(
@@ -287,7 +290,7 @@ class EveryToolMeetsTheContractTests(OutputContractCase):
         self.assertTrue(confirmed["movements"])
 
     def test_the_decision_pair_runs_on_projected_payloads_alone(self):
-        session = self.checked("startCoachSession", {"all_clear": True})
+        session = self.checked("startCoachSession", {})
         shared = {
             "plan_id": session["plan_state"]["plan_id"],
             "plan_version": session["plan_state"]["plan_version"],
@@ -414,9 +417,10 @@ class EveryToolMeetsTheContractTests(OutputContractCase):
             "recordActivitySummary", {"sport": "running", "duration_minutes": 45}
         )
         self.assertIsNotNone(activity["replaced"])
-        self.checked("recordSubjectiveState", {"note": "有點累"})
-        state = self.checked("recordSubjectiveState", {"note": "其實還好"})
-        self.assertIsNotNone(state["replaced"])
+        # `note.note_id`: the id a retraction names, projected with a real value.
+        note = self.checked("recordAthleteNote", {"statement": "有點累"})
+        self.assertTrue(note["note"]["note_id"])
+        self.assertNotIn("recorded_at", note["note"])
 
         # `movements[*].replaced`: confirming a session the athlete already reported
         # movement by movement displaces their own report.
@@ -448,10 +452,12 @@ class EveryToolMeetsTheContractTests(OutputContractCase):
             "retractAthleteRecord", {"kind": "activity_summary", "sport": "running"}
         )
         self.assertIsNotNone(removed_activity["removed"])
-        removed_state = self.checked(
-            "retractAthleteRecord", {"kind": "subjective_state"}
+        removed_note = self.checked(
+            "retractAthleteRecord",
+            {"kind": "athlete_note", "note_id": note["note"]["note_id"]},
         )
-        self.assertIsNotNone(removed_state["removed"])
+        self.assertIsNotNone(removed_note["removed"])
+        self.assertEqual(note["note"]["note_id"], removed_note["removed"]["note_id"])
 
     def test_the_account_lifecycle_tool_serves_its_record_whole(self):
         self.checked("recordBodyMeasurement", {"weight_kg": 72.5})
@@ -517,7 +523,7 @@ class ColdStartProjectionTests(OutputContractCase):
         self.checked(
             "recordActivitySummary", {"sport": "running", "duration_minutes": 40}
         )
-        self.checked("recordSubjectiveState", {"note": "最近睡不好"})
+        self.checked("recordAthleteNote", {"statement": "最近睡不好"})
         self.checked(
             "recordLongTermGoal", {"metric": "body weight", "target": "80 kg"}
         )
@@ -539,7 +545,7 @@ class ColdStartProjectionTests(OutputContractCase):
             }
         ]
 
-        session = self.checked("startCoachSession", {"all_clear": True})
+        session = self.checked("startCoachSession", {})
         # The state read walks the same no-plan branch; `checked` holds both to their
         # declared schemas, which is what caught these branches serving null where the
         # schema once said object.
@@ -552,7 +558,7 @@ class ColdStartProjectionTests(OutputContractCase):
         self.assertEqual("bench press", evidence["strength_reports"][0]["exercise"])
         self.assertEqual(72.5, evidence["body_measurements"][0]["weight_kg"])
         self.assertEqual("running", evidence["reported_activities"][0]["sport"])
-        self.assertEqual("最近睡不好", evidence["subjective_states"][0]["note"])
+        self.assertEqual("最近睡不好", evidence["athlete_notes"]["notes"][0]["statement"])
         self.assertEqual("body weight", evidence["long_term_goals"][0]["metric"])
         self.assertEqual(
             ["mon", "wed", "sat"],
@@ -579,7 +585,7 @@ class ColdStartProjectionTests(OutputContractCase):
         fake provider at its default empty activity list, so this is the ordinary first
         call of an athlete whose Intervals account has nothing in it yet.
         """
-        session = self.checked("startCoachSession", {"all_clear": True})
+        session = self.checked("startCoachSession", {})
 
         self.assertEqual("no_plan_state", session["status"])
         observations = session["pre_plan_observations"]
@@ -608,7 +614,7 @@ class ColdStartProjectionTests(OutputContractCase):
             }
         ]
         status, whole_session = self.route(
-            "session", body={"read": "all", "all_clear": True}, token=TOKEN_A
+            "session", body={"read": "all"}, token=TOKEN_A
         )
         self.assertEqual(200, status, whole_session)
         self.assertEqual("no_plan_state", whole_session["status"])
@@ -634,7 +640,7 @@ class ProjectionAgainstTheWholePayloadTests(OutputContractCase):
             {'proposal': prepared["proposal"], 'confirmed': True},
         )
         status, whole_session = self.route(
-            "session", body={"read": "all", "all_clear": True}, token=TOKEN_B
+            "session", body={"read": "all"}, token=TOKEN_B
         )
         self.assertEqual(200, status, whole_session)
         status, whole_prepared = self.route(
@@ -669,23 +675,18 @@ class ProjectionAgainstTheWholePayloadTests(OutputContractCase):
         )
 
     def test_a_record_echo_differs_from_the_whole_payload_only_by_the_store_hash(self):
-        mcp_state = self.checked("recordSubjectiveState", {"note": "累"})
-        status, whole_state = self.route(
-            "subjective_state_record",
-            body={"note": "累"},
+        mcp_note = self.checked("recordAthleteNote", {"statement": "累"})
+        status, whole_note = self.route(
+            "athlete_note_record",
+            body={"statement": "累"},
             token=TOKEN_A,
         )
-        self.assertEqual(200, status, whole_state)
-        self.assertTrue(whole_state["idempotent_replay"])
-        self.assertIn("state_id", whole_state["state"])
-        self.assertIn("recorded_at", whole_state["state"])
+        self.assertEqual(200, status, whole_note)
+        self.assertTrue(whole_note["idempotent_replay"])
+        self.assertIn("recorded_at", whole_note["note"])
         self.assertEqual(
-            {
-                k: v
-                for k, v in whole_state["state"].items()
-                if k not in ("state_id", "recorded_at")
-            },
-            mcp_state["state"],
+            {k: v for k, v in whole_note["note"].items() if k not in ("recorded_at", "source")},
+            mcp_note["note"],
         )
 
     def test_a_refusal_is_projected_but_still_the_gateways_own_refusal(self):

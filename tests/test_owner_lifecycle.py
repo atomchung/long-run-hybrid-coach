@@ -701,8 +701,8 @@ class SharedVolumeLowWaterTests(OwnerDataTestCase):
         # one. Neither athlete filled it on their own; both are told the same thing.
         with self.volume(free_bytes=self.NEARLY_FULL):
             status, payload = self.route(
-                "subjective_state_record",
-                body={"note": "腿有點酸"},
+                "athlete_note_record",
+                body={"statement": "腿有點酸"},
                 token=TOKEN_B,
             )
 

@@ -105,8 +105,7 @@
         "reported_activities",
         "long_term_goals",
         "training_habits",
-        "training_notes",
-        "subjective_states"
+        "athlete_notes"
       ],
       "properties": {
         "window_start": {
@@ -152,22 +151,16 @@
           "description": "The athlete's habits -- days, weekly time, sports -- each slot null until recorded. The same field a session context carries, without the write instants.",
           "$ref": "#/$defs/training_habits"
         },
-        "training_notes": {
-          "description": "Notes for a period the athlete stated, newest first, or null when none is on record.",
+        "athlete_notes": {
+          "description": "What the athlete said about themselves or their training, newest first, or null when nothing is read.",
           "anyOf": [
             {
               "type": "null"
             },
             {
-              "$ref": "#/$defs/training_notes"
+              "$ref": "#/$defs/athlete_notes"
             }
           ]
-        },
-        "subjective_states": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/subjective_state"
-          }
         }
       }
     },
@@ -783,7 +776,7 @@
         }
       }
     },
-    "training_notes": {
+    "athlete_notes": {
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -803,25 +796,23 @@
             "type": "object",
             "additionalProperties": false,
             "required": [
-              "topic",
+              "note_id",
               "statement",
-              "starts_on",
-              "review_on",
-              "review_due"
+              "date"
             ],
             "properties": {
-              "topic": {
-                "description": "What the note is about, and the identity a restatement replaces.",
+              "note_id": {
+                "description": "The note's identity; retractAthleteRecord removes it by this.",
                 "type": "string",
                 "minLength": 1
               },
               "statement": {
-                "description": "The note in the athlete's own words.",
+                "description": "What the athlete said, in their own words.",
                 "type": "string",
                 "minLength": 1
               },
-              "starts_on": {
-                "description": "The day the note starts. A note recorded before notes carried dates starts on the day it was recorded.",
+              "date": {
+                "description": "The day the note is about.",
                 "type": [
                   "string",
                   "null"
@@ -829,67 +820,25 @@
                 "format": "date"
               },
               "review_on": {
-                "description": "The day to look at the note again, or null when none was given.",
-                "type": [
-                  "string",
-                  "null"
-                ],
+                "description": "The day to ask whether it still holds; present only on a note that has one.",
+                "type": "string",
                 "format": "date"
               },
-              "recorded_at": {
-                "description": "When the note was last stated.",
-                "type": "string",
-                "format": "date-time"
-              },
               "review_due": {
-                "description": "True when review_on is on or before this read's date. A note with no review_on is never due: it stands until restated or removed, and is read whenever a cycle is planned.",
+                "description": "Present with review_on: true when it is on or before this read's date.",
                 "type": "boolean"
               },
-              "symptom": {
-                "description": "Present only on a note the athlete stated as a symptom they had: which one. On the day it was stated it sets that day's constraints.red_flags entry true; on any later day it is context, not a limit. A note for an arrangement or a condition such as a surgery has none.",
-                "enum": [
-                  "pain",
-                  "illness",
-                  "chest_pain",
-                  "dizziness",
-                  "unusual_symptoms"
-                ]
+              "said_on": {
+                "description": "The day the athlete said it, present only when it is not the day the note is about.",
+                "type": "string",
+                "format": "date"
+              },
+              "unfit_today": {
+                "description": "Present, and true, only on a note said on this read's date recording that the athlete is not fit to train today; it sets constraints.unfit_today. On any later day the note is context, not a limit.",
+                "const": true
               }
             }
           }
-        }
-      }
-    },
-    "subjective_state": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "date",
-        "note",
-        "source"
-      ],
-      "properties": {
-        "state_id": {
-          "type": "string",
-          "minLength": 1
-        },
-        "date": {
-          "description": "The day the statement is about, which is not always the day it was made.",
-          "type": "string",
-          "format": "date"
-        },
-        "note": {
-          "description": "What they said, verbatim and untranslated. There is no scale, category or severity beside it, because each would be a reading of the sentence made here rather than by the coach. This is not the symptom channel.",
-          "type": "string",
-          "minLength": 1
-        },
-        "recorded_at": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "source": {
-          "type": "string",
-          "minLength": 1
         }
       }
     },

@@ -15,9 +15,9 @@
     "They are explicitly asking to proceed with the session as prescribed."
   ],
   "evidence_fields": [
-    "constraints.red_flags.chest_pain",
-    "constraints.red_flags.dizziness",
-    "constraints.red_flags.unusual_symptoms",
+    "constraints.unfit_today",
+    "athlete_notes.notes[].statement",
+    "athlete_notes.notes[].unfit_today",
     "recovery_signals.days[*].readiness_score",
     "recovery_signals.days[*].hrv_status",
     "cycle_sessions[*].prescription",

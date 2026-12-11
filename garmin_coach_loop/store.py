@@ -83,7 +83,10 @@ STORE_SCHEMA_VERSION = "1.0"
 # `confirmed_delivery` is bookkeeping for calendar effects. It is not a PlanState field
 # and does not move this number.
 # 8: decision events can carry the coach's session assessments.
-WRITER_CONTRACT_VERSION = 8
+# 9: a decision's context carries `constraints.unfit_today` instead of `red_flags`, and
+# athlete evidence keeps every statement in `athlete_notes`. A checkout that predates
+# them refuses the first and would drop the second on its next evidence write.
+WRITER_CONTRACT_VERSION = 9
 
 # One delivery may be writing to Intervals at a time, and while it is, the plan it was
 # bound to may not change underneath it (archived issue #110). The reservation lives in a file

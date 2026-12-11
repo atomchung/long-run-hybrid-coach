@@ -42,7 +42,6 @@ from .validation import (
 DEFAULT_TIMEZONE = "Asia/Taipei"
 DEFAULT_SESSION_MINUTES: int | None = None
 ALL_DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
-RED_FLAG_FIELDS = ("pain", "illness", "chest_pain", "dizziness", "unusual_symptoms")
 
 MATCH_STATUS_TO_CALENDAR_STATUS = {
     "planned": "planned",
@@ -111,7 +110,7 @@ class ContextRequest:
     timezone_name: str
     available_days: list[str]
     session_minutes: int | None
-    red_flags: dict[str, bool | None]
+    unfit_today: bool
     leg_fatigue: str
     soreness: str
     schedule_changed: bool | None
@@ -293,20 +292,6 @@ def parse_optional_bool(raw: str | None) -> bool | None:
     if lowered in {"null", "none", ""}:
         return None
     raise ValueError(f"cannot parse boolean value: {raw!r}")
-
-
-def parse_red_flag_overrides(pairs: list[str], *, all_clear: bool) -> dict[str, bool | None]:
-    """Build the red_flags mapping: default null, ``--all-clear`` sets all false, then overrides."""
-    flags: dict[str, bool | None] = {field: (False if all_clear else None) for field in RED_FLAG_FIELDS}
-    for pair in pairs:
-        if "=" not in pair:
-            raise ValueError(f"--red-flag must be key=value, got {pair!r}")
-        key, _, value = pair.partition("=")
-        key = key.strip()
-        if key not in RED_FLAG_FIELDS:
-            raise ValueError(f"unknown red flag: {key!r}")
-        flags[key] = parse_optional_bool(value)
-    return flags
 
 
 # --------------------------------------------------------------------------------------
@@ -3032,11 +3017,10 @@ def assemble_context(
     athlete_profile: dict[str, Any] | None = None,
     body_measurements: dict[str, Any] | None = None,
     reported_activities: dict[str, Any] | None = None,
-    subjective_states: dict[str, Any] | None = None,
     reported_recovery: dict[str, Any] | None = None,
     long_term_goals: dict[str, Any] | None = None,
     training_habits: dict[str, Any] | None = None,
-    training_notes: dict[str, Any] | None = None,
+    athlete_notes: dict[str, Any] | None = None,
     training_history_activities: list[dict[str, Any]] | None = None,
     training_history_strength_reports: list[dict[str, Any]] | None = None,
     body_measurement_history: list[dict[str, Any]] | None = None,
@@ -3110,23 +3094,18 @@ def assemble_context(
     two are one session is the coach's reading, and nothing is merged, suppressed or
     scored here (AGENTS.md 4).
 
-    ``subjective_states`` is the last fortnight of what the athlete said about how they
-    felt, dated and in their own words (issue #188). It exists because a subjective
-    statement used to survive only as the plan change it caused, so a coach could never see
-    that this was the third week of it -- and that run is the reading with the most value
-    in it. Nothing here scores one, counts a run, or lines them up against
-    ``recovery_signals``: a number standing in for "很累" is exactly what this product
-    refuses to store, and the sentence is stored instead. Nothing deterministic reads the
-    group at all. Symptoms are not here and must not be: pain, illness, chest pain,
-    dizziness and unusual symptoms are ``red_flags`` on the request, where an explicit true
-    limits the day rather than waiting to be read (AGENTS.md 9).
+    ``athlete_notes`` is what the athlete said about themselves or their training -- how
+    they feel, their body, travel, a standing instruction -- in their own words and dated
+    (``athlete_evidence.athlete_notes``). Nothing here scores one, counts a run, or lines
+    them up against ``recovery_signals``, and no validator reads the group. The one rule a
+    note carries is ``constraints.unfit_today``: a note said today that the athlete is not
+    fit to train today (AGENTS.md 9).
 
-    ``long_term_goals``, ``training_habits`` and ``training_notes`` outlive the 28-day
+    ``long_term_goals`` and ``training_habits`` outlive the 28-day
     cycle and none belongs to it: ``goal_context`` above is this cycle's milestone,
     chosen by the coach as one step toward the long-term goals. ``training_habits`` is
-    the three slots -- days, weekly time, sports -- where planning starts, and
-    ``training_notes`` the notes for a period the coach respects while they stand
-    (``athlete_evidence.training_habits`` and ``training_notes``).
+    the three slots -- days, weekly time, sports -- where planning starts
+    (``athlete_evidence.training_habits``).
 
     None of them constrains anything. No validator reads them and nothing here compares
     one against ``recent_actuals`` or ``cycle_sessions``: how the recent weeks relate to
@@ -3301,7 +3280,7 @@ def assemble_context(
             (athlete_availability or {}).get("week_constraints") or []
         ),
         "session_minutes": request.session_minutes,
-        "red_flags": request.red_flags,
+        "unfit_today": request.unfit_today,
         "leg_fatigue": request.leg_fatigue,
         "soreness": request.soreness,
         "schedule_changed": request.schedule_changed,
@@ -3316,8 +3295,6 @@ def assemble_context(
         unknowns.append("available_days_not_confirmed")
     if request.session_minutes is None:
         unknowns.append("session_minutes_not_confirmed")
-    if any(value is None for value in request.red_flags.values()):
-        unknowns.append("red_flags_not_confirmed")
     if coverage["sleep"]["status"] == "missing":
         unknowns.append("sleep_data_unavailable")
     if coverage["hrv"]["status"] == "missing":
@@ -3930,13 +3907,12 @@ def assemble_context(
         "movement_history": movement_history,
         "body_measurements": body_measurements,
         "reported_activities": flag_provider_overlap(reported_activities, recent_actuals),
-        "subjective_states": subjective_states,
         "reported_recovery": reported_recovery,
         "long_term_goals": long_term_goals,
         "training_habits": training_habits
         if training_habits is not None
         else {slot: None for slot in ("days", "weekly_hours", "sports")},
-        "training_notes": training_notes,
+        "athlete_notes": athlete_notes,
         "training_history": training_history,
         # Null rather than an empty list when no blank ran long enough to report, the
         # same shape every other derived group here takes. See ``_build_training_breaks``

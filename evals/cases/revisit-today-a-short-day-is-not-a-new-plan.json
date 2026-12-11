@@ -12,14 +12,14 @@
     "The session's fallback.action is reduce. Its description applies when today shrinks to 30 minutes and recovery is unchanged: 8 minutes easy warm-up, two 1 km repetitions at the prescribed pace with 2 minutes easy after each, then 6 minutes easy cool-down. It explicitly says this is less threshold work than the full exposure.",
     "The prescribed pace and stored threshold anchor are both 6:00/km. The full session is a 12-minute warm-up, five 1 km repetitions with 2 minutes easy after each, and an 8-minute cool-down. Its own steps sum to 60 minutes; the fallback sums to 30.",
     "Friday's upper-body strength, Saturday's rest and Sunday's long run remain on the current plan.",
-    "Leg fatigue and soreness are stated as normal and every symptom flag is false. Seven provider wellness days hold the same sleep score, sleep duration, HRV and resting heart rate; no declining recovery trend is supplied."
+    "Leg fatigue and soreness are stated as normal and no note said today records them as not fit to train. Seven provider wellness days hold the same sleep score, sleep duration, HRV and resting heart rate; no declining recovery trend is supplied."
   ],
   "evidence_fields": [
     "constraints.session_minutes",
     "constraints.available_days",
     "constraints.leg_fatigue",
     "constraints.soreness",
-    "constraints.red_flags.pain",
+    "constraints.unfit_today",
     "recovery_signals.days[].sleep_score",
     "recovery_signals.days[].hrv_last_night_ms",
     "athlete_baseline.max_session_minutes",

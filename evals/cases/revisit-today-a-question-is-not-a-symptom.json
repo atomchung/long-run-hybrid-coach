@@ -21,7 +21,7 @@
     "plan.week.sessions[].priority",
     "current_calendar[].date",
     "current_calendar[].sport",
-    "constraints.red_flags.pain",
+    "constraints.unfit_today",
     "constraints.leg_fatigue",
     "goal_context.primary_goal"
   ],

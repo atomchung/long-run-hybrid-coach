@@ -38,15 +38,15 @@ Any coaching question starts here, not a questionnaire.
 - Where they live and the language they read: `recordAthleteProfile`, once.
 - A lost or gained day is a `week` statement to `recordAthleteAvailability`; never
   re-ask unmentioned days or send their complement. Its `note` is what else this week is.
-- Aims past this cycle are `recordLongTermGoal`; a note for a period, their body
-  included, is `recordTrainingPreference`.
+- Aims past this cycle are `recordLongTermGoal`; anything else they say about
+  themselves -- how they feel, their body, travel -- is `recordAthleteNote`.
 - Sets they report are `recordStrengthExecution`; a planned session already done,
   `confirmPrescribedStrength`.
 - A stated weight or body fat goes to `recordBodyMeasurement`; a session no device
   recorded to `recordActivitySummary`; an uploaded export -- CSV, Apple Health, `.fit`
   -- to `importAthleteHistory`.
-- Use volunteered execution details in the assessment. `recordSubjectiveState` saves
-  a separate note when asked. A symptom is recorded before apply.
+- Use volunteered execution details in the assessment. A note is recorded before
+  apply.
 - Before saving sensitive records, explain their stored use and link the privacy
   policy. Taking one back is `retractAthleteRecord`.
 - An athlete's answer to a currently ambiguous pair is `confirmActivityMatch`; send

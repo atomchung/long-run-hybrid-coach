@@ -129,7 +129,7 @@ class FirstPlanPublicFlowTests(PublicFlowCase):
         self.handshake()
 
     def prepare_first_plan(self) -> dict[str, Any]:
-        session = self.tool("startCoachSession", {"all_clear": True})
+        session = self.tool("startCoachSession", {})
         self.assertEqual("no_plan_state", session["status"], session)
         prepared = self.tool(
             "prepareCoachDecision",
@@ -291,7 +291,7 @@ class FirstPlanAvailabilityReplayTests(PublicFlowCase):
         self.handshake()
 
     def prepare_first_plan_with_days(self, days: list[str] | None = None) -> dict[str, Any]:
-        session = self.tool("startCoachSession", {"all_clear": True})
+        session = self.tool("startCoachSession", {})
         self.assertEqual("no_plan_state", session["status"], session)
         prepared = self.tool(
             "prepareCoachDecision",
@@ -361,7 +361,7 @@ class FirstPlanAvailabilityReplayTests(PublicFlowCase):
         self.assertEqual(["00000001-initial"], self.commit_names())
         self.assertEqual(self.DAYS, self.recurring_days())
 
-        session = self.tool("startCoachSession", {"all_clear": True})
+        session = self.tool("startCoachSession", {})
         constraints = session["context"]["constraints"]
         self.assertEqual(self.DAYS, constraints["available_days"])
         self.assertEqual("athlete_evidence", constraints["availability_source"])
@@ -477,7 +477,7 @@ class WarmPlanPublicFlowTests(PublicFlowCase):
         self.handshake()
 
     def prepare_week_change(self) -> dict[str, Any]:
-        session = self.tool("startCoachSession", {"all_clear": True})
+        session = self.tool("startCoachSession", {})
         prepared = self.tool(
             "prepareCoachDecision",
             {
@@ -525,7 +525,7 @@ class WarmPlanPublicFlowTests(PublicFlowCase):
             label="interval_run", purpose="四趟三分鐘快跑", adaptation="vo2", cost="hard",
             priority="anchor", plan=plan, planned_minutes=38, coach_note=answer["coach_note"],
         )
-        state = self.tool("startCoachSession", {"all_clear": True})
+        state = self.tool("startCoachSession", {})
         prepared = self.tool("prepareCoachDecision", {
             "plan_id": state["plan_state"]["plan_id"], "plan_version": state["plan_state"]["plan_version"],
             "context": {"context_id": state["context"]["context_id"]},
@@ -568,7 +568,7 @@ class WarmPlanPublicFlowTests(PublicFlowCase):
                 record.clear()
                 record.update(copy.deepcopy(original))
                 if section == "validation":
-                    record[section]["context"]["constraints"]["red_flags"]["pain"] = True
+                    record[section]["context"]["constraints"]["unfit_today"] = True
                 else:
                     record[section]["change_request"]["sessions"][0]["planned_minutes"] = 90
                 result = self.apply_result("applyCoachDecision", apply_from_prepare(prepared))
@@ -601,7 +601,7 @@ class DeliveryPublicFlowTests(PublicFlowCase):
         self.handshake()
 
     def prepare_one_run(self) -> dict[str, Any]:
-        session = self.tool("startCoachSession", {"all_clear": True})
+        session = self.tool("startCoachSession", {})
         prepared = self.tool(
             "prepareWorkoutDelivery",
             {
@@ -690,7 +690,7 @@ class DeliveryPublicFlowTests(PublicFlowCase):
             "applyWorkoutDelivery",
             apply_from_prepare(delivered_prepare, "applyWorkoutDelivery"),
         )
-        current = self.tool("startCoachSession", {"all_clear": True})
+        current = self.tool("startCoachSession", {})
         prepared = self.tool(
             "prepareCoachDecision",
             {

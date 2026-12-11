@@ -112,7 +112,7 @@ class RestartBetweenPrepareAndApplyTests(IsolatedHomeMixin, GatewayTestCase):
         self.owner_id = self.seed_owner(TOKEN_A, plan=publishable_plan())
         self.state_dir = self.owner_dir(self.owner_id)
         status, session = self.route(
-            "session", body={"read": "all", "all_clear": True}, token=TOKEN_A
+            "session", body={"read": "all"}, token=TOKEN_A
         )
         self.assertEqual(200, status, session)
         status, prepared = self.route(
@@ -170,7 +170,7 @@ class RestartBetweenPrepareAndApplyTests(IsolatedHomeMixin, GatewayTestCase):
         self.owner_id = self.seed_owner(TOKEN_A, plan=publishable_plan())
         self.state_dir = self.owner_dir(self.owner_id)
         status, session = self.route(
-            "session", body={"read": "all", "all_clear": True}, token=TOKEN_A
+            "session", body={"read": "all"}, token=TOKEN_A
         )
         status, prepared = self.route(
             "decision_prepare",
@@ -414,7 +414,7 @@ class ReplayApplyTests(IsolatedHomeMixin, GatewayTestCase):
 
     def test_duplicate_decision_apply_converges_to_one_version(self):
         status, session = self.route(
-            "session", body={"read": "all", "all_clear": True}, token=TOKEN_A
+            "session", body={"read": "all"}, token=TOKEN_A
         )
         status, prepared = self.route(
             "decision_prepare",
@@ -507,7 +507,7 @@ class WrongOwnerTests(IsolatedHomeMixin, GatewayTestCase):
         owner_b = self.seed_owner(TOKEN_B, athlete_id="i2", plan=publishable_plan())
         dir_a, dir_b = self.owner_dir(owner_a), self.owner_dir(owner_b)
         status, session = self.route(
-            "session", body={"read": "all", "all_clear": True}, token=TOKEN_A
+            "session", body={"read": "all"}, token=TOKEN_A
         )
         status, prepared = self.route(
             "decision_prepare",
@@ -574,7 +574,7 @@ class WrongOwnerTests(IsolatedHomeMixin, GatewayTestCase):
         """False-positive control: the same token that previewed still confirms."""
         self.seed_owner(TOKEN_A, plan=publishable_plan())
         status, session = self.route(
-            "session", body={"read": "all", "all_clear": True}, token=TOKEN_A
+            "session", body={"read": "all"}, token=TOKEN_A
         )
         status, prepared = self.route(
             "decision_prepare",
@@ -609,7 +609,7 @@ class StalePlanVersionTests(IsolatedHomeMixin, GatewayTestCase):
 
     def test_proposal_for_version_n_refuses_when_the_store_is_n_plus_1(self):
         status, session = self.route(
-            "session", body={"read": "all", "all_clear": True}, token=TOKEN_A
+            "session", body={"read": "all"}, token=TOKEN_A
         )
         status, prepared = self.route(
             "decision_prepare",
@@ -652,7 +652,7 @@ class StalePlanVersionTests(IsolatedHomeMixin, GatewayTestCase):
     def test_proposal_for_the_current_version_still_commits(self):
         """False-positive control: a preview against the head is still a valid yes."""
         status, session = self.route(
-            "session", body={"read": "all", "all_clear": True}, token=TOKEN_A
+            "session", body={"read": "all"}, token=TOKEN_A
         )
         status, prepared = self.route(
             "decision_prepare",
@@ -691,7 +691,7 @@ class CorruptedRetainedMaterialTests(IsolatedHomeMixin, GatewayTestCase):
 
     def _prepare(self) -> dict[str, Any]:
         status, session = self.route(
-            "session", body={"read": "all", "all_clear": True}, token=TOKEN_A
+            "session", body={"read": "all"}, token=TOKEN_A
         )
         status, prepared = self.route(
             "decision_prepare",
@@ -789,7 +789,7 @@ class PublishFalseAlreadyDeliveredTests(IsolatedHomeMixin, GatewayTestCase):
 
     def _session(self) -> dict[str, Any]:
         status, session = self.route(
-            "session", body={"read": "all", "all_clear": True}, token=TOKEN_A
+            "session", body={"read": "all"}, token=TOKEN_A
         )
         self.assertEqual(200, status, session)
         return session

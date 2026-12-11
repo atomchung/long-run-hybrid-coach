@@ -127,7 +127,7 @@ The safety boundary is separately covered: `_check_first_plan_symptom_boundary`
 | `plan.week.sessions[]` — `hard`, `priority`, `scheduled_date` | PlanState | this week |
 | `current_calendar[]` — `date`, `status`, `cost` | PlanState | this week |
 | `constraints.session_minutes`, `available_days`, `unavailable_days`, `week_constraints` | athlete statement | this turn / this week |
-| `constraints.red_flags` | athlete statement: a note's `symptom`, true on the day it was stated | today — the one deterministic gate |
+| `constraints.unfit_today` | athlete statement: a note said today with `unfit_today` | today — the one deterministic gate |
 | `athlete_baseline` + `baseline_evidence` | PlanState, checked against reads | claim vs 42-day observation; the weekly rows reach back as far as the athlete's own record does |
 
 **Supporting.** `recovery_trends` (7-day), `recovery_signals` (per-day, this
@@ -146,8 +146,8 @@ what has already happened this cycle.
 
 **Missing evidence.** Lowers confidence, never blocks — AGENTS.md 5, and
 `validation.py`'s own comment: evidence quality does not choose the coaching
-response. The exception is an explicit positive `red_flags` field -- a symptom the athlete
-stated today on a note -- which is the only input in the whole context that is not
+response. The exception is `unfit_today` -- a note said today that the athlete is not fit to
+train -- which is the only input in the whole context that is not
 an inference, and which limits today to rest or a human decision
 (`_check_explicit_symptom_boundary`).
 
@@ -182,8 +182,8 @@ never as a ratio. `constraints` for what the athlete stated about this week.
 `review_frame.week_start`/`week_end` — Monday to Sunday, because every other
 window in the context is a rolling span ending at `as_of` and a review framed on
 one of those answers a different question. `goal_context.primary_goal` for what
-the week is for. `training_habits` as where planning starts, `training_notes` for what
-stands over the week, and `weekly_training` for the weeks a habit is read against.
+the week is for. `training_habits` as where planning starts, `athlete_notes` for what
+the athlete has said, and `weekly_training` for the weeks a habit is read against.
 `week_edges` for the days the week's Monday follows and its Sunday leads into: a week
 checked only Monday to Sunday copies a fixed menu across the seam without seeing it.
 Measured in `evals/ab/suites/week-boundary-ab.json` (issue #602): the same facts were
@@ -259,7 +259,7 @@ used to be gone with the conversation (issue #358). A cycle review can reach its
 conclusion without it; what it could not do before was see that the athlete had said
 anything at all three weeks ago. `strength_execution`, `movement_history`,
 `reported_activities`, `training_history` (unwindowed monthly buckets),
-`training_habits`, `training_notes`, `athlete_baseline`.
+`training_habits`, `athlete_notes`, `athlete_baseline`.
 
 **Must not participate.**
 

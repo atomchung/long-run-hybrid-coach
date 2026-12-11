@@ -77,12 +77,11 @@
     "unknowns": [
       "available_days_not_confirmed",
       "session_minutes_not_confirmed",
-      "red_flags_not_confirmed",
       "strength_execution: no local strength log configured; recent lift execution unverified",
       "training_history: no long-range athlete-reported training history recorded; a multi-month or year-over-year trend is not observable -- do not infer one from the last six weeks alone",
       "segment_execution: no per-segment execution available; recent quality sessions readable only as whole-session averages"
     ]
   },
   "scenario": "05_sparse_recovery__values_mostly_absent",
-  "untouched_sha256": "655938565871b1c1785311f5e9aafadfe7c41e7a5cbb56e6f2a9ed6a450ad6ea"
+  "untouched_sha256": "58ede18536e69885901953c2a4d8eed8af836981e25aecbea842ed42b205f7d9"
 }

@@ -34,7 +34,7 @@ otherwise reach the data:
 | Layer | Health data off |
 | --- | --- |
 | Provider read | Never requests `/wellness`. The context carries `recovery_not_collected` in `unknowns` instead of a permission or outage note. |
-| Catalogue | No `recordBodyMeasurement`; `startCoachSession` has no `all_clear` or `recovery_signals`; `recordTrainingPreference` has no `symptom`; `prepareCoachDecision` has no recovery or illness reason codes; retraction has no body or recovery kinds. |
+| Catalogue | No `recordBodyMeasurement`; `startCoachSession` has no `recovery_signals`; `recordAthleteNote` has no `unfit_today`; `prepareCoachDecision` has no recovery or illness reason codes; retraction has no body or recovery kinds. |
 | Direct calls | The gateway refuses those fields, tools and codes with `outside_product_scope` before any handler or provider request, so a cached full catalogue cannot reach them. |
 | Uploads | An Apple Health export keeps its workouts; its body, recovery, HRV and sleep records are counted under one heading in `not_kept` before any value is parsed. |
 | What the model reads | The context is shown without the recovery and symptom fields the contract still requires internally; every answer is stripped of health records and of validation notes and unknowns that ask for a refused reading (`product_scope.visible_answer`); the instructions and coaching guidance drop the body-composition section and the wearable-recovery sentences. |
@@ -49,8 +49,8 @@ The boundary is data, not judgment: the server neither reads these categories fr
 Intervals nor stores them, and what it serves says only that. How to answer an athlete who
 mentions a poor night or feeling unwell -- whether to ask, rest the day or change the plan
 -- is the client model's own call, as in any conversation; the shared instruction not to
-diagnose stays. Without a symptom field there is no deterministic same-day symptom limit
-while the switch is off.
+diagnose stays. Without `unfit_today` there is no deterministic same-day limit while the switch is
+off.
 
 The full surface's served bytes are unchanged; `scripts/mcp_contract_equivalence.py`
 holds them. The surface without health data is derived from them by named edits that must

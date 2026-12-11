@@ -184,7 +184,6 @@
     "unknowns": [
       "available_days_not_confirmed",
       "session_minutes_not_confirmed",
-      "red_flags_not_confirmed",
       "sleep_data_unavailable",
       "hrv_data_unavailable",
       "resting_hr_unavailable",
@@ -194,5 +193,5 @@
     ]
   },
   "scenario": "18_structured_run__indoor_reps_complete",
-  "untouched_sha256": "538a07750f3e0d7e687cb1bbad2676272e506e7923ead1450c1f89a792cac33c"
+  "untouched_sha256": "5b4090d162345e0d6a91500f14b3f1bf13e25da886ee739adddbee82b84f7055"
 }

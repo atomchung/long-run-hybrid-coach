@@ -25,7 +25,7 @@ class ProductContractEquivalenceTests(unittest.TestCase):
 
     def test_product_defaults_are_served_in_both_actual_protocol_eras(self):
         for product, readings, count in (
-            ("hybrid", self.hybrid, 24), ("training", self.training, 23),
+            ("hybrid", self.hybrid, 23), ("training", self.training, 22),
         ):
             expected = product_scope.surface(
                 product_scope.health_data_default(product), product=product
@@ -85,7 +85,7 @@ class ProductContractEquivalenceTests(unittest.TestCase):
             with self.subTest(era=era):
                 differences = gate.compare(self.training[era], training[era], label=era)
                 self.assertTrue(any("getCoachState.inputSchema changed" in item for item in differences), differences)
-                self.assertEqual(23, len(training[era]["tools"]))
+                self.assertEqual(22, len(training[era]["tools"]))
                 self.assertEqual([], gate.compare(self.hybrid[era], hybrid[era], label=era))
 
     def test_training_only_prompt_change_is_detected_even_when_catalogue_is_equal(self):

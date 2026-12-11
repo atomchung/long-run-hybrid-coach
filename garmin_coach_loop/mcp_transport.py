@@ -1195,9 +1195,6 @@ _PRE_PLAN_REDACTIONS: tuple[tuple[str, ...], ...] = tuple(
         ("training_habits", "days", "recorded_at"),
         ("training_habits", "weekly_hours", "recorded_at"),
         ("training_habits", "sports", "recorded_at"),
-        ("training_notes", "notes", "*", "recorded_at"),
-        ("subjective_states", "*", "state_id"),
-        ("subjective_states", "*", "recorded_at"),
     )
 ) + (
     ("pre_plan_observations", "recent_training", "recent_actuals", "*", "activity_id"),
@@ -1473,13 +1470,13 @@ _LONG_TERM_GOAL_OUTPUT = _output(
     }
 )
 
-_TRAINING_PREFERENCE_OUTPUT = _output(
+_ATHLETE_NOTE_OUTPUT = _output(
     {
         "note": {"type": "object"},
-        "replaced": {"type": ["object", "null"]},
-        "training_notes": {
-            "type": "object",
-            "description": "Every note now on record, newest first, as a read carries them.",
+        "idempotent_replay": {"type": "boolean"},
+        "athlete_notes": {
+            "type": ["object", "null"],
+            "description": "The notes a read now carries, newest first.",
         },
     }
 )
@@ -1509,15 +1506,6 @@ _ACTIVITY_SUMMARY_OUTPUT = _output(
         "replaced_note": {"type": ["string", "null"]},
         "activity": {"type": "object"},
         "activity_count": {"type": "integer"},
-    }
-)
-
-_SUBJECTIVE_STATE_OUTPUT = _output(
-    {
-        "idempotent_replay": {"type": "boolean"},
-        "replaced": {"type": ["object", "null"]},
-        "state": {"type": "object"},
-        "state_count": {"type": "integer"},
     }
 )
 
@@ -1871,22 +1859,6 @@ TOOLS: tuple[Tool, ...] = (
                 "session_minutes": {
                     "type": ["integer", "null"],
                     "description": "Confirmed minutes available for today's session.",
-                },
-                "all_clear": {
-                    "type": "boolean",
-                    # "No red flags reported" was the old wording, and reported is the
-                    # word that broke it: an athlete who simply did not mention symptoms
-                    # has not reported any, so silence read as true and the day lost the
-                    # limit a stated symptom would have put on it. The observation is a
-                    # line in the 1.4 entry evidence recorded on issue #182 -- a release
-                    # record rather than a report about this field.
-                    "description": (
-                        "True only when the athlete said in this conversation that they "
-                        "have no pain, illness, chest pain, dizziness or unusual symptom: "
-                        "their denial, not your reading of one. Unmentioned is "
-                        "unassessed: omit it. A symptom they have is a note on "
-                        "recordTrainingPreference."
-                    ),
                 },
                 "leg_fatigue": {
                     "type": "string",
@@ -2377,7 +2349,7 @@ TOOLS: tuple[Tool, ...] = (
                                 "travelling, a hotel gym, a week that will run late. Send "
                                 "it alone when no day is lost. It applies to this week "
                                 "only and expires with it; something to plan around for "
-                                "longer is a note on recordTrainingPreference."
+                                "longer is a note on recordAthleteNote."
                             ),
                         },
                     },
@@ -2463,86 +2435,67 @@ TOOLS: tuple[Tool, ...] = (
         },
     ),
     Tool(
-        name="recordTrainingPreference",
-        kind="training_preference_record",
-        output_schema=_TRAINING_PREFERENCE_OUTPUT,
+        name="recordAthleteNote",
+        kind="athlete_note_record",
+        output_schema=_ATHLETE_NOTE_OUTPUT,
         redactions=_ENVELOPE_REDACTIONS
         + _EVIDENCE_VERSION_REDACTION
-        + _record_id_redactions("note")
-        + (("training_notes", "notes", "*", "recorded_at"),),
-        # Destructive for the same reason as the goal above: same `_upsert_standing`,
-        # keyed on the topic, so restating a topic replaces the note on record for it.
-        # The name stays recordTrainingPreference: a client keys an athlete's approval on
-        # it, and the title and description say what it records.
+        + (("note", "recorded_at"), ("note", "source")),
+        # Additive: every note is its own record, and the same note said again the same
+        # day is the one already stored, so a retry writes nothing.
         annotations=_hints(
-            "Record a training note",
+            "Record what the athlete said",
             read_only=False,
-            destructive=True,
+            destructive=False,
             idempotent=True,
             affects_intervals=False,
         ),
         description=(
-            "Call when the athlete states something to plan around for a while: a "
-            "break, travel, a busy stretch, a stretch of doing less, a standing "
-            "instruction about how they train or record, or their body -- a knee that "
-            "hurts, a cold, a surgery. Stores their sentence under a "
-            "topic, with the day it starts and, when they give one or it is clear, the "
-            "day to look at it again. Restating a topic replaces the note and keeps its "
-            "start unless a new one is given; a note with no review day stands until "
-            "restated or removed, and is read whenever a cycle is planned. One step, and "
-            "does not modify PlanState. For their body, confirm what you will record "
-            "before recording it. Set symptom only for one they have now: the day it is "
-            "stated it limits that day to rest or a human decision, and from the next "
-            "day the note is context to train around and ask about. On its review day "
-            "ask whether it has resolved, and remove it with retractAthleteRecord when "
-            "it has. Tiredness or poor sleep is recordSubjectiveState. The days they can "
-            "train, their weekly time and their sports are "
+            "Call when the athlete says something about themselves or their training to "
+            "keep: how they feel (很累, 睡不好), their body (膝蓋外側痛, 感冒, 開過刀), "
+            "travel, a busy stretch, a standing instruction about how they train or "
+            "record. Stores their sentence with the day it is about and, when they give "
+            "one or it is clear, a day to ask whether it still holds. One step, and does "
+            "not modify PlanState. Set unfit_today when what they said means they should "
+            "not train today -- pain, illness, chest pain, dizziness, an unusual symptom, "
+            "or exhaustion that rules today out -- then, unless they decide to train, "
+            "propose the change that makes today rest, which also takes today's session "
+            "off their watch. It limits only the day it is said; from the next day the "
+            "note is context. A note without a review day is read for 14 days; "
+            "give one to anything meant to last longer. On its review day ask whether it "
+            "still holds, and remove it with retractAthleteRecord when it does not. The "
+            "days they can train, their weekly time and their sports are "
             "recordAthleteAvailability. A pace, a load or a session is the schedule."
         ),
         input_schema={
             "type": "object",
-            "required": ["topic", "statement"],
+            "required": ["statement"],
             "properties": {
-                "topic": {
-                    "type": "string",
-                    "description": (
-                        "What the note is about, e.g. 出差 or 減量. Restating the same "
-                        "topic replaces the note on record for it."
-                    ),
-                },
+                "timezone": _TIMEZONE_PROPERTY,
                 "statement": {
                     "type": "string",
-                    "description": "The note in the athlete's own words.",
+                    "maxLength": 600,
+                    "description": "What they said, in their own words, not a summary of it.",
                 },
-                "starts_on": {
+                "date": {
                     "type": "string",
                     "description": (
-                        "ISO date the note starts. Left out, a new note starts today "
-                        "for the athlete and a restated one keeps its start."
+                        "ISO date the note is about; defaults to today. 昨天很累 is about "
+                        "yesterday, 下週出差 starts next week."
                     ),
                 },
                 "review_on": {
                     "type": ["string", "null"],
                     "description": (
-                        "ISO date to look at the note again: the day they gave, or the "
-                        "day it clearly ends. Null or left out when there is none."
+                        "ISO date to ask whether it still holds: the day they gave, or "
+                        "the day it clearly ends. Null or left out when there is none."
                     ),
                 },
-                "symptom": {
-                    "type": ["string", "null"],
-                    "enum": [
-                        "pain",
-                        "illness",
-                        "chest_pain",
-                        "dizziness",
-                        "unusual_symptoms",
-                        None,
-                    ],
+                "unfit_today": {
+                    "type": "boolean",
                     "description": (
-                        "Which symptom the athlete says they have now; never inferred "
-                        "from the sentence. Left out for anything else, a surgery or a "
-                        "healed injury included. Restating the topic without it says "
-                        "they no longer have it now."
+                        "True only when what they said today means they are not fit to "
+                        "train today. Limits today and no other day."
                     ),
                 },
             },
@@ -2768,63 +2721,6 @@ TOOLS: tuple[Tool, ...] = (
         },
     ),
     Tool(
-        name="recordSubjectiveState",
-        kind="subjective_state_record",
-        output_schema=_SUBJECTIVE_STATE_OUTPUT,
-        redactions=_ENVELOPE_REDACTIONS
-        + _EVIDENCE_VERSION_REDACTION
-        + _record_id_redactions("state", "state_id"),
-        # Destructive, and this one is the easiest to get wrong: since #190 it is one
-        # note per day, so a second sentence about the same day displaces the first
-        # instead of adding to it. The whole point of the tool is that a run of these is
-        # legible over weeks, which is precisely what a silently overwritten day breaks.
-        annotations=_hints(
-            "Record how the athlete says they feel",
-            read_only=False,
-            destructive=True,
-            idempotent=True,
-            affects_intervals=False,
-        ),
-        description=(
-            "Call when the athlete says how they are feeling -- 我覺得很累, 最近睡不好, "
-            "腿還是很沉. Stores their sentence and the day it is about, and nothing else: "
-            "it is not translated, not scored, not turned into a recovery number, and no "
-            "rule fires on it. One note per day, so restating replaces that day's note, "
-            "and no PlanState changes. It "
-            "exists so a run of them is visible at all -- three weeks of 很累 was three "
-            "separate conversations and never a pattern -- and what a run means is yours "
-            "to read from the notes and their dates, not something stored here. "
-            "Symptoms do not come here: pain, illness, chest pain, dizziness or unusual "
-            "symptoms are a note on recordTrainingPreference, which limits the day they "
-            "are stated. Only what the athlete stated, never how you read it."
-        ),
-        input_schema={
-            "type": "object",
-            "required": ["note"],
-            "properties": {
-                "timezone": _TIMEZONE_PROPERTY,
-                "date": {
-                    "type": "string",
-                    "description": (
-                        "The day they are describing, ISO date; defaults to today in the "
-                        "athlete's timezone, never their future. Send it when they mean "
-                        "another day -- 昨天很累 is about yesterday."
-                    ),
-                },
-                "note": {
-                    "type": "string",
-                    "maxLength": 600,
-                    "description": (
-                        "What they said, in their own words. Their sentence, not a summary "
-                        "of it and not a rating derived from it. One note per day: "
-                        "re-sending corrects the day, so a second thing said the same day "
-                        "goes in as one sentence holding both."
-                    ),
-                },
-            },
-        },
-    ),
-    Tool(
         name="importAthleteHistory",
         output_schema=_HISTORY_IMPORT_OUTPUT,
         # needs_confirmation[].conflict_id stays: it is the argument a repeat call's
@@ -3014,10 +2910,9 @@ TOOLS: tuple[Tool, ...] = (
                         "strength_execution",
                         "body_measurement",
                         "activity_summary",
-                        "subjective_state",
                         "recovery_reading",
                         "long_term_goal",
-                        "training_preference",
+                        "athlete_note",
                         "session_not_trained",
                     ],
                     "description": "Which stored record to take back.",
@@ -3053,12 +2948,11 @@ TOOLS: tuple[Tool, ...] = (
                         "long_term_goal, which is keyed by name and carries no date."
                     ),
                 },
-                "topic": {
+                "note_id": {
                     "type": "string",
                     "description": (
-                        "The note's topic exactly as recorded. Required when kind is "
-                        "training_preference, which removes one training note, keyed by "
-                        "its topic rather than a day."
+                        "The note_id a read carries. Required when kind is athlete_note, "
+                        "which removes one note."
                     ),
                 },
                 "date": {
@@ -3266,8 +3160,8 @@ TOOLS: tuple[Tool, ...] = (
         description=(
             (
             'Save exactly what prepareCoachDecision previewed, using its proposal. '
-            'Set confirmed true when its preview requires confirmation. Record a new symptom with '
-            'recordTrainingPreference before applying. Retry incomplete committed calendar effects with the '
+            'Set confirmed true when its preview requires confirmation. Record what the athlete '
+            'newly said with recordAthleteNote before applying. Retry incomplete committed calendar effects with the '
             'same proposal without another yes; a missing uncommitted preview requires prepare again.'
         )
         ),
