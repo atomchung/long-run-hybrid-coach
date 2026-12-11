@@ -38,6 +38,22 @@
         "threshold_pace_sec_per_km": 370,
         "weekly_volume_km_4wk_avg": 32.0
       },
+      "athlete_notes": {
+        "notes": [
+          {
+            "date": "2026-09-03",
+            "note_id": "a06e54e9c53d",
+            "said_on": "2026-09-04",
+            "statement": "腿還是有點沉，但睡得比上週好"
+          },
+          {
+            "date": "2026-09-04",
+            "note_id": "93816a003cb9",
+            "statement": "習慣週五品質跑"
+          }
+        ],
+        "source": "athlete_reported"
+      },
       "athlete_profile": null,
       "baseline_evidence": [
         {
@@ -251,17 +267,11 @@
         ],
         "equipment_changed": false,
         "leg_fatigue": "unknown",
-        "red_flags": {
-          "chest_pain": null,
-          "dizziness": null,
-          "illness": null,
-          "pain": null,
-          "unusual_symptoms": null
-        },
         "schedule_changed": true,
         "session_minutes": null,
         "soreness": "unknown",
         "unavailable_days": [],
+        "unfit_today": false,
         "week_constraints": [
           "週三週五出差，只帶了跑鞋"
         ]
@@ -720,18 +730,6 @@
         "window_end": "2026-09-04",
         "window_start": "2026-07-25"
       },
-      "subjective_states": {
-        "source": "athlete_reported",
-        "states": [
-          {
-            "date": "2026-09-03",
-            "note": "腿還是有點沉，但睡得比上週好",
-            "recorded_at": "2026-09-03T21:00:00Z"
-          }
-        ],
-        "window_end": "2026-09-04",
-        "window_start": "2026-08-22"
-      },
       "timezone": "Asia/Taipei",
       "training_breaks": null,
       "training_habits": {
@@ -792,22 +790,8 @@
         "source": "athlete_reported",
         "truncated": false
       },
-      "training_notes": {
-        "notes": [
-          {
-            "recorded_at": "2026-09-03T21:00:00Z",
-            "review_due": false,
-            "review_on": null,
-            "starts_on": "2026-09-04",
-            "statement": "習慣週五品質跑",
-            "topic": "quality_day"
-          }
-        ],
-        "source": "athlete_reported"
-      },
       "unknowns": [
         "session_minutes_not_confirmed",
-        "red_flags_not_confirmed",
         "segment_execution: no per-segment execution available; recent quality sessions readable only as whole-session averages",
         "goal_context.measurement: this cycle names no reference session and no measurement week, so nothing in it is scheduled to be read as its comparison; a first plan could not name one -- declaring one is a goal change: declare cycle scope, which may include the week changes"
       ],
@@ -1352,9 +1336,7 @@
     "validation": {
       "errors": [],
       "status": "passed",
-      "warnings": [
-        "red flag values not explicitly false: pain, illness, chest_pain, dizziness, unusual_symptoms"
-      ]
+      "warnings": []
     }
   },
   "scenario": "12_plan_authoring__stated_evidence"

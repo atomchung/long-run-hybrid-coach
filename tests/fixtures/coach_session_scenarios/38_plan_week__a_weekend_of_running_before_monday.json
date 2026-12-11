@@ -44,6 +44,7 @@
         "threshold_pace_sec_per_km": 370,
         "weekly_volume_km_4wk_avg": 32.0
       },
+      "athlete_notes": null,
       "athlete_profile": null,
       "baseline_evidence": [
         {
@@ -247,17 +248,11 @@
         ],
         "equipment_changed": null,
         "leg_fatigue": "unknown",
-        "red_flags": {
-          "chest_pain": null,
-          "dizziness": null,
-          "illness": null,
-          "pain": null,
-          "unusual_symptoms": null
-        },
         "schedule_changed": null,
         "session_minutes": null,
         "soreness": "unknown",
         "unavailable_days": [],
+        "unfit_today": false,
         "week_constraints": []
       },
       "context_id": "ctx-20260817-083000",
@@ -814,7 +809,6 @@
         "window_start": "2026-07-07"
       },
       "strength_execution": null,
-      "subjective_states": null,
       "timezone": "Asia/Taipei",
       "training_breaks": null,
       "training_habits": {
@@ -823,10 +817,8 @@
         "weekly_hours": null
       },
       "training_history": null,
-      "training_notes": null,
       "unknowns": [
         "session_minutes_not_confirmed",
-        "red_flags_not_confirmed",
         "sleep_data_unavailable",
         "hrv_data_unavailable",
         "resting_hr_unavailable",
@@ -1528,8 +1520,7 @@
       "errors": [],
       "status": "passed",
       "warnings": [
-        "recovery freshness is failed; do not infer missing data",
-        "red flag values not explicitly false: pain, illness, chest_pain, dizziness, unusual_symptoms"
+        "recovery freshness is failed; do not infer missing data"
       ]
     }
   },

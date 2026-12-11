@@ -14,7 +14,6 @@ from garmin_coach_loop.context_builder import (
     ALL_DAYS,
     DEFAULT_SESSION_MINUTES,
     DEFAULT_TIMEZONE,
-    RED_FLAG_FIELDS,
     ContextRequest,
     build_context,
 )
@@ -558,7 +557,7 @@ class ReconcileBundleValidationTests(unittest.TestCase):
         planned session and reconciliation cannot rest it.
         """
         context = copy.deepcopy(self.context)
-        context["constraints"]["red_flags"]["chest_pain"] = True
+        context["constraints"]["unfit_today"] = True
 
         report = validate_bundle(context, self.plan, self.after, self.event)
 
@@ -573,7 +572,7 @@ class ReconcileBundleValidationTests(unittest.TestCase):
         boundary buys nothing.
         """
         context = copy.deepcopy(self.context)
-        context["constraints"]["red_flags"]["chest_pain"] = True
+        context["constraints"]["unfit_today"] = True
         after = copy.deepcopy(self.after)
         for session in after["week"]["sessions"]:
             if session["session_id"] == "run-long-01":
@@ -890,7 +889,7 @@ class TrailRunEndToEndReconciliationTests(unittest.TestCase):
             timezone_name=DEFAULT_TIMEZONE,
             available_days=list(ALL_DAYS),
             session_minutes=DEFAULT_SESSION_MINUTES,
-            red_flags={field: None for field in RED_FLAG_FIELDS},
+            unfit_today=False,
             leg_fatigue="unknown",
             soreness="unknown",
             schedule_changed=None,

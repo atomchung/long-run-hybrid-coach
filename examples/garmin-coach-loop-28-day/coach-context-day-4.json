@@ -65,13 +65,7 @@
     "unavailable_days": [],
     "availability_source": "request",
     "session_minutes": 60,
-    "red_flags": {
-      "pain": false,
-      "illness": false,
-      "chest_pain": false,
-      "dizziness": false,
-      "unusual_symptoms": false
-    },
+    "unfit_today": false,
     "leg_fatigue": "elevated",
     "soreness": "normal",
     "schedule_changed": false,

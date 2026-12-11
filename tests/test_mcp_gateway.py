@@ -684,7 +684,7 @@ class McpTransportHeaderTests(McpTestCase):
                 "jsonrpc": "2.0",
                 "id": 1,
                 "method": "tools/call",
-                "params": {"name": "startCoachSession", "arguments": {"all_clear": True}},
+                "params": {"name": "startCoachSession", "arguments": {}},
             },
             **kwargs,
         )
@@ -1034,7 +1034,7 @@ class McpToolTests(McpTestCase):
             "inputSchema"]["properties"]["change_request"]
         self.assertIn("decision_scope", shape["required"])
         self.assertEqual(["week", "cycle"], shape["properties"]["decision_scope"]["enum"])
-        session = self.tool_payload(self.tool_result("startCoachSession", {"all_clear": True}))
+        session = self.tool_payload(self.tool_result("startCoachSession", {}))
         request = {**WEEKLY_CHANGE, "decision_scope": "cycle",
                    "cycle": {"primary_adaptation": "aerobic_base"}}
         shared = {
@@ -1059,7 +1059,7 @@ class McpToolTests(McpTestCase):
     def test_the_catalogue_is_the_whole_coaching_surface_and_nothing_else(self):
         tools = self.rpc("tools/list")["result"]["tools"]
 
-        self.assertEqual(24, len(tools))
+        self.assertEqual(23, len(tools))
         self.assertEqual(
             {
                 "startCoachSession",
@@ -1071,11 +1071,10 @@ class McpToolTests(McpTestCase):
                 "recordAthleteProfile",
                 "recordAthleteAvailability",
                 "recordLongTermGoal",
-                "recordTrainingPreference",
+                "recordAthleteNote",
                 "recordStrengthExecution",
                 "recordBodyMeasurement",
                 "recordActivitySummary",
-                "recordSubjectiveState",
                 "retractAthleteRecord",
                 "importAthleteHistory",
                 "confirmPrescribedStrength",
@@ -1118,7 +1117,7 @@ class McpToolTests(McpTestCase):
         self.assertEqual(set(CoachGateway.route_kinds()), {tool.kind for tool in TOOLS})
 
     def test_starting_a_session_returns_the_payload_the_session_route_returns(self):
-        result = self.tool_result("startCoachSession", {"all_clear": True})
+        result = self.tool_result("startCoachSession", {})
 
         self.assertNotEqual(True, result.get("isError"))
         payload = self.tool_payload(result)
@@ -1211,7 +1210,7 @@ class McpToolTests(McpTestCase):
         """A result-capped client cannot echo the CoachContext (issue #355); the id is
         enough at preview, and the proposal is enough at confirmation."""
         session = self.tool_payload(
-            self.tool_result("startCoachSession", {"all_clear": True})
+            self.tool_result("startCoachSession", {})
         )
         shared = {
             "plan_id": session["plan_state"]["plan_id"],
@@ -1411,45 +1410,50 @@ class McpToolTests(McpTestCase):
         self.assertEqual(40, imported["removed"]["duration_minutes"])
         self.assertEqual(0, imported["record_count"])
 
-    def test_a_subjective_state_is_stored_and_echoed_verbatim(self):
+    def test_an_athlete_note_is_stored_and_echoed_verbatim(self):
         """Issue #188: the athlete's sentence, over the transport, unread by anything."""
         payload = self.tool_payload(
-            self.tool_result("recordSubjectiveState", {"note": "這幾天覺得很累"})
+            self.tool_result("recordAthleteNote", {"statement": "這幾天覺得很累"})
         )
 
         self.assertEqual("passed", payload["status"])
+        self.assertIs(False, payload["idempotent_replay"])
         stored = athlete_evidence.load_evidence(self.state_dir)
-        # Verbatim through the projection: the sentence, the day, who said it -- only
-        # the store's own provenance (its content hash and write instant) stays behind.
+        # Verbatim through the projection: the sentence, the day, its id -- only the
+        # store's own provenance (its write instant and source) stays behind.
         self.assertEqual(
             {
                 k: v
-                for k, v in stored["subjective_states"][0].items()
-                if k not in ("state_id", "recorded_at")
+                for k, v in stored["athlete_notes"][0].items()
+                if k not in ("recorded_at", "source")
             },
-            payload["state"],
+            payload["note"],
         )
-        self.assertEqual("這幾天覺得很累", payload["state"]["note"])
+        self.assertEqual("這幾天覺得很累", payload["note"]["statement"])
+        self.assertNotIn("unfit_today", payload["note"])
         # No calendar row: this is a fact about the athlete, not about their week.
         self.assertEqual([], self.fake.calls)
 
-    def test_a_subjective_state_retracts_through_the_one_retraction_tool(self):
+    def test_an_athlete_note_retracts_through_the_one_retraction_tool(self):
         """The mechanism issue #188 asked to be covered, not a second retraction route."""
-        self.tool_payload(self.tool_result("recordSubjectiveState", {"note": "很累"}))
+        recorded = self.tool_payload(self.tool_result("recordAthleteNote", {"statement": "很累"}))
 
         payload = self.tool_payload(
-            self.tool_result("retractAthleteRecord", {"kind": "subjective_state"})
+            self.tool_result(
+                "retractAthleteRecord",
+                {"kind": "athlete_note", "note_id": recorded["note"]["note_id"]},
+            )
         )
 
         self.assertEqual("passed", payload["status"])
         self.assertTrue(payload["retracted"])
-        self.assertEqual("很累", payload["removed"]["note"])
+        self.assertEqual("很累", payload["removed"]["statement"])
         self.assertEqual(0, payload["record_count"])
-        # Keyed by the day alone, so there is no second name for the response to report.
+        # Keyed by its id, so there is no "that day" for the response to report.
         self.assertIsNone(payload["on_record_that_day"])
         self.assertEqual([], payload["candidates"])
         self.assertEqual(
-            [], athlete_evidence.load_evidence(self.state_dir)["subjective_states"]
+            [], athlete_evidence.load_evidence(self.state_dir)["athlete_notes"]
         )
 
     def test_the_three_record_tools_no_longer_carry_a_retract_property(self):
@@ -1579,29 +1583,28 @@ EXPECTED_HINTS: dict[str, tuple[bool, bool, bool, bool]] = {
     # half compares against the statement standing for that week and answers from it, so
     # an identical replay cannot reach the coach as a doubled note.
     "recordAthleteAvailability": (False, True, True, False),
-    # The two standing statements: what the athlete is training for past this cycle, and
-    # how they say they like to train. Both go through `_upsert_standing`, which pops the
-    # record for that metric or topic and appends the new one, so restating replaces and
-    # what it displaced is gone. Idempotent in the sense that matters -- an identical
-    # replay leaves one record holding the same content, not two. Neither reaches
-    # Intervals, because neither is a row on anybody's calendar.
+    # The standing statement of what the athlete is training for past this cycle. It goes
+    # through `_upsert_standing`, which pops the record for that metric and appends the
+    # new one, so restating replaces and what it displaced is gone. Idempotent in the
+    # sense that matters -- an identical replay leaves one record holding the same
+    # content, not two. It does not reach Intervals: it is not a row on anybody's calendar.
     "recordLongTermGoal": (False, True, True, False),
-    "recordTrainingPreference": (False, True, True, False),
-    # The four conversational evidence writers, and the correction this table needed.
-    # Each holds one row per key -- (date, exercise), (date), (date, sport), (date) --
+    # Additive: every note is its own record, a different sentence stands beside the
+    # last, and the same note said again the same day is the one already stored, so a
+    # retry writes nothing. Removal is retractAthleteRecord's.
+    "recordAthleteNote": (False, False, True, False),
+    # The three conversational evidence writers, and the correction this table needed.
+    # Each holds one row per key -- (date, exercise), (date), (date, sport) --
     # so a restatement overwrites the row rather than joining it, and the row it
     # displaces is returned to the caller once and never stored. That is a destructive
     # update, not an additive one, however ordinary the athlete's "65, sorry, 70" is.
     # Still idempotent, and for a good reason rather than by assumption: each hashes its
     # own content and short-circuits an identical replay before writing. None reaches
     # Intervals: the whole point of this evidence is that it is the athlete's own
-    # account, not a row on their calendar. The fourth stores how the athlete says they
-    # feel (issue #188) and has the same shape for the same reasons -- and, deliberately,
-    # no separate shape for being about a person rather than a session: it fires no rule.
+    # account, not a row on their calendar.
     "recordStrengthExecution": (False, True, True, False),
     "recordBodyMeasurement": (False, True, True, False),
     "recordActivitySummary": (False, True, True, False),
-    "recordSubjectiveState": (False, True, True, False),
     # Destructive like the writers above, and no longer distinguished by that: removing
     # a record and overwriting one both leave the athlete's earlier statement
     # unreachable. What still singles this one out is that leaving nothing behind is its
@@ -1609,8 +1612,8 @@ EXPECTED_HINTS: dict[str, tuple[bool, bool, bool, bool]] = {
     # that finds nothing left -- converges rather than erroring. Reaches no Intervals,
     # for the same reason the record tools above do not.
     "retractAthleteRecord": (False, True, True, False),
-    # The one writer of this evidence that really is additive, and now the only tool in
-    # the group claiming it: a session already on record is left standing and only gains
+    # The one bulk writer of this evidence that is additive, beside recordAthleteNote:
+    # a session already on record is left standing and only gains
     # the upload's reference, and a body measurement for a day the athlete already stated
     # is skipped rather than overwritten. Idempotent for a stronger reason than the
     # others: the payload's own digest recognises a re-send, so dropping the same export
@@ -1676,7 +1679,7 @@ class McpToolAnnotationTests(McpTestCase):
     def held_context_id(self) -> str:
         """A context_id this gateway still holds, for the one read that expands one."""
         payload = self.tool_payload(
-            self.tool_result("startCoachSession", {"all_clear": True})
+            self.tool_result("startCoachSession", {})
         )
         # Off `context`, where a model reads it: the top-level copy is redacted from the
         # tool result as a duplicate.
@@ -1734,7 +1737,7 @@ class McpToolAnnotationTests(McpTestCase):
         """
         self.fake.sport_settings = [dict(item) for item in RUN_SPORT_SETTINGS]
         session = self.tool_payload(
-            self.tool_result("startCoachSession", {"all_clear": True})
+            self.tool_result("startCoachSession", {})
         )
         plan = session["plan_state"]
         context_id = session["context"]["context_id"]
@@ -1875,11 +1878,6 @@ class McpToolAnnotationTests(McpTestCase):
                 {"metric": "體重", "target": "68 kg"},
                 "long_term_goals",
             ),
-            "recordTrainingPreference": (
-                {"topic": "長跑日", "statement": "習慣週五"},
-                {"topic": "長跑日", "statement": "改成週六"},
-                "training_preferences",
-            ),
             "recordStrengthExecution": (
                 {
                     "exercise": "bench press",
@@ -1902,11 +1900,6 @@ class McpToolAnnotationTests(McpTestCase):
                 {"date": "2026-08-12", "sport": "swimming", "duration_minutes": 40},
                 {"date": "2026-08-12", "sport": "swimming", "duration_minutes": 55},
                 "reported_activities",
-            ),
-            "recordSubjectiveState": (
-                {"date": "2026-08-12", "note": "很累"},
-                {"date": "2026-08-12", "note": "其實還好"},
-                "subjective_states",
             ),
         }
 
@@ -1941,10 +1934,9 @@ class McpToolAnnotationTests(McpTestCase):
     def test_the_one_evidence_tool_annotated_additive_really_leaves_a_record_standing(self):
         """The control for the table above, and the reason it is not vacuous.
 
-        `importAthleteHistory` is the only writer of this evidence still claiming
-        `destructiveHint: false`, so that claim is the one worth an inverse test: a day
-        the athlete has already stated survives an upload naming the same day, where any
-        of the record tools above would have overwritten it.
+        `importAthleteHistory` claims `destructiveHint: false`, so that claim is worth an
+        inverse test: a day the athlete has already stated survives an upload naming the
+        same day, where any of the record tools above would have overwritten it.
         """
         self.assertIs(
             False, TOOLS_BY_NAME["importAthleteHistory"].annotations["destructiveHint"]
@@ -1965,6 +1957,29 @@ class McpToolAnnotationTests(McpTestCase):
 
         after = json.loads(evidence_file.read_text(encoding="utf-8"))["body_measurements"]
         self.assertEqual(before, after, "the upload overwrote what the athlete stated")
+
+    def test_a_second_note_stands_beside_the_first_which_is_why_it_is_additive(self):
+        """recordAthleteNote's `destructiveHint: false`, checked against the store.
+
+        The athlete corrects themselves the same day; both sentences are on record,
+        because removing one is retractAthleteRecord's act and never a side effect.
+        """
+        self.assertIs(
+            False, TOOLS_BY_NAME["recordAthleteNote"].annotations["destructiveHint"]
+        )
+        evidence_file = athlete_evidence.evidence_path(self.state_dir)
+        self.tool_result("recordAthleteNote", {"statement": "很累"})
+        first = json.loads(evidence_file.read_text(encoding="utf-8"))["athlete_notes"]
+        self.tool_result("recordAthleteNote", {"statement": "其實還好"})
+        second = json.loads(evidence_file.read_text(encoding="utf-8"))["athlete_notes"]
+        self.assertEqual(first, second[: len(first)])
+        self.assertEqual(["很累", "其實還好"], [row["statement"] for row in second])
+        # And the retry: the same note the same day writes nothing.
+        replay = self.tool_payload(self.tool_result("recordAthleteNote", {"statement": "很累"}))
+        self.assertIs(True, replay["idempotent_replay"])
+        self.assertEqual(
+            second, json.loads(evidence_file.read_text(encoding="utf-8"))["athlete_notes"]
+        )
 
     def test_starting_a_session_really_does_write_which_is_why_it_is_not_read_only(self):
         """The inverse control, and the reason #117 singles this tool out.
@@ -3424,7 +3439,7 @@ class McpAuthorizationServerTests(McpTestCase):
         self.assertNotEqual(TOKEN_A, bearer)
         self.assertNotIn(TOKEN_A, bearer)
 
-        result = self.tool_result("startCoachSession", {"all_clear": True}, bearer=bearer)
+        result = self.tool_result("startCoachSession", {}, bearer=bearer)
         self.assertNotEqual(True, result.get("isError"), result)
         self.assertEqual("passed", self.tool_payload(result)["status"])
         # And what Intervals saw is the athlete's own token, unwrapped.
@@ -3768,7 +3783,7 @@ class McpAuthorizationServerTests(McpTestCase):
         for bearer in (first, second):
             with self.subTest(bearer=bearer):
                 payload = self.tool_payload(
-                    self.tool_result("startCoachSession", {"all_clear": True}, bearer=bearer)
+                    self.tool_result("startCoachSession", {}, bearer=bearer)
                 )
                 self.assertEqual("passed", payload["status"])
                 self.assertEqual("fixture-plan-001", payload["plan_state"]["plan_id"])
@@ -3794,7 +3809,7 @@ class McpAuthorizationServerTests(McpTestCase):
                 "jsonrpc": "2.0",
                 "id": 1,
                 "method": "tools/call",
-                "params": {"name": "startCoachSession", "arguments": {"all_clear": True}},
+                "params": {"name": "startCoachSession", "arguments": {}},
             },
             bearer=bearer,
         )
@@ -3813,7 +3828,7 @@ class McpAuthorizationServerTests(McpTestCase):
         bearer = self.connect()
         self.fake.read_status = 500
 
-        result = self.tool_result("startCoachSession", {"all_clear": True}, bearer=bearer)
+        result = self.tool_result("startCoachSession", {}, bearer=bearer)
 
         self.assertTrue(result["isError"])
         self.assertEqual("provider_error", self.tool_payload(result)["error"])
@@ -3837,7 +3852,7 @@ class McpAuthorizationServerTests(McpTestCase):
         bearer = self.connect()
         self.fake.read_status = 403
 
-        result = self.tool_result("startCoachSession", {"all_clear": True}, bearer=bearer)
+        result = self.tool_result("startCoachSession", {}, bearer=bearer)
 
         self.assertTrue(result["isError"])
         payload = self.tool_payload(result)
@@ -3879,7 +3894,7 @@ class McpAuthorizationServerTests(McpTestCase):
                 "jsonrpc": "2.0",
                 "id": 1,
                 "method": "tools/call",
-                "params": {"name": "startCoachSession", "arguments": {"all_clear": True}},
+                "params": {"name": "startCoachSession", "arguments": {}},
             },
             bearer=bearer,
         )
@@ -3899,7 +3914,7 @@ class McpAuthorizationServerTests(McpTestCase):
         self.seed_owner(TOKEN_A, plan=publishable_plan())
         self.fake.read_status = 401
 
-        status, payload = self.route("session", body={"read": "all", "all_clear": True}, token=TOKEN_A)
+        status, payload = self.route("session", body={"read": "all"}, token=TOKEN_A)
 
         self.assertEqual(502, status)
         self.assertEqual("provider_error", payload["error"])
@@ -4093,7 +4108,7 @@ class FirstUseClientDisclosureTests(McpTestCase):
         return payload["client_id"]
 
     def session(self, bearer: str) -> dict[str, Any]:
-        result = self.tool_result("startCoachSession", {"all_clear": True}, bearer=bearer)
+        result = self.tool_result("startCoachSession", {}, bearer=bearer)
         self.assertNotEqual(True, result.get("isError"), result)
         return self.tool_payload(result)
 
@@ -4208,7 +4223,7 @@ class FirstUseClientDisclosureTests(McpTestCase):
         self.seed_owner(TOKEN_A, plan=publishable_plan())
 
         payload = self.tool_payload(
-            self.tool_result("startCoachSession", {"all_clear": True})
+            self.tool_result("startCoachSession", {})
         )
 
         self.assertNotIn("client_disclosure", payload)
@@ -4678,7 +4693,7 @@ class SecurityEventTests(McpAuthorizationServerTests):
         ), publishable_plan())
 
         bearer = self.connect()
-        self.tool_result("startCoachSession", {"all_clear": True}, bearer=bearer)
+        self.tool_result("startCoachSession", {}, bearer=bearer)
 
         self.assertEqual(
             [
@@ -4780,7 +4795,7 @@ class SecurityEventTests(McpAuthorizationServerTests):
         # exactly as it did; what is lost is only the handle joining it to its own flow.
         self.seed_owner(TOKEN_A, plan=publishable_plan())
 
-        result = self.tool_result("startCoachSession", {"all_clear": True})
+        result = self.tool_result("startCoachSession", {})
 
         self.assertNotEqual(True, result.get("isError"), result)
         self.assertEqual(
@@ -4828,7 +4843,7 @@ class SecurityEventTests(McpAuthorizationServerTests):
         status, payload = self.token(code)
         self.assertEqual(200, status)
         bearer = payload["access_token"]
-        self.tool_result("startCoachSession", {"all_clear": True}, bearer=bearer)
+        self.tool_result("startCoachSession", {}, bearer=bearer)
         self.register("https://evil.example/cb-for-athlete-i1?athlete=i1")
 
         logged = "\n".join(self.log_handler.records)
@@ -5207,7 +5222,7 @@ class McpJourneyTests(McpTestCase):
         self.seed_owner(TOKEN_A, plan=before)
         self.handshake()
 
-        session = self.tool("startCoachSession", {"all_clear": True})
+        session = self.tool("startCoachSession", {})
         self.assertEqual(1, session["plan_state"]["plan_version"])
         # The whole journey as the served orchestration now describes it: the read hands
         # back the evidence this week's question needs, the preview names the context it
@@ -5235,7 +5250,7 @@ class McpJourneyTests(McpTestCase):
         self.assertEqual(2, applied["plan_version"])
 
         self.handshake()
-        again = self.tool("startCoachSession", {"all_clear": True})
+        again = self.tool("startCoachSession", {})
         self.assertEqual(2, again["plan_state"]["plan_version"])
         self.assertEqual(before["plan_id"], again["plan_state"]["plan_id"])
 
@@ -5253,7 +5268,7 @@ class McpJourneyTests(McpTestCase):
 
         # 1. The turn says what it is for, and is told what it did not load.
         session = self.tool(
-            "startCoachSession", {"all_clear": True, "read": ["today"]}
+            "startCoachSession", {"read": ["today"]}
         )
         self.assertNotIn("cycle_sessions", session["context"])
         index = session["evidence_index"]
@@ -5286,7 +5301,7 @@ class McpJourneyTests(McpTestCase):
         #    conversation was actually given.
         second = self.tool(
             "startCoachSession",
-            {"all_clear": True, "guidance_received": True, "guidance_digest": digest},
+            {"guidance_received": True, "guidance_digest": digest},
         )
         self.assertLess(
             len(second["coaching_guidance"]) * 20, len(session["coaching_guidance"])
@@ -5312,7 +5327,7 @@ class McpJourneyTests(McpTestCase):
         # 5. A new conversation reads the result, and the plan it reads is the one the
         #    confirmation wrote.
         self.handshake()
-        again = self.tool("startCoachSession", {"all_clear": True})
+        again = self.tool("startCoachSession", {})
         self.assertEqual(2, again["plan_state"]["plan_version"])
 
     def test_a_records_turn_that_becomes_a_training_one_never_reads_the_account_twice(self):
@@ -5328,7 +5343,7 @@ class McpJourneyTests(McpTestCase):
         self.handshake()
 
         session = self.tool(
-            "startCoachSession", {"all_clear": True, "read": ["records"]}
+            "startCoachSession", {"read": ["records"]}
         )
         self.assertIsNone(session["plan_state"].get("current_plan"))
         requests_after_read = len(self.fake.calls)
@@ -5368,7 +5383,6 @@ class McpJourneyTests(McpTestCase):
         session = self.tool(
             "startCoachSession",
             {
-                "all_clear": True,
                 "read": ["records"],
                 # A reading the athlete states, not one the provider covered: sleep,
                 # HRV and resting heart rate are the four values this product keeps.
@@ -5417,7 +5431,7 @@ class McpJourneyTests(McpTestCase):
         self.seed_owner(TOKEN_A, plan=publishable_plan())
         self.handshake()
 
-        session = self.tool("startCoachSession", {"all_clear": True})
+        session = self.tool("startCoachSession", {})
         prepared = self.tool(
             "prepareWorkoutDelivery",
             {
@@ -5442,7 +5456,7 @@ class McpJourneyTests(McpTestCase):
         self.handshake()
         self.fake.corrupt_external_ids.clear()
         events_before = len(self.fake.events)
-        outstanding = self.tool("startCoachSession", {"all_clear": True})["delivery"][
+        outstanding = self.tool("startCoachSession", {})["delivery"][
             "unresolved_delivery"
         ]
         self.assertEqual("prepareWorkoutDelivery", outstanding["resume"]["call"])
@@ -5457,7 +5471,7 @@ class McpJourneyTests(McpTestCase):
         self.assertFalse(finished["attempt_open"])
         self.assertEqual(events_before, len(self.fake.events))
         self.assertIsNone(
-            self.tool("startCoachSession", {"all_clear": True})["delivery"][
+            self.tool("startCoachSession", {})["delivery"][
                 "unresolved_delivery"
             ]
         )
@@ -5467,7 +5481,7 @@ class McpJourneyTests(McpTestCase):
         owner_id = self.seed_owner(TOKEN_A, plan=plan)
         self.handshake()
 
-        session = self.tool("startCoachSession", {"all_clear": True})
+        session = self.tool("startCoachSession", {})
         self.assertEqual(1, session["plan_state"]["plan_version"])
 
         prepared = self.tool(
@@ -5494,7 +5508,7 @@ class McpJourneyTests(McpTestCase):
         self.assertEqual(2, len(self.fake.bulk_calls))
 
         self.handshake()
-        again = self.tool("startCoachSession", {"all_clear": True})
+        again = self.tool("startCoachSession", {})
         self.assertEqual(2, again["plan_state"]["plan_version"])
 
         current = read_current_plan(self.owner_dir(owner_id))["current_plan"]
@@ -5520,7 +5534,7 @@ class McpJourneyTests(McpTestCase):
         self.seed_owner(TOKEN_A, plan=plan)
         self.handshake()
 
-        session = self.tool("startCoachSession", {"all_clear": True})
+        session = self.tool("startCoachSession", {})
         prepared = self.tool(
             "prepareWorkoutDelivery",
             {
@@ -5542,7 +5556,7 @@ class McpJourneyTests(McpTestCase):
 
         # Replacing a delivered session with rest previews the exact withdrawal in
         # the decision itself; confirmation updates PlanState and its projection.
-        current = self.tool("startCoachSession", {"all_clear": True})
+        current = self.tool("startCoachSession", {})
         # The provider event id comes off the session's delivery view, where a model
         # would read it too -- the apply response no longer carries it.
         delivered_id = next(
@@ -5602,7 +5616,7 @@ class McpJourneyTests(McpTestCase):
         self.seed_owner(TOKEN_A, plan=plan)
         self.handshake()
 
-        session = self.tool("startCoachSession", {"all_clear": True})
+        session = self.tool("startCoachSession", {})
         prepared = self.tool(
             "prepareWorkoutDelivery",
             {
@@ -5635,7 +5649,7 @@ class McpJourneyTests(McpTestCase):
         self.seed_owner(TOKEN_A, plan=plan)
         self.handshake()
 
-        session = self.tool("startCoachSession", {"all_clear": True})
+        session = self.tool("startCoachSession", {})
         prepared = self.tool(
             "prepareWorkoutDelivery",
             {
@@ -5719,7 +5733,7 @@ class OversizedReadRefusalMcpTests(McpTestCase):
         self.assertEqual(66_000, MAX_CLIENT_RESULT_CHARACTERS)
 
     def test_an_ordinary_startCoachSession_all_still_answers_over_mcp(self):
-        result = self.tool_result("startCoachSession", {"read": ["all"], "all_clear": True})
+        result = self.tool_result("startCoachSession", {"read": ["all"]})
 
         self.assertNotEqual(True, result.get("isError"), result)
         payload = self.tool_payload(result)
@@ -5812,7 +5826,7 @@ class RequestEventRecordMcpTests(McpTestCase):
         # reads as a dotted lowercase path; the column must stay null for them.
         self.fake.read_status = 500
 
-        result = self.call_and_wait("startCoachSession", {"all_clear": True})
+        result = self.call_and_wait("startCoachSession", {})
 
         self.assertTrue(result.get("isError"), result)
         payload = self.tool_payload(result)
@@ -5833,7 +5847,7 @@ class RequestEventRecordMcpTests(McpTestCase):
 
     def test_a_call_that_spends_intervals_quota_records_the_count_and_one_that_spends_none_records_null(self):
         before = len(self.fake.calls)
-        self.call_and_wait("startCoachSession", {"all_clear": True})
+        self.call_and_wait("startCoachSession", {})
         spent = len(self.fake.calls) - before
         self.call_and_wait("exportOwnerData")
 

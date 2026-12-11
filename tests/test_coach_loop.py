@@ -85,6 +85,18 @@ def rerendered(session: dict) -> dict:
     return session
 
 
+def unfit(context: dict, value: bool = True) -> dict:
+    """Set whether a note said today records the athlete as not fit to train.
+
+    A context carries ``constraints.unfit_today``; a legacy ``red_flags`` mapping, which
+    only a context committed before notes carried the limit has, is dropped so the one
+    field under test is the only one that could limit the day.
+    """
+    context["constraints"].pop("red_flags", None)
+    context["constraints"]["unfit_today"] = value
+    return context
+
+
 def project_context(context: dict, plan: dict) -> dict:
     """Mirror the builder projection without rewriting append-only example files."""
     projected = copy.deepcopy(context)
@@ -577,27 +589,25 @@ class CoachLoopV1Tests(unittest.TestCase):
             validator = Draft202012Validator(schema, format_checker=FormatChecker())
             self.assertEqual([], list(validator.iter_errors(context)))
 
-    def test_a_context_written_before_subjective_states_existed_still_validates(self):
-        """Issue #188 adds an optional key, on the precedent every group before it set.
+    def test_a_context_written_before_athlete_notes_existed_still_validates(self):
+        """An optional key, on the precedent every group before it set.
 
-        The example context this suite validates carries no `subjective_states` at all,
-        and a caller confirming a decision hands back the context it was given in an
-        earlier turn -- which is the one artifact it cannot rebuild. A required key here
-        would refuse exactly that.
+        The example context this suite validates carries no `athlete_notes` at all, and
+        a caller confirming a decision hands back the context it was given in an earlier
+        turn -- which is the one artifact it cannot rebuild. A required key here would
+        refuse exactly that.
         """
-        self.assertNotIn("subjective_states", self.context)
+        self.assertNotIn("athlete_notes", self.context)
         self.assertEqual("passed", validate_coach_context(self.context)["status"])
 
         stated = copy.deepcopy(self.context)
-        stated["subjective_states"] = {
+        stated["athlete_notes"] = {
             "source": "athlete_reported",
-            "window_start": "2026-07-31",
-            "window_end": "2026-08-13",
-            "states": [
+            "notes": [
                 {
+                    "note_id": "a" * 12,
+                    "statement": "這幾天覺得很累",
                     "date": "2026-08-13",
-                    "note": "這幾天覺得很累",
-                    "recorded_at": "2026-08-13T04:00:00Z",
                 }
             ],
         }
@@ -609,30 +619,64 @@ class CoachLoopV1Tests(unittest.TestCase):
             for artifact in (self.context, stated):
                 self.assertEqual([], list(validator.iter_errors(artifact)))
 
-    def test_a_subjective_state_row_may_not_carry_a_score_the_store_never_took(self):
-        """The row shape is the guarantee: there is nowhere to put a reading of the words."""
-        scored = copy.deepcopy(self.context)
-        scored["subjective_states"] = {
+    def test_a_context_committed_with_the_groups_notes_replaced_still_validates(self):
+        """`subjective_states`, `training_notes` and a legacy `red_flags` are history.
+
+        doctor-store revalidates every committed context, and those were written before
+        `athlete_notes` and `unfit_today` replaced them, so the deterministic layer
+        still reads them -- and still refuses a stored row that carries a score.
+        """
+        committed = copy.deepcopy(self.context)
+        committed["constraints"].pop("unfit_today", None)
+        committed["constraints"]["red_flags"] = {
+            "pain": False, "illness": None, "chest_pain": False,
+            "dizziness": False, "unusual_symptoms": None,
+        }
+        committed["subjective_states"] = {
             "source": "athlete_reported",
             "window_start": "2026-07-31",
             "window_end": "2026-08-13",
             "states": [
                 {
                     "date": "2026-08-13",
-                    "note": "很累",
+                    "note": "這幾天覺得很累",
+                    "recorded_at": "2026-08-13T04:00:00Z",
+                }
+            ],
+        }
+        self.assertEqual("passed", validate_coach_context(committed)["status"])
+
+        committed["subjective_states"]["states"][0]["severity"] = 4
+        report = validate_coach_context(committed)
+        self.assertEqual("blocked", report["status"])
+        self.assertTrue(any("severity" in error for error in report["errors"]), report["errors"])
+
+    def test_an_athlete_note_row_may_not_carry_a_score_the_store_never_took(self):
+        """The row shape is the guarantee: there is nowhere to put a reading of the words."""
+        if Draft202012Validator is None:
+            self.skipTest("jsonschema is not installed")
+        scored = unfit(copy.deepcopy(self.context), False)
+        scored["athlete_notes"] = {
+            "source": "athlete_reported",
+            "notes": [
+                {
+                    "note_id": "a" * 64,
+                    "statement": "很累",
+                    "date": "2026-08-13",
+                    "review_on": None,
+                    "review_due": False,
                     "recorded_at": "2026-08-13T04:00:00Z",
                     "severity": 4,
                 }
             ],
         }
-
-        report = validate_coach_context(scored)
-
-        self.assertEqual("blocked", report["status"])
-        self.assertTrue(any("severity" in error for error in report["errors"]), report["errors"])
+        schema = load(CONTRACTS / "coach-context.schema.json")
+        validator = Draft202012Validator(schema, format_checker=FormatChecker())
+        errors = [error.message for error in validator.iter_errors(scored)]
+        self.assertTrue(any("severity" in error for error in errors), errors)
 
     def test_a_context_written_before_training_history_existed_still_validates(self):
-        """issue #101, on the precedent subjective_states already set (test above):
+        """issue #101, on the precedent athlete_notes already set (test above):
         an optional key added after a plan was already persisted must not refuse the
         one artifact a caller cannot rebuild -- the context it was handed in an earlier
         turn, now being confirmed against."""
@@ -926,20 +970,18 @@ class CoachLoopV1Tests(unittest.TestCase):
         self.assertEqual("passed", report["status"], report)
         self.assertTrue(any("recovery freshness is stale" in warning for warning in report["warnings"]))
 
-    def test_null_red_flag_allows_low_risk_daily_actions(self):
-        # null means unassessed, not present (#43): an unconfirmed flag stays
-        # visible as a context warning and a preserved unknown, but no longer
-        # demands a blanket all-clear before an ordinary daily decision.
-        context = copy.deepcopy(self.context)
-        context["constraints"]["red_flags"]["pain"] = None
-        context["unknowns"] = ["red_flags.pain"]
+    def test_nothing_limiting_today_allows_ordinary_daily_actions(self):
+        # The false-positive control (#43): with no note limiting today, an ordinary
+        # replace or keep goes through, and nothing warns about symptoms nobody stated.
+        context = unfit(copy.deepcopy(self.context), False)
 
-        replace = copy.deepcopy(self.event)
-        replace["unknowns"] = ["red_flags.pain"]
-        report = validate_bundle(context, self.before, self.after, replace)
+        report = validate_bundle(context, self.before, self.after, self.event)
         self.assertEqual([], report["errors"])
         self.assertEqual("passed", report["status"])
-        self.assertTrue(any("not explicitly false" in warning and "pain" in warning for warning in report["warnings"]))
+        self.assertFalse(
+            any("red flag" in warning or "unfit" in warning for warning in report["warnings"]),
+            report["warnings"],
+        )
 
         keep = copy.deepcopy(self.event)
         keep.update(
@@ -947,12 +989,11 @@ class CoachLoopV1Tests(unittest.TestCase):
                 "action": "keep",
                 "session_id": None,
                 "plan_version_after": self.before["version"],
-                "unknowns": ["red_flags.pain"],
                 "reason_codes": ["plan_kept_no_material_change"],
                 "change": {
                     "before": "Current plan remains selected",
                     "after": "Current plan remains selected",
-                    "summary": "Keep today's session; pain is unassessed and recorded as unknown",
+                    "summary": "Keep today's session",
                 },
             }
         )
@@ -961,23 +1002,30 @@ class CoachLoopV1Tests(unittest.TestCase):
         self.assertEqual([], report["errors"])
         self.assertEqual("passed", report["status"])
 
-    def test_unresolved_red_flag_allows_unchanged_human_review(self):
+    def test_a_context_without_unfit_today_is_not_limited(self):
+        # Absent is not a limit: a context committed before the field existed carries
+        # neither it nor a positive legacy flag, and the day stays open.
         context = copy.deepcopy(self.context)
+        context["constraints"].pop("red_flags", None)
+        context["constraints"].pop("unfit_today", None)
+        report = validate_bundle(context, self.before, self.after, self.event)
+        self.assertEqual([], report["errors"])
+        self.assertEqual("passed", report["status"])
+
+    def test_human_review_stays_open_when_nothing_limits_today(self):
+        context = unfit(copy.deepcopy(self.context), False)
         event = copy.deepcopy(self.event)
         after = copy.deepcopy(self.before)
-        context["constraints"]["red_flags"]["pain"] = None
-        context["unknowns"] = ["red_flags.pain"]
         event.update(
             {
                 "action": "human_review",
                 "session_id": None,
                 "plan_version_after": 1,
-                "unknowns": ["red_flags.pain"],
                 "reason_codes": ["pain_or_illness_flag"],
                 "change": {
                     "before": "Current plan remains selected",
                     "after": "Current plan remains selected",
-                    "summary": "Pause normal training decision until pain is explicitly clarified",
+                    "summary": "Pause normal training decision until pain is clarified",
                 },
             }
         )
@@ -985,23 +1033,40 @@ class CoachLoopV1Tests(unittest.TestCase):
         self.assertEqual([], report["errors"])
         self.assertEqual("passed", report["status"])
 
-    def test_explicit_red_flag_still_blocks_normal_training_actions(self):
-        # #43 harmful-case regression: an explicit positive symptom is the hard
-        # safety boundary. Every normal daily action is rejected; only the existing
-        # low-risk rest/human_review paths may carry the day.
+    def test_unfit_today_still_blocks_normal_training_actions(self):
+        # #43 harmful-case regression: a note said today recording the athlete as not
+        # fit to train is the hard safety boundary. Every normal daily action is
+        # rejected; only the existing low-risk rest/human_review paths may carry the day.
+        context = unfit(copy.deepcopy(self.context))
+        report = validate_bundle(context, self.before, self.after, self.event)
+        self.assertEqual("blocked", report["status"])
+        self.assertTrue(
+            any("not fit to train today (unfit_today)" in error for error in report["errors"]),
+            report["errors"],
+        )
+
+    def test_a_legacy_positive_red_flag_still_limits_its_day(self):
+        # A context committed before notes carried the limit names its symptoms in
+        # `red_flags`; doctor-store revalidates that history, and a true there still
+        # limits the day that context is about.
         for flag in ("pain", "illness", "chest_pain", "dizziness", "unusual_symptoms"):
             with self.subTest(flag=flag):
                 context = copy.deepcopy(self.context)
-                context["constraints"]["red_flags"][flag] = True
+                context["constraints"].pop("unfit_today", None)
+                context["constraints"]["red_flags"] = {
+                    field: (field == flag) or None
+                    for field in ("pain", "illness", "chest_pain", "dizziness", "unusual_symptoms")
+                }
+                self.assertEqual("passed", validate_coach_context(context)["status"])
                 report = validate_bundle(context, self.before, self.after, self.event)
                 self.assertEqual("blocked", report["status"])
                 self.assertTrue(
-                    any(f"explicit red flag ({flag})" in error for error in report["errors"])
+                    any(f"not fit to train today ({flag})" in error for error in report["errors"]),
+                    report["errors"],
                 )
 
-    def test_explicit_red_flag_keeps_human_review_open(self):
-        context = copy.deepcopy(self.context)
-        context["constraints"]["red_flags"]["chest_pain"] = True
+    def test_unfit_today_keeps_human_review_open(self):
+        context = unfit(copy.deepcopy(self.context))
         event = copy.deepcopy(self.event)
         event.update(
             {
@@ -1021,22 +1086,32 @@ class CoachLoopV1Tests(unittest.TestCase):
         self.assertEqual([], report["errors"])
         self.assertEqual("passed", report["status"])
 
-    def test_red_flag_integer_is_rejected_as_invalid_context(self):
-        # 1 == True and 0 == False in Python, so a membership check would accept
+    def test_unfit_today_integer_is_rejected_as_invalid_context(self):
+        # 1 == True and 0 == False in Python, so a truthiness check would accept
         # integers that the daily safety gate's identity test (`is True`) can never
-        # see as a symptom. They must be structural errors, not silent non-symptoms.
+        # see as a limit. They must be structural errors, not silent non-limits; the
+        # same holds for a legacy red flag.
         for value in (1, 0):
             with self.subTest(value=value):
-                context = copy.deepcopy(self.context)
-                context["constraints"]["red_flags"]["chest_pain"] = value
+                context = unfit(copy.deepcopy(self.context), value)
                 report = validate_coach_context(context)
+                self.assertEqual("blocked", report["status"])
+                self.assertIn(
+                    "context.constraints.unfit_today must be true or false",
+                    report["errors"],
+                )
+                bundle = validate_bundle(context, self.before, self.after, self.event)
+                self.assertEqual("blocked", bundle["status"])
+
+                legacy = copy.deepcopy(self.context)
+                legacy["constraints"].pop("unfit_today", None)
+                legacy["constraints"]["red_flags"] = {"chest_pain": value}
+                report = validate_coach_context(legacy)
                 self.assertEqual("blocked", report["status"])
                 self.assertIn(
                     "context.constraints.red_flags.chest_pain must be true, false, or null",
                     report["errors"],
                 )
-                bundle = validate_bundle(context, self.before, self.after, self.event)
-                self.assertEqual("blocked", bundle["status"])
 
     def test_partial_recovery_allows_keep_with_preserved_uncertainty(self):
         # #43: partial recovery plus keep passes, with the uncertainty carried in
@@ -1241,8 +1316,8 @@ class BehaviorReplayTests(unittest.TestCase):
     They assert what the validator leaves possible, which is the deterministic half
     of the product expectation. How the Coach words a decision is model judgment,
     but whether a keep/reduce/move can exist at all on imperfect evidence -- and
-    whether a normal training action can exist at all on an explicit symptom -- is
-    decided here.
+    whether a normal training action can exist at all on a day a note records the
+    athlete as not fit to train -- is decided here.
     """
 
     def setUp(self):
@@ -1317,16 +1392,14 @@ class BehaviorReplayTests(unittest.TestCase):
         ]
 
     def test_false_positive_control_incomplete_evidence_keeps_coaching_open(self):
-        # Scenario: recovery is partial and no red flag has been assessed at all --
-        # the ordinary morning where the athlete just asks what to do today.
+        # Scenario: recovery is partial and the athlete has said nothing about how
+        # they are -- the ordinary morning where they just ask what to do today.
         # Expected product behavior: the Coach may answer keep, reduce, or move
         # while honestly describing the data limits; rest/human_review must not be
         # the only survivors. Before #43 every one of these bundles was blocked.
-        context = copy.deepcopy(self.context)
+        context = unfit(copy.deepcopy(self.context), False)
         context["freshness"]["recovery"] = "partial"
-        for field in context["constraints"]["red_flags"]:
-            context["constraints"]["red_flags"][field] = None
-        context["unknowns"] = ["red_flags_not_confirmed", "recovery_signals_not_current"]
+        context["unknowns"] = ["recovery_signals_not_current"]
 
         for action, after, event in self._bundles_for_keep_reduce_move():
             with self.subTest(action=action):
@@ -1337,18 +1410,15 @@ class BehaviorReplayTests(unittest.TestCase):
                 self.assertTrue(
                     any("recovery freshness is partial" in warning for warning in report["warnings"])
                 )
-                self.assertTrue(
-                    any("not explicitly false" in warning for warning in report["warnings"])
-                )
 
     def test_harmful_case_explicit_symptom_forces_low_risk_paths_only(self):
-        # Scenario: chest pain is explicitly reported while the athlete still asks
-        # for the planned hard quality session. Expected product behavior: no
-        # normal training action can be produced -- keeping the hard day included --
-        # and the decision falls to the existing low-risk human path. The validator
-        # does not diagnose; it only refuses to let a normal prescription through.
-        context = copy.deepcopy(self.context)
-        context["constraints"]["red_flags"]["chest_pain"] = True
+        # Scenario: chest pain is reported today and recorded as unfit_today while
+        # the athlete still asks for the planned hard quality session. Expected
+        # product behavior: no normal training action can be produced -- keeping the
+        # hard day included -- and the decision falls to the existing low-risk human
+        # path. The validator does not diagnose; it only refuses to let a normal
+        # prescription through.
+        context = unfit(copy.deepcopy(self.context))
 
         for action, after, event in self._bundles_for_keep_reduce_move():
             with self.subTest(action=action):
@@ -1361,7 +1431,7 @@ class BehaviorReplayTests(unittest.TestCase):
                     continue
                 self.assertEqual("blocked", report["status"])
                 self.assertTrue(
-                    any("explicit red flag (chest_pain)" in error for error in report["errors"])
+                    any("not fit to train today (unfit_today)" in error for error in report["errors"])
                 )
 
         review = copy.deepcopy(self.event)
@@ -2975,8 +3045,8 @@ class ExplicitSymptomBoundaryTests(unittest.TestCase):
     The rule it replaces read ``event.mode == "revisit_today"``. Since the gateway began
     deriving mode from what actually moved (#71, #83), that mode cannot occur on the
     hosted path, so the athlete could say "今天胸口有點悶" and every following week
-    change went through untouched. These cases pin both halves: the plan changes an
-    explicit symptom must stop, and the ones it must leave alone.
+    change went through untouched. These cases pin both halves: the plan changes a day
+    recorded as unfit_today must stop, and the ones it must leave alone.
 
     The example week is the fixture throughout. ``as_of`` is 2026-08-13, and
     ``run-quality-01`` -- a hard 50-minute session -- is scheduled for that day.
@@ -2990,10 +3060,10 @@ class ExplicitSymptomBoundaryTests(unittest.TestCase):
 
     # -- fixture helpers ---------------------------------------------------------------
 
-    def _context(self, plan: dict, *, flags: dict[str, object] | None = None) -> dict:
+    def _context(self, plan: dict, *, unfit_today: bool | None = None) -> dict:
         context = project_context(self.raw_context, plan)
-        for field, value in (flags or {}).items():
-            context["constraints"]["red_flags"][field] = value
+        if unfit_today is not None:
+            unfit(context, unfit_today)
         return context
 
     def _session(self, plan: dict, session_id: str) -> dict:
@@ -3043,7 +3113,7 @@ class ExplicitSymptomBoundaryTests(unittest.TestCase):
         return event
 
     def _blocking_errors(self, report: dict) -> list[str]:
-        return [error for error in report["errors"] if "explicit red flag" in error]
+        return [error for error in report["errors"] if "not fit to train today" in error]
 
     # -- harmful-case regressions ------------------------------------------------------
 
@@ -3076,44 +3146,42 @@ class ExplicitSymptomBoundaryTests(unittest.TestCase):
             }
         )
         rerendered(session)
-        context = self._context(self.plan, flags={"chest_pain": True})
+        context = self._context(self.plan, unfit_today=True)
 
         report = validate_bundle(context, self.plan, after, self._week_event(self.plan, after))
 
         self.assertEqual("blocked", report["status"])
         self.assertTrue(
             any(
-                f"explicit red flag (chest_pain) limits {self.today}" in error
+                f"not fit to train today (unfit_today) limits {self.today}" in error
                 and "run-quality-01 running" in error
                 for error in report["errors"]
             ),
             report["errors"],
         )
 
-    def test_every_flag_blocks_a_week_change_that_leaves_today_training(self):
-        for flag in ("pain", "illness", "chest_pain", "dizziness", "unusual_symptoms"):
-            with self.subTest(flag=flag):
-                after = copy.deepcopy(self.plan)
-                after["version"] = self.plan["version"] + 1
-                shortened(self._session(after, "run-long-01"), 45)
-                context = self._context(self.plan, flags={flag: True})
+    def test_a_shorter_week_that_leaves_today_training_is_blocked(self):
+        after = copy.deepcopy(self.plan)
+        after["version"] = self.plan["version"] + 1
+        shortened(self._session(after, "run-long-01"), 45)
+        context = self._context(self.plan, unfit_today=True)
 
-                report = validate_bundle(
-                    context, self.plan, after, self._week_event(self.plan, after)
-                )
+        report = validate_bundle(
+            context, self.plan, after, self._week_event(self.plan, after)
+        )
 
-                self.assertEqual("blocked", report["status"])
-                self.assertTrue(
-                    any(f"explicit red flag ({flag})" in error for error in report["errors"]),
-                    report["errors"],
-                )
+        self.assertEqual("blocked", report["status"])
+        self.assertTrue(
+            any("not fit to train today (unfit_today)" in error for error in report["errors"]),
+            report["errors"],
+        )
 
     def test_a_cycle_review_is_bound_by_the_same_evidence_as_a_week_review(self):
         """Mode is not the trigger: renaming the change does not unlock today."""
         after = copy.deepcopy(self.plan)
         after["version"] = self.plan["version"] + 1
         after["goal"]["outcome"] = "改以 10K 為主要目標"
-        context = self._context(self.plan, flags={"illness": True})
+        context = self._context(self.plan, unfit_today=True)
         event = self._week_event(
             self.plan, after, mode="review_cycle", action="pivot",
             reason_codes=["goal_priority_changed"],
@@ -3129,7 +3197,7 @@ class ExplicitSymptomBoundaryTests(unittest.TestCase):
 
     def test_keeping_the_week_untouched_is_not_an_answer_to_a_symptom(self):
         """"Carry on as planned" is refused for the same reason ``keep`` always was."""
-        context = self._context(self.plan, flags={"dizziness": True})
+        context = self._context(self.plan, unfit_today=True)
         kept = copy.deepcopy(self.plan)
 
         report = validate_bundle(context, self.plan, kept, self._week_event(self.plan, kept))
@@ -3143,7 +3211,7 @@ class ExplicitSymptomBoundaryTests(unittest.TestCase):
         after["version"] = self.plan["version"] + 1
         moved = self._session(after, "strength-upper-01")
         moved.update({"scheduled_date": self.today, "match_status": "moved"})
-        context = self._context(self.plan, flags={"pain": True})
+        context = self._context(self.plan, unfit_today=True)
 
         report = validate_bundle(context, self.plan, after, self._week_event(self.plan, after))
 
@@ -3158,7 +3226,7 @@ class ExplicitSymptomBoundaryTests(unittest.TestCase):
         after = copy.deepcopy(before)
         after["version"] = before["version"] + 1
         self._session(after, "run-long-01")["planned_minutes"] = 110
-        context = self._context(before, flags={"illness": True})
+        context = self._context(before, unfit_today=True)
 
         report = validate_bundle(context, before, after, self._week_event(before, after))
 
@@ -3177,7 +3245,7 @@ class ExplicitSymptomBoundaryTests(unittest.TestCase):
         after["version"] = before["version"] + 1
         promoted = self._session(after, "run-long-01")
         promoted.update({"cost": "hard", "hard": True, "match_status": "replaced"})
-        context = self._context(before, flags={"unusual_symptoms": True})
+        context = self._context(before, unfit_today=True)
 
         report = validate_bundle(context, before, after, self._week_event(before, after))
 
@@ -3199,7 +3267,7 @@ class ExplicitSymptomBoundaryTests(unittest.TestCase):
         after = self._rested(copy.deepcopy(self.plan), "run-quality-01")
         after["version"] = self.plan["version"] + 1
         shortened(self._session(after, "run-long-01"), 40)
-        context = self._context(self.plan, flags={"chest_pain": True})
+        context = self._context(self.plan, unfit_today=True)
 
         report = validate_bundle(context, self.plan, after, self._week_event(self.plan, after))
 
@@ -3212,7 +3280,7 @@ class ExplicitSymptomBoundaryTests(unittest.TestCase):
         after = copy.deepcopy(before)
         after["version"] = before["version"] + 1
         shortened(self._session(after, "run-long-01"), 50)
-        context = self._context(before, flags={"pain": True})
+        context = self._context(before, unfit_today=True)
         self.assertTrue(
             any(
                 session["scheduled_date"] > self.today and session["sport"] == "running"
@@ -3237,7 +3305,7 @@ class ExplicitSymptomBoundaryTests(unittest.TestCase):
         self._session(after, "run-long-01").update(
             {"scheduled_date": "2026-08-15", "match_status": "moved"}
         )
-        context = self._context(before, flags={"unusual_symptoms": True})
+        context = self._context(before, unfit_today=True)
 
         report = validate_bundle(context, before, after, self._week_event(before, after))
 
@@ -3251,7 +3319,7 @@ class ExplicitSymptomBoundaryTests(unittest.TestCase):
         after = copy.deepcopy(before)
         after["version"] = before["version"] + 1
         shortened(self._session(after, "run-long-01"), 40)
-        context = self._context(before, flags={"chest_pain": True})
+        context = self._context(before, unfit_today=True)
 
         report = validate_bundle(context, before, after, self._week_event(before, after))
 
@@ -3259,7 +3327,7 @@ class ExplicitSymptomBoundaryTests(unittest.TestCase):
         self.assertEqual("passed", report["status"])
 
     def test_human_review_that_changes_nothing_stays_open_at_week_level(self):
-        context = self._context(self.plan, flags={"chest_pain": True})
+        context = self._context(self.plan, unfit_today=True)
         kept = copy.deepcopy(self.plan)
         event = self._week_event(
             self.plan, kept, action="human_review", reason_codes=["pain_or_illness_flag"],
@@ -3270,38 +3338,34 @@ class ExplicitSymptomBoundaryTests(unittest.TestCase):
         self.assertEqual([], report["errors"])
         self.assertEqual("passed", report["status"])
 
-    def test_unassessed_flags_neither_trigger_the_boundary_nor_prove_safety(self):
+    def test_a_day_nothing_limits_neither_triggers_the_boundary_nor_proves_safety(self):
         """AGENTS.md 3, both directions.
 
-        Null and unknown leave the plan exactly as free as it was: the week that adds a
-        hard session is adoptable, and it would be blocked the moment a flag says True.
+        unfit_today false leaves the plan exactly as free as it was, with no warning
+        about symptoms nobody stated: the week that adds a hard session is adoptable,
+        and it would be blocked the moment a note said today records the athlete as
+        not fit to train.
         """
         after = copy.deepcopy(self.plan)
         after["version"] = self.plan["version"] + 1
         promoted = self._session(after, "run-long-01")
         promoted.update({"cost": "hard", "hard": True, "match_status": "replaced"})
-        unassessed = self._context(
-            self.plan,
-            flags={
-                field: None
-                for field in ("pain", "illness", "chest_pain", "dizziness", "unusual_symptoms")
-            },
-        )
+        open_day = self._context(self.plan, unfit_today=False)
 
         report = validate_bundle(
-            unassessed, self.plan, after, self._week_event(self.plan, after)
+            open_day, self.plan, after, self._week_event(self.plan, after)
         )
 
         self.assertEqual([], report["errors"])
         self.assertEqual("passed", report["status"])
-        self.assertTrue(
-            any("not explicitly false" in warning for warning in report["warnings"]),
+        self.assertFalse(
+            any("red flag" in warning for warning in report["warnings"]),
             report["warnings"],
         )
 
-        symptomatic = self._context(self.plan, flags={"chest_pain": True})
+        limited = self._context(self.plan, unfit_today=True)
         blocked = validate_bundle(
-            symptomatic, self.plan, after, self._week_event(self.plan, after)
+            limited, self.plan, after, self._week_event(self.plan, after)
         )
         self.assertEqual("blocked", blocked["status"])
 

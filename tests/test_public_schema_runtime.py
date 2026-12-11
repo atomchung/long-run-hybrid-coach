@@ -27,7 +27,6 @@ import copy
 import unittest
 from typing import Any
 
-from garmin_coach_loop.context_core import RED_FLAG_FIELDS
 from garmin_coach_loop.context_view import FOCUS_AXES
 from garmin_coach_loop.plan_change import _OPTIONAL_FIELDS as CHANGE_OPTIONAL
 from garmin_coach_loop.plan_change import _REQUIRED_FIELDS as CHANGE_REQUIRED
@@ -94,8 +93,6 @@ START_SESSION_RUNTIME = {
         "timezone",
         "available_days",
         "session_minutes",
-        "red_flags",
-        "all_clear",
         "leg_fatigue",
         "soreness",
         "schedule_changed",
@@ -106,7 +103,6 @@ START_SESSION_RUNTIME = {
         "plan_version_held",
         "recovery_signals",
     },
-    ("red_flags",): set(RED_FLAG_FIELDS),
     ("recovery_signals",): {"source", "days"},
     ("recovery_signals", "days", "[]"): set(RECOVERY_SIGNALS_DAY_FIELDS),
 }
@@ -133,7 +129,6 @@ EXISTING_PLAN_TOP_RUNTIME = {
         "plan_id",
         "plan_version",
         "context",
-        "red_flags",
         "publish_new_workouts",
         "change_request",
     }
@@ -153,7 +148,6 @@ EXISTING_PLAN_TOP_DISPOSITIONS = {
     ("plan_id",): LOAD_BEARING,
     ("plan_version",): LOAD_BEARING,
     ("context",): LOAD_BEARING,
-    ("red_flags",): REJECTED,
     ("publish_new_workouts",): LOAD_BEARING,
     ("change_request",): LOAD_BEARING,
 }
@@ -399,33 +393,44 @@ class StartCoachSessionDispositionTests(PublicRuntimeCase):
         return payload
 
     def test_read_changes_which_groups_come_back(self):
-        today = self.session(all_clear=True, read=["today"])
-        full = self.session(all_clear=True, read=["all"])
+        today = self.session(read=["today"])
+        full = self.session(read=["all"])
         self.assertNotEqual(
             today.get("evidence_index"),
             full.get("evidence_index"),
         )
 
-    def test_all_clear_writes_every_red_flag_false(self):
-        cleared = self.session(all_clear=True)
-        flags = cleared["context"]["constraints"]["red_flags"]
-        self.assertEqual({name: False for name in RED_FLAG_FIELDS}, flags)
+    def test_an_older_clients_all_clear_is_accepted_and_ignored(self):
+        plain = self.session()
+        refused, cleared = self.invoke("startCoachSession", {"all_clear": True})
+        self.assertFalse(refused, cleared)
+        self.assertIs(False, cleared["context"]["constraints"]["unfit_today"])
+        self.assertEqual(plain["context"]["constraints"], cleared["context"]["constraints"])
 
-    def test_a_stated_red_flag_is_carried_and_is_not_dropped(self):
-        flagged = self.session(red_flags={"pain": True})
-        self.assertIs(True, flagged["context"]["constraints"]["red_flags"]["pain"])
+    def test_red_flags_from_an_older_catalogue_are_refused_not_dropped(self):
+        refused, payload = self.invoke("startCoachSession", {"red_flags": {"pain": True}})
+        self.assertTrue(refused, payload)
+        self.assertIn("recordAthleteNote", str(payload.get("detail") or payload))
+        refused, payload = self.invoke(
+            "startCoachSession", {"red_flags": {"pain": None, "illness": False}}
+        )
+        self.assertFalse(refused, payload)
 
-    def test_each_red_flag_name_the_schema_declares_is_load_bearing(self):
-        for name in RED_FLAG_FIELDS:
-            with self.subTest(flag=name):
-                payload = self.session(red_flags={name: True})
-                self.assertIs(
-                    True, payload["context"]["constraints"]["red_flags"][name]
-                )
+    def test_unfit_today_on_a_note_is_load_bearing(self):
+        """The note's unfit_today is what limits the day; the sentence alone never does."""
+        refused, recorded = self.invoke("recordAthleteNote", {"statement": "膝蓋外側有點痛"})
+        self.assertFalse(refused, recorded)
+        self.assertIs(False, self.session()["context"]["constraints"]["unfit_today"])
+
+        refused, recorded = self.invoke(
+            "recordAthleteNote", {"statement": "今天胸口悶，不想練", "unfit_today": True}
+        )
+        self.assertFalse(refused, recorded)
+        self.assertIs(True, self.session()["context"]["constraints"]["unfit_today"])
 
     def test_available_days_and_session_minutes_land_in_constraints(self):
         payload = self.session(
-            all_clear=True, available_days=["mon"], session_minutes=35
+            available_days=["mon"], session_minutes=35
         )
         constraints = payload["context"]["constraints"]
         self.assertEqual(["mon"], constraints["available_days"])
@@ -433,7 +438,6 @@ class StartCoachSessionDispositionTests(PublicRuntimeCase):
 
     def test_fatigue_schedule_and_unknowns_are_load_bearing(self):
         payload = self.session(
-            all_clear=True,
             leg_fatigue="elevated",
             soreness="severe",
             schedule_changed=True,
@@ -448,20 +452,20 @@ class StartCoachSessionDispositionTests(PublicRuntimeCase):
         self.assertIn("conformance-unknown", payload["context"]["unknowns"])
 
     def test_timezone_override_is_load_bearing(self):
-        payload = self.session(all_clear=True, timezone="America/New_York")
+        payload = self.session(timezone="America/New_York")
         self.assertEqual("America/New_York", payload["context"]["timezone"])
 
     def test_as_of_is_load_bearing(self):
-        payload = self.session(all_clear=True, as_of="2026-08-12T12:00:00+00:00")
+        payload = self.session(as_of="2026-08-12T12:00:00+00:00")
         self.assertTrue(str(payload["context"]["as_of"]).startswith("2026-08-12"))
 
     def test_guidance_received_replaces_the_text_with_a_digest(self):
-        first = self.session(all_clear=True)
+        first = self.session()
         self.assertIn("coaching_guidance", first)
         digest = first.get("guidance_digest")
         self.assertTrue(digest)
         second = self.session(
-            all_clear=True, guidance_received=True, guidance_digest=digest
+            guidance_received=True, guidance_digest=digest
         )
         self.assertNotEqual(first.get("coaching_guidance"), second.get("coaching_guidance"))
 
@@ -478,7 +482,7 @@ class StartCoachSessionDispositionTests(PublicRuntimeCase):
         }
         for day in upload["days"]:
             day.update(extra)
-        payload = self.session(all_clear=True, recovery_signals=upload)
+        payload = self.session(recovery_signals=upload)
         days = payload["context"]["recovery_signals"]["days"]
         by_date = {row["date"]: row for row in days}
         observed = by_date["2026-08-13"]
@@ -491,16 +495,16 @@ class StartCoachSessionDispositionTests(PublicRuntimeCase):
         self.assertEqual(58.0, observed["hrv_last_night_ms"])
 
     def test_an_undeclared_top_level_field_is_not_honoured(self):
-        baseline = self.session(all_clear=True)
+        baseline = self.session()
         refused, payload = self.invoke(
             "startCoachSession",
-            {"all_clear": True, "__conformance_unknown__": True},
+            {"__conformance_unknown__": True},
         )
         self.assertFalse(refused, payload)
         self.assertEqual(baseline["context"]["as_of"], payload["context"]["as_of"])
         self.assertEqual(
-            baseline["context"]["constraints"]["red_flags"],
-            payload["context"]["constraints"]["red_flags"],
+            baseline["context"]["constraints"],
+            payload["context"]["constraints"],
         )
 
 
@@ -510,7 +514,7 @@ class ReadCoachEvidenceDispositionTests(PublicRuntimeCase):
         self.owner_id = self.seed_owner(TOKEN_A, plan=publishable_plan())
 
     def test_context_id_read_and_focus_are_load_bearing(self):
-        session = self.invoke("startCoachSession", {"all_clear": True, "read": ["today"]})[1]
+        session = self.invoke("startCoachSession", {"read": ["today"]})[1]
         context_id = session["context"]["context_id"]
         refused, expanded = self.invoke(
             "readCoachEvidence",
@@ -531,7 +535,7 @@ class ReadCoachEvidenceDispositionTests(PublicRuntimeCase):
         self.assertIn("focused", focused)
 
     def test_an_undeclared_field_is_refused(self):
-        session = self.invoke("startCoachSession", {"all_clear": True})[1]
+        session = self.invoke("startCoachSession", {})[1]
         refused, payload = self.invoke(
             "readCoachEvidence",
             {
@@ -645,7 +649,7 @@ class ExistingPlanPrepareDispositionTests(PublicRuntimeCase):
         self.owner_id = self.seed_owner(TOKEN_A, plan=publishable_plan())
 
     def session(self):
-        refused, payload = self.invoke("startCoachSession", {"all_clear": True})
+        refused, payload = self.invoke("startCoachSession", {})
         self.assertFalse(refused, payload)
         return payload
 
@@ -699,7 +703,7 @@ class ApplyAndDeliveryDispositionTests(PublicRuntimeCase):
         self.owner_id = self.seed_owner(TOKEN_A, plan=publishable_plan())
 
     def test_apply_proposal_and_confirmed_are_load_bearing(self):
-        session = self.invoke("startCoachSession", {"all_clear": True})[1]
+        session = self.invoke("startCoachSession", {})[1]
         prepared = self.invoke(
             "prepareCoachDecision",
             {
@@ -731,7 +735,7 @@ class ApplyAndDeliveryDispositionTests(PublicRuntimeCase):
         self.assertIn("plan_id", str(extra[1].get("detail") or extra[1]))
 
     def test_prepareWorkoutDelivery_fields_are_load_bearing(self):
-        session = self.invoke("startCoachSession", {"all_clear": True})[1]
+        session = self.invoke("startCoachSession", {})[1]
         plan_id = session["plan_state"]["plan_id"]
         version = session["plan_state"]["plan_version"]
         refused, prepared = self.invoke(
@@ -775,7 +779,7 @@ class ApplyAndDeliveryDispositionTests(PublicRuntimeCase):
         self.assertTrue(resume[0], resume[1])
 
     def test_applyWorkoutDelivery_rejects_undeclared_identifiers(self):
-        session = self.invoke("startCoachSession", {"all_clear": True})[1]
+        session = self.invoke("startCoachSession", {})[1]
         prepared = self.invoke(
             "prepareWorkoutDelivery",
             {

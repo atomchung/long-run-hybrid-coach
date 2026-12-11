@@ -431,7 +431,7 @@ class ActivityMatchGatewayTests(unittest.TestCase):
         for confirmed in (True, False):
             with self.subTest(confirmed=confirmed):
                 context, before, after, event = self.bundle(confirmed=confirmed)
-                context["constraints"]["red_flags"]["chest_pain"] = True
+                context["constraints"]["unfit_today"] = True
                 self.assertTrue(context["unknowns"])
                 report = validate_bundle(context, before, after, event)
                 self.assertEqual("passed", report["status"], report)
@@ -458,7 +458,7 @@ class ActivityMatchGatewayTests(unittest.TestCase):
         for confirmed in (True, False):
             with self.subTest(confirmed=confirmed):
                 context, before, after, event = self.bundle(confirmed=confirmed)
-                context["constraints"]["red_flags"]["chest_pain"] = True
+                context["constraints"]["unfit_today"] = True
                 after["week"]["sessions"][0]["planned_minutes"] += 10
                 report = validate_bundle(context, before, after, event)
                 self.assertEqual("blocked", report["status"])

@@ -121,7 +121,7 @@ def main():
     client = WarmPlanPublicFlowTests()
     client.setUp()
     try:
-        state = client.tool("startCoachSession", {"all_clear": True})
+        state = client.tool("startCoachSession", {})
         before = read_current_plan(client.state_dir)["current_plan"]
         if args.answer is None:
             sessions = client.before["week"]["sessions"]

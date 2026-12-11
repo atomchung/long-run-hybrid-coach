@@ -116,16 +116,16 @@
         "destructive_justification": "A new statement for the same metric replaces the prior target."
       }
     },
-    "recordTrainingPreference": {
+    "recordAthleteNote": {
       "annotations": {
         "readOnlyHint": false,
         "openWorldHint": false,
-        "destructiveHint": true
+        "destructiveHint": false
       },
       "justifications": {
-        "read_only_justification": "Stores an explicitly stated training note, with its start and review days, in private product state.",
+        "read_only_justification": "Stores what the athlete says about themselves or their training, in their own words with its date, in private product state.",
         "open_world_justification": "Operates on private product state or reads the connected provider without publishing or changing third-party state.",
-        "destructive_justification": "A correction for the same topic replaces the previous statement."
+        "destructive_justification": "Additive: each statement is its own record, and the same statement repeated the same day is recognised rather than stored twice."
       }
     },
     "recordStrengthExecution": {
@@ -150,18 +150,6 @@
         "read_only_justification": "Stores the athlete’s description of a session no device recorded in private product state.",
         "open_world_justification": "Operates on private product state or reads the connected provider without publishing or changing third-party state.",
         "destructive_justification": "A restatement for the same sport and date replaces that reported session."
-      }
-    },
-    "recordSubjectiveState": {
-      "annotations": {
-        "readOnlyHint": false,
-        "openWorldHint": false,
-        "destructiveHint": true
-      },
-      "justifications": {
-        "read_only_justification": "Stores the athlete’s own non-clinical statement about how they feel.",
-        "open_world_justification": "Operates on private product state or reads the connected provider without publishing or changing third-party state.",
-        "destructive_justification": "Restating the same day replaces its previous subjective note."
       }
     },
     "importAthleteHistory": {
@@ -306,7 +294,7 @@
       "description": "Save, correct and retract explicitly supplied athlete records with storage disclosure.",
       "user_prompt": "Reviewer sequence on an account with an existing plan, one instruction per turn: (1) Save today's bench press: four sets of eight at 60 kg. Also note that my legs still feel heavy today. (2) In a new conversation, ask: Show the strength sets and the note about how I felt that I recorded today. (3) Correct today's bench press to four sets of eight at 62.5 kg. (4) Remove today's note about how I felt. (5) In another new conversation, ask: Show today's stored strength and feeling records.",
       "file_attachment_urls": null,
-      "tools_triggered": "recordStrengthExecution, recordSubjectiveState, startCoachSession, retractAthleteRecord",
+      "tools_triggered": "recordStrengthExecution, recordAthleteNote, startCoachSession, retractAthleteRecord",
       "expected_output": "Explain stored use and privacy controls before saving the records. Preserve the reported sets and loads and the athlete's own sentence with athlete provenance, apply the requested strength correction by re-recording it, and remove only today's feeling note. Provider evidence and other days remain; a later read reflects the correction and the retraction.",
       "expected_output_url": null
     },

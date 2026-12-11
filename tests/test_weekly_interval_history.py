@@ -22,7 +22,7 @@ class WeeklyIntervalHistory(unittest.TestCase):
             pair = history["longest_format_repeated_on_separate_dates"]
             self.assertEqual([(r["date"], r["work_moving_sec"]) for r in pair],
                              [("2026-06-01", [210, 210]), ("2026-05-17", [210, 210])])
-            self.assertIn("隔天腿感正常", ctx["subjective_states"]["states"][0]["note"])
+            self.assertIn("隔天腿感正常", ctx["athlete_notes"]["notes"][0]["statement"])
             before = list(client.fake.calls)
             saved = client.tool("readCoachEvidence", {"context_id": ctx["context_id"],
                                                       "read": ["history"]})
@@ -135,7 +135,7 @@ class WeeklyIntervalHistory(unittest.TestCase):
             self.assertNotIn("historical_interval_runs", context)
             self.assertIn("historical_interval_runs: provider unavailable", context["unknowns"])
             self.assertEqual("2026-08-10", context["segment_execution"]["activities"][0]["date"])
-            self.assertIn("隔天腿感正常", context["subjective_states"]["states"][0]["note"])
+            self.assertIn("隔天腿感正常", context["athlete_notes"]["notes"][0]["statement"])
 
     def test_limit_counts_uninspected_and_missing_repetitions(self):
         with session("released") as (client, _):

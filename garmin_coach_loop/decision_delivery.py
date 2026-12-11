@@ -277,8 +277,11 @@ def apply_decision_delivery(
             if rebound["proposal_hash"] == pending["proposal_hash"]:
                 effects = [effect, *effects[:index], *effects[index + 1:]]
                 break
-    flags = ((context or {}).get("constraints") or {}).get("red_flags") or {}
-    symptomatic = any(value is True for value in flags.values())
+    constraints = (context or {}).get("constraints") or {}
+    # ``red_flags`` is what a context committed before ``unfit_today`` carried.
+    symptomatic = constraints.get("unfit_today") is True or any(
+        value is True for value in (constraints.get("red_flags") or {}).values()
+    )
     for index, effect in enumerate(effects):
         original = effect["set"]
         item = original["items"][0]
@@ -305,7 +308,7 @@ def apply_decision_delivery(
         symptom_today = is_delivery and symptomatic and (session or {}).get("scheduled_date") == today
         read_only = expired or completed or symptom_today
         if read_only:
-            reason = ("today's explicitly reported symptom requires a human decision; calendar left unchanged"
+            reason = ("the athlete said today they are not fit to train; today requires a human decision; calendar left unchanged"
                       if symptom_today else "past or already executed; calendar left unchanged")
             skipped.append({"session_id": sid, "reason": reason})
             if not attempt or sid not in attempt["session_ids"]:

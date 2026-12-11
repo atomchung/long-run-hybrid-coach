@@ -372,7 +372,7 @@ invariant, not a deployment choice: see [`../../AGENTS.md`](../../AGENTS.md).
 
 ## The tool catalogue and its annotations
 
-24 MCP tools. A plugin submission requires a human-readable title, accurate behavioural
+23 MCP tools. A plugin submission requires a human-readable title, accurate behavioural
 hints, and a justification for each hint. This is that table.
 
 Every name, title and hint below is asserted against the running catalogue by
@@ -409,11 +409,10 @@ catalogue and an operator verifying a deploy are, for once, checking the same by
 | `recordAthleteProfile` | Record where the athlete is and which language they read | no | yes | no | Each field is latest-wins, so a second timezone overwrites the first and the first is not kept. Never reaches Intervals. |
 | `recordAthleteAvailability` | Record the athlete's training days, weekly time and sports | no | yes | no | Each of the three habit slots — the days, a weekly time range, the sports — is latest-wins, so restating or clearing one displaces the value it replaced; a slot not sent is left as it was, and a statement about one week is layered on the earlier ones. Idempotent on both halves for all that: a slot identical to the one on record, value and basis, or the statement standing for that one week, is recognised rather than re-stamped or layered again. |
 | `recordLongTermGoal` | Record what the athlete is training for beyond this cycle | no | yes | no | One standing statement per metric; restating replaces the target on record and the previous target is gone. Not a calendar row. |
-| `recordTrainingPreference` | Record a training note | no | yes | no | As above, keyed on the topic: restating a topic replaces the note and its review day, and keeps its start day unless a new one is given. |
+| `recordAthleteNote` | Record what the athlete said | no | no | no | Each statement is its own record with the day it is about; the same statement said again the same day is recognised rather than stored twice. A note that the athlete is not fit to train limits only the day it is said. `retractAthleteRecord` removes one. |
 | `recordStrengthExecution` | Record what the athlete lifted | no | yes | no | One report per movement per day: correcting 65 kg to 70 kg overwrites the 65, which is a destructive update even though nothing was deleted and the athlete asked for it. |
 | `recordBodyMeasurement` | Record what the athlete weighed | no | yes | no | One record per day, so a restatement overwrites that day's figure. |
 | `recordActivitySummary` | Record a session no device recorded | no | yes | no | One summary per sport per day, so a second statement about the same day replaces the first. Athlete-reported, never treated as a provider actual, and never sent anywhere. |
-| `recordSubjectiveState` | Record how the athlete says they feel | no | yes | no | One note per day, so restating displaces that day's note. Nothing is scored, no rule fires on it, and symptoms are not this tool — those are `startCoachSession`'s red flags, which limit the day deterministically. |
 | `importAthleteHistory` | Import training history from a file the athlete uploaded | no | no | no | The only writer of this evidence that is genuinely additive: a session already on record is left standing and a day the athlete already stated is skipped rather than overwritten. The payload's digest recognises a re-send, so a duplicate upload writes nothing. |
 | `retractAthleteRecord` | Take back an athlete-reported record | no | yes | no | Removes a stored record outright. Unlike the tools above it leaves nothing behind by design rather than as a side effect. Converges on a repeat. |
 | `confirmPrescribedStrength` | Record a prescribed strength session as done | no | yes | no | Writes through the same one-report-per-movement-per-day path as `recordStrengthExecution`, so confirming a session the athlete had already reported set by set overwrites what they said with what the plan prescribed. |
@@ -433,7 +432,7 @@ that reaching the service, so an athlete was shown a preview and kept their data
 refusal naming the support page, so a client holding the old catalogue cannot narrate an
 erasure that did not happen — and they are in no `tools/list`.
 
-The split is 6 read-only and 18 write; the longest name is 27 characters, against the
+The split is 6 read-only and 17 write; the longest name is 27 characters, against the
 64-character cap. For one release it read 0 and 24: every dispatched call recorded
 per-account usage and outcome counters, and a review rule that counts a log line as a
 state change counts those. The counters were removed in 1.4.3 rather than argued with

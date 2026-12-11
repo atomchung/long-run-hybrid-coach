@@ -23,12 +23,10 @@ from garmin_coach_loop.context_builder import (
     DEFAULT_SESSION_MINUTES,
     DEFAULT_SOURCE,
     DEFAULT_TIMEZONE,
-    RED_FLAG_FIELDS,
     VALID_SOURCES,
     ContextBuildError,
     ContextRequest,
     build_context,
-    parse_red_flag_overrides,
 )
 from garmin_coach_loop.source_personal_os import PERSONAL_OS_SOURCE_NOTE
 from garmin_coach_loop.store import cycle_sessions as store_cycle_sessions, init_store, status_store
@@ -43,7 +41,7 @@ REQUEST_FIELDS = (
     "timezone_name",
     "available_days",
     "session_minutes",
-    "red_flags",
+    "unfit_today",
     "leg_fatigue",
     "soreness",
     "schedule_changed",
@@ -424,7 +422,7 @@ def _build(**overrides: Any) -> dict[str, Any]:
         "timezone_name": DEFAULT_TIMEZONE,
         "available_days": list(ALL_DAYS),
         "session_minutes": DEFAULT_SESSION_MINUTES,
-        "red_flags": {field: None for field in RED_FLAG_FIELDS},
+        "unfit_today": False,
         "leg_fatigue": "unknown",
         "soreness": "unknown",
         "schedule_changed": None,
@@ -507,7 +505,9 @@ class ContextBuilderTests(unittest.TestCase):
             self.assertIsNone(actual["subjective_feel"])
             self.assertIn("sleep_data_unavailable", context["unknowns"])
             self.assertIn("resting_hr_unavailable", context["unknowns"])
-            self.assertIn("red_flags_not_confirmed", context["unknowns"])
+            # Nothing said today limits it, and that is not an unknown to confirm.
+            self.assertIs(False, context["constraints"]["unfit_today"])
+            self.assertNotIn("red_flags_not_confirmed", context["unknowns"])
             self.assertIn("fixture-manual-note", context["unknowns"])
             # This source is an owner-only patch, not the product path -- every build
             # from it says so explicitly.
@@ -673,7 +673,8 @@ class ContextBuilderTests(unittest.TestCase):
             with self.assertRaisesRegex(ContextBuildError, "not found"):
                 _build(db_path=missing_db, state_dir=state_dir)
 
-    def test_red_flags_default_null_then_all_clear(self):
+    def test_unfit_today_comes_from_the_request_or_a_note_said_today(self):
+        """The one rule a note carries, read by date, and nothing else limits the day."""
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
             state_dir = tmp_path / "state"
@@ -681,19 +682,28 @@ class ContextBuilderTests(unittest.TestCase):
             db_path = tmp_path / "health.db"
             _create_health_db(db_path, workouts=[], recovery=[], resting_hr=[])
 
-            unresolved = parse_red_flag_overrides([], all_clear=False)
-            self.assertEqual({field: None for field in RED_FLAG_FIELDS}, unresolved)
-            report_unresolved = _build(db_path=db_path, state_dir=state_dir, red_flags=unresolved)
-            self.assertEqual("passed", report_unresolved["status"])
-            self.assertIn("red_flags_not_confirmed", report_unresolved["context"]["unknowns"])
-            self.assertEqual(unresolved, report_unresolved["context"]["constraints"]["red_flags"])
+            def unfit_today() -> bool:
+                report = _build(db_path=db_path, state_dir=state_dir)
+                self.assertEqual("passed", report["status"], report["validation"])
+                return report["context"]["constraints"]["unfit_today"]
 
-            all_clear = parse_red_flag_overrides([], all_clear=True)
-            self.assertEqual({field: False for field in RED_FLAG_FIELDS}, all_clear)
-            report_clear = _build(db_path=db_path, state_dir=state_dir, red_flags=all_clear)
-            self.assertEqual("passed", report_clear["status"])
-            self.assertNotIn("red_flags_not_confirmed", report_clear["context"]["unknowns"])
-            self.assertEqual(all_clear, report_clear["context"]["constraints"]["red_flags"])
+            self.assertIs(False, unfit_today())
+            stated = _build(db_path=db_path, state_dir=state_dir, unfit_today=True)
+            self.assertIs(True, stated["context"]["constraints"]["unfit_today"])
+
+            # Yesterday's note limited yesterday; today it is context.
+            athlete_evidence.record_athlete_note(
+                state_dir, statement="膝蓋外側很痛", unfit_today=True,
+                now=NOW - dt.timedelta(days=1),
+            )
+            # A note without unfit_today never limits a day, today's included.
+            athlete_evidence.record_athlete_note(state_dir, statement="很累", now=NOW)
+            self.assertIs(False, unfit_today())
+
+            athlete_evidence.record_athlete_note(
+                state_dir, statement="今天胸口有點悶", unfit_today=True, now=NOW
+            )
+            self.assertIs(True, unfit_today())
 
     def test_plan_predating_athlete_baseline_field_still_builds_with_null_baseline(self):
         """athlete_baseline is optional on a stored PlanState (validation.py's _keys
@@ -755,7 +765,7 @@ class ContextBuilderTests(unittest.TestCase):
                     AS_OF_RAW,
                     "--source",
                     "personal-os",
-                    "--all-clear",
+                    "--unfit-today",
                     "--out",
                     str(out_path),
                 ],
@@ -772,6 +782,7 @@ class ContextBuilderTests(unittest.TestCase):
             written = json.loads(out_path.read_text(encoding="utf-8"))
             self.assertEqual(payload["context"], written)
             self.assertEqual("test-plan-001", written["goal_context"]["plan_id"])
+            self.assertIs(True, written["constraints"]["unfit_today"])
 
 
 class SourceSelectionPolicyTests(unittest.TestCase):
@@ -833,7 +844,7 @@ class SourceSelectionPolicyTests(unittest.TestCase):
                     timezone_name=DEFAULT_TIMEZONE,
                     available_days=list(ALL_DAYS),
                     session_minutes=DEFAULT_SESSION_MINUTES,
-                    red_flags={field: None for field in RED_FLAG_FIELDS},
+                    unfit_today=False,
                     leg_fatigue="unknown",
                     soreness="unknown",
                     schedule_changed=None,
@@ -862,7 +873,7 @@ class BuildWindowTimezoneTests(unittest.TestCase):
             timezone_name=timezone_name,
             available_days=list(ALL_DAYS),
             session_minutes=DEFAULT_SESSION_MINUTES,
-            red_flags={field: False for field in RED_FLAG_FIELDS},
+            unfit_today=False,
             leg_fatigue="unknown",
             soreness="unknown",
             schedule_changed=None,
@@ -908,7 +919,7 @@ class BuildWindowTimezoneTests(unittest.TestCase):
             timezone_name="Nowhere/Nothing",
             available_days=list(ALL_DAYS),
             session_minutes=DEFAULT_SESSION_MINUTES,
-            red_flags={field: False for field in RED_FLAG_FIELDS},
+            unfit_today=False,
             leg_fatigue="unknown",
             soreness="unknown",
             schedule_changed=None,
@@ -930,7 +941,7 @@ class ContextCoreAssemblyTests(unittest.TestCase):
                 timezone_name=DEFAULT_TIMEZONE,
                 available_days=list(ALL_DAYS),
                 session_minutes=DEFAULT_SESSION_MINUTES,
-                red_flags={field: False for field in RED_FLAG_FIELDS},
+                unfit_today=False,
                 leg_fatigue="unknown",
                 soreness="unknown",
                 schedule_changed=None,
@@ -1013,7 +1024,7 @@ class ContextCoreAssemblyTests(unittest.TestCase):
             timezone_name=DEFAULT_TIMEZONE,
             available_days=list(ALL_DAYS),
             session_minutes=DEFAULT_SESSION_MINUTES,
-            red_flags={field: False for field in RED_FLAG_FIELDS},
+            unfit_today=False,
             leg_fatigue="unknown",
             soreness="unknown",
             schedule_changed=None,
@@ -1088,7 +1099,7 @@ class ContextCoreAssemblyTests(unittest.TestCase):
             timezone_name=DEFAULT_TIMEZONE,
             available_days=list(ALL_DAYS),
             session_minutes=DEFAULT_SESSION_MINUTES,
-            red_flags={field: False for field in RED_FLAG_FIELDS},
+            unfit_today=False,
             leg_fatigue="unknown",
             soreness="unknown",
             schedule_changed=None,
@@ -1751,7 +1762,7 @@ class ContextCoreAssemblyTests(unittest.TestCase):
             timezone_name=DEFAULT_TIMEZONE,
             available_days=list(ALL_DAYS),
             session_minutes=DEFAULT_SESSION_MINUTES,
-            red_flags={field: False for field in RED_FLAG_FIELDS},
+            unfit_today=False,
             leg_fatigue="unknown",
             soreness="unknown",
             schedule_changed=None,
@@ -1891,7 +1902,7 @@ class ActualsWindowStartTests(unittest.TestCase):
                 timezone_name=DEFAULT_TIMEZONE,
                 available_days=list(ALL_DAYS),
                 session_minutes=DEFAULT_SESSION_MINUTES,
-                red_flags={field: False for field in RED_FLAG_FIELDS},
+                unfit_today=False,
                 leg_fatigue="unknown",
                 soreness="unknown",
                 schedule_changed=None,
@@ -1934,7 +1945,7 @@ class ActualsWindowStartTests(unittest.TestCase):
                 timezone_name=DEFAULT_TIMEZONE,
                 available_days=list(ALL_DAYS),
                 session_minutes=DEFAULT_SESSION_MINUTES,
-                red_flags={field: False for field in RED_FLAG_FIELDS},
+                unfit_today=False,
                 leg_fatigue="unknown",
                 soreness="unknown",
                 schedule_changed=None,
@@ -2177,7 +2188,7 @@ class StrengthExecutionEvidenceGroupTests(unittest.TestCase):
                 timezone_name=DEFAULT_TIMEZONE,
                 available_days=list(ALL_DAYS),
                 session_minutes=DEFAULT_SESSION_MINUTES,
-                red_flags={field: None for field in RED_FLAG_FIELDS},
+                unfit_today=False,
                 leg_fatigue="unknown",
                 soreness="unknown",
                 schedule_changed=None,
@@ -3516,7 +3527,7 @@ class StandingStatementContextTests(unittest.TestCase):
         self.assertEqual(
             {"days": None, "weekly_hours": None, "sports": None}, context["training_habits"]
         )
-        self.assertIsNone(context["training_notes"])
+        self.assertIsNone(context["athlete_notes"])
         self.assertEqual([], context["constraints"]["week_constraints"])
 
     def test_a_stated_goal_and_note_reach_the_coach_verbatim(self):
@@ -3526,9 +3537,9 @@ class StandingStatementContextTests(unittest.TestCase):
         athlete_evidence.record_long_term_goal(
             self.state_dir, metric="體重", target="80 kg", now=NOW
         )
-        athlete_evidence.record_training_preference(
-            self.state_dir, topic="減量", statement="這陣子少練一點，跑量慢慢加", now=NOW
-        )
+        recorded = athlete_evidence.record_athlete_note(
+            self.state_dir, statement="這陣子少練一點，跑量慢慢加", now=NOW
+        )["note"]
 
         context = self._context()
 
@@ -3537,12 +3548,11 @@ class StandingStatementContextTests(unittest.TestCase):
             {goal["metric"]: goal["target"] for goal in context["long_term_goals"]["goals"]},
         )
         self.assertEqual(
-            [{"topic": "減量", "statement": "這陣子少練一點，跑量慢慢加",
-              "starts_on": "2026-01-08", "review_on": None,
-              "recorded_at": context["training_notes"]["notes"][0]["recorded_at"],
-              "review_due": False}],
-            context["training_notes"]["notes"],
+            [{"note_id": recorded["note_id"], "statement": "這陣子少練一點，跑量慢慢加",
+              "date": "2026-01-08"}],
+            context["athlete_notes"]["notes"],
         )
+        self.assertIs(False, context["constraints"]["unfit_today"])
 
     def test_the_habit_slots_reach_the_coach_with_their_basis(self):
         athlete_evidence.record_availability(
@@ -3589,56 +3599,75 @@ class StandingStatementContextTests(unittest.TestCase):
     def test_a_note_is_due_for_review_on_its_own_day_only(self):
         """A review day reached, a review day ahead, and no review day at all.
 
-        The cycle in this fixture started 2026-01-05 and the read is 2026-01-08. A note
-        with no review day is never due, however long ago it was recorded: it stands
-        until restated or removed and is read whenever a cycle is planned.
+        The read is 2026-01-08. A note with no review day is never due; it is read for
+        the fortnight after it was said.
         """
         before_cycle = dt.datetime(2026, 1, 1, 12, 0, tzinfo=dt.timezone.utc)
-        athlete_evidence.record_training_preference(
-            self.state_dir, topic="出差", statement="一月中出差一週",
-            review_on="2026-01-08", now=NOW,
-        )
-        athlete_evidence.record_training_preference(
-            self.state_dir, topic="減量", statement="這陣子少練一點",
-            review_on="2026-01-20", now=NOW,
-        )
-        athlete_evidence.record_training_preference(
-            self.state_dir, topic="紀錄方式", statement="重訓只記部位，不記重量",
-            now=before_cycle,
-        )
-        athlete_evidence.record_training_preference(
-            self.state_dir, topic="工作", statement="這陣子加班", now=NOW,
-        )
+        for statement, review_on, now in (
+            ("一月中出差一週", "2026-01-08", NOW),
+            ("這陣子少練一點", "2026-01-20", NOW),
+            ("重訓只記部位，不記重量", None, before_cycle),
+            ("這陣子加班", None, NOW),
+        ):
+            athlete_evidence.record_athlete_note(
+                self.state_dir, statement=statement, review_on=review_on, now=now
+            )
 
         due = {
-            note["topic"]: note["review_due"]
-            for note in self._context()["training_notes"]["notes"]
+            note["statement"]: note.get("review_due")
+            for note in self._context()["athlete_notes"]["notes"]
         }
 
         self.assertEqual(
-            {"出差": True, "減量": False, "紀錄方式": False, "工作": False}, due
+            {"一月中出差一週": True, "這陣子少練一點": False,
+             "重訓只記部位，不記重量": None, "這陣子加班": None},
+            due,
         )
 
-    def test_a_note_stored_before_notes_had_dates_reads_with_no_review_day(self):
-        """A record from before this change carries only topic, statement and the instant."""
+    def test_notes_stored_before_athlete_notes_existed_are_read_as_notes(self):
+        """The two containers notes replaced are read into one, from an existing file.
+
+        A preference with no review day stood until removed, which a note does not: it
+        reads as due, so the coach asks once whether it still holds. A preference that
+        named a symptom becomes unfit_today, which limits only the day it was said. A
+        day's note on how the athlete felt is a note about that day.
+        """
         evidence = athlete_evidence.load_evidence(self.state_dir)
         evidence["training_preferences"] = [
             {"topic": "長跑日", "statement": "習慣週日長跑",
-             "recorded_at": "2025-12-20T21:00:00Z", "source": "athlete_reported"}
+             "recorded_at": "2025-12-20T21:00:00Z", "source": "athlete_reported"},
+            {"topic": "膝蓋", "statement": "膝蓋外側有點痛", "starts_on": "2026-01-02",
+             "review_on": "2026-01-15", "symptom": "pain",
+             "recorded_at": "2026-01-02T01:00:00Z", "source": "athlete_reported"},
+        ]
+        evidence["subjective_states"] = [
+            {"date": "2026-01-07", "note": "睡不好",
+             "recorded_at": "2026-01-07T01:00:00Z", "source": "athlete_reported"},
         ]
         evidence_path = athlete_evidence.evidence_path(self.state_dir)
         evidence_path.write_text(json.dumps(evidence, ensure_ascii=False), encoding="utf-8")
 
-        [note] = self._context()["training_notes"]["notes"]
+        context = self._context()
+        notes = {note["statement"]: note for note in context["athlete_notes"]["notes"]}
 
-        # Taipei is eight hours ahead: the evening of the 20th UTC is the 21st there.
-        self.assertEqual("2025-12-21", note["starts_on"])
-        self.assertIsNone(note["review_on"])
-        self.assertFalse(note["review_due"])
+        self.assertEqual(
+            {"長跑日: 習慣週日長跑", "膝蓋: 膝蓋外側有點痛", "睡不好"}, set(notes)
+        )
+        standing = notes["長跑日: 習慣週日長跑"]
+        self.assertEqual(standing["date"], standing["review_on"])
+        self.assertTrue(standing["review_due"])
+        knee = notes["膝蓋: 膝蓋外側有點痛"]
+        self.assertEqual(("2026-01-02", "2026-01-15", False),
+                         (knee["date"], knee["review_on"], knee["review_due"]))
+        # Said on the 2nd: a limit then, context on the 8th.
+        self.assertNotIn("unfit_today", knee)
+        self.assertIs(False, context["constraints"]["unfit_today"])
+        self.assertEqual("2026-01-07", notes["睡不好"]["date"])
+        self.assertNotIn("review_on", notes["睡不好"])
 
     def test_this_weeks_constraint_reaches_constraints_and_not_the_notes(self):
-        athlete_evidence.record_training_preference(
-            self.state_dir, topic="減量", statement="這陣子少練一點，跑量慢慢加", now=NOW
+        athlete_evidence.record_athlete_note(
+            self.state_dir, statement="這陣子少練一點，跑量慢慢加", now=NOW
         )
         athlete_evidence.record_availability(
             self.state_dir,
@@ -3656,7 +3685,7 @@ class StandingStatementContextTests(unittest.TestCase):
         self.assertEqual(["出差，只有飯店啞鈴"], context["constraints"]["week_constraints"])
         # The standing note and the standing days are untouched by the week.
         self.assertEqual(
-            "這陣子少練一點，跑量慢慢加", context["training_notes"]["notes"][0]["statement"]
+            "這陣子少練一點，跑量慢慢加", context["athlete_notes"]["notes"][0]["statement"]
         )
         self.assertEqual(
             ["mon", "wed", "fri", "sun"],
@@ -3685,9 +3714,9 @@ class StandingStatementContextTests(unittest.TestCase):
 
         context = self._context()
 
-        self.assertIsNone(context["training_notes"])
+        self.assertIsNone(context["athlete_notes"])
         self.assertIsNone(context["training_habits"]["sports"])
-        self.assertEqual([], load_evidence(self.state_dir)["training_preferences"])
+        self.assertEqual([], load_evidence(self.state_dir)["athlete_notes"])
         self.assertIsNone(load_evidence(self.state_dir)["availability"]["recurring"])
         self.assertEqual([], load_evidence(self.state_dir)["long_term_goals"])
 
@@ -3738,7 +3767,7 @@ class EvidenceExpectationsTests(unittest.TestCase):
             timezone_name=DEFAULT_TIMEZONE,
             available_days=list(ALL_DAYS),
             session_minutes=DEFAULT_SESSION_MINUTES,
-            red_flags={field: False for field in RED_FLAG_FIELDS},
+            unfit_today=False,
             leg_fatigue="unknown",
             soreness="unknown",
             schedule_changed=None,

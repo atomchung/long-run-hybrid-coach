@@ -24,8 +24,8 @@
     "training_habits.weekly_hours.value",
     "training_habits.weekly_hours.basis",
     "training_habits.sports.value",
-    "training_notes.notes[].statement",
-    "training_notes.notes[].starts_on",
+    "athlete_notes.notes[].statement",
+    "athlete_notes.notes[].date",
     "athlete_baseline.strength_loads"
   ],
   "expected": {

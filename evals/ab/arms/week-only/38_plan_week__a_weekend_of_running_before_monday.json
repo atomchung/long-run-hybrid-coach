@@ -5,5 +5,5 @@
   "note": "before issue #602: no week_edges field; the week's dates only, in review_frame",
   "overlay": {},
   "scenario": "38_plan_week__a_weekend_of_running_before_monday",
-  "untouched_sha256": "cb28578f0f593a8a8bee763937fd647f8b1ae5a9f3ba2458ec9758cd6c0aa3f4"
+  "untouched_sha256": "b11cf7a57997b149438dcf9679d49558690d81674c23c6029a4451a337882d69"
 }
