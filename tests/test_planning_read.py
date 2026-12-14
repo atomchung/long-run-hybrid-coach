@@ -1,0 +1,122 @@
+"""Model-facing planning reads through both products, including sparse returns."""
+
+import copy
+import datetime as dt
+import unittest
+
+from evals.ab import continuity_replay as trial
+from garmin_coach_loop.context_core import _recorded_rhythm
+from garmin_coach_loop.context_view import _column_rows
+from garmin_coach_loop.mcp_transport import client_result_characters, model_facing_read_payload
+from garmin_coach_loop.store import read_current_plan
+from tests import coach_session_scenarios as fixtures
+from test_gateway import TOKEN_A
+import test_mcp_sdk_transport as wire
+
+
+class PlanningEvidenceTests(unittest.TestCase):
+    def test_disjoint_weekdays_survive_the_detail_cut_and_read_only_projection(self):
+        for case, weekday in (("regular", "Mon"), ("shifted", "Thu")):
+            source, _ = trial.snapshot(case)
+            before = copy.deepcopy(source)
+            public = model_facing_read_payload("state", source)
+            self.assertEqual(before, source)
+            self.assertEqual(public, model_facing_read_payload("session", source))
+            self.assertEqual(source["plan_state"], public["plan_state"])
+            self.assertEqual(source["unknowns"], public["unknowns"])
+            context = public["context"]
+            rhythm = context["weekly_training"]["recorded_rhythm"]
+            maxima = rhythm["weekly_longest_recorded_runs"]["rows"]
+            self.assertEqual([weekday] * 4, [row[1] for row in maxima])
+            self.assertIn("13 days" if case == "regular" else "10 days",
+                          context["observed_rhythm"][-1])
+            self.assertLess(maxima[0][0], context["review_frame"]["detail_horizon_start"])
+            self.assertEqual(4, len(rhythm["strength_dates_by_recorded_title"]["legs"]))
+            # Compare with the same public envelope and facts before the index.
+            del before["context"]["weekly_training"]["recorded_rhythm"]
+            for key in ("api_version", "generated_at", "context_id"):
+                before.pop(key, None)
+            self.assertLess(client_result_characters(public), client_result_characters(before) - 3000)
+
+    def test_ties_missing_time_partial_window_and_consecutive_days(self):
+        today = dt.date(2026, 8, 17)
+        rows = [dict(date=(today - dt.timedelta(days=i)).isoformat(), sport="running",
+                     activity_id=str(i), duration_minutes=minutes)
+                for i, minutes in ((-1, 99), (1, 40), (2, 40), (3, None), (5, 90))]
+        rhythm = _recorded_rhythm(rows, today - dt.timedelta(days=4), today)
+        self.assertEqual([2, 1], [r[-1] for r in rhythm["weekly_longest_recorded_runs"]["rows"]])
+        self.assertEqual(["2026-08-14"], rhythm["run_dates_without_duration"])
+        self.assertEqual(3, rhythm["consecutive_recorded_run_days_before_today"])
+        self.assertEqual({}, _recorded_rhythm([], today, today))
+
+    def test_full_read_and_non_planning_reads_keep_their_shape(self):
+        before, _ = trial.snapshot("regular")
+        for groups in ([], ["today"], ["strength"]):
+            before["evidence_index"] = {"loaded": groups}
+            projected = model_facing_read_payload("state", before)
+            self.assertEqual(before["context"], projected["context"])
+
+    def test_table_preserves_missing_null_and_literal_values(self):
+        rows = [{"a": 1, "long_field_name": None} for _ in range(8)] + [{"a": 2}]
+        table = _column_rows(rows)
+        self.assertEqual([1, None], table["rows"][0])
+        self.assertEqual([2, "<absent>"], table["rows"][-1])
+        rows.append({"a": "<absent>"})
+        self.assertEqual(rows, _column_rows(rows))
+
+    def test_reference_requires_unique_identity_and_equal_evidence(self):
+        original, _ = trial.snapshot("regular")
+        first = original["context"]["cycle_sessions"][0]
+
+        def projected():
+            rows = model_facing_read_payload("state", original)["context"]["cycle_sessions"]
+            return rows["rows"][0][rows["row_fields"].index("activity")]
+
+        identity = first["activity"]["activity_id"]
+        self.assertEqual({"ref_activity_id": identity}, projected())
+        recent = original["context"]["recent_actuals"]
+        row = next(a for a in recent if a["activity_id"] == identity)
+        recent.append(row)
+        self.assertEqual(first["activity"], projected())
+        recent.pop()
+        first["activity"]["average_hr"] = 111
+        self.assertEqual(first["activity"], projected())
+
+
+class SparseReturns(wire.EraTestCase):
+    def setUp(self):
+        wire.McpTestCase.setUp(self)
+        self.owner_id = self.seed_owner(TOKEN_A, plan=trial._plan())
+        self.state_dir = self.owner_dir(self.owner_id)
+
+    def test_same_owner_across_four_visits_and_a_cycle_boundary(self):
+        stored = read_current_plan(self.state_dir)
+        for day, era, remaining in ((1, "legacy", (7, 28)), (8, "modern", (7, 21)),
+                                    (18, "legacy", (4, 11)), (28, "modern", (1, 1)),
+                                    (29, "legacy", None)):
+            self.now = dt.datetime(2026, 8, 10, 12, tzinfo=dt.timezone.utc) + dt.timedelta(days=day - 1)
+            self.fake.activities = fixtures._menu_activities(tuple(
+                row for row in fixtures._MENU_WEEK if row[1] < self.now.date().isoformat()
+            ))
+            result = self.call(era, "getCoachState", {"read": ["today", "week"]})
+            payload = self.tool_payload(result)
+            self.assertEqual(payload, result["structuredContent"])
+            frame = payload["context"]["review_frame"]
+            self.assertEqual(day, frame["cycle_day"])
+            self.assertEqual(None if not remaining else {
+                "this_week_in_cycle": remaining[0], "cycle": remaining[1],
+            }, frame.get("calendar_days_left_including_today"))
+            self.assertEqual(stored, read_current_plan(self.state_dir))
+            self.assertEqual(3, len(payload["plan_state"]["current_plan"]["cycle"]["outlook"]))
+            if day == 8:
+                ctx = payload["context"]
+                self.assertEqual(2, ctx["weekly_training"]["recorded_rhythm"][
+                    "consecutive_recorded_run_days_before_today"])
+                expanded = self.tool_payload(self.call(era, "readCoachEvidence", {
+                    "context_id": ctx["context_id"], "read": ["week"],
+                }))
+                self.assertIsInstance(expanded["evidence"]["cycle_sessions"], list)
+
+
+class TrainingSparseReturns(SparseReturns):
+    deployment_product = "training"

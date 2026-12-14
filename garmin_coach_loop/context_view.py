@@ -58,6 +58,8 @@ what it is reading for, because the model is the only party that has the sentenc
 
 from __future__ import annotations
 
+import datetime as dt
+import json
 from typing import Any
 
 
@@ -731,3 +733,100 @@ def focus_slice(
             "groups without focus to see which ones this context holds"
         )
     return narrowed, report
+
+
+def _column_rows(records: list[dict[str, Any]]) -> Any:
+    """Name repeated fields once. Keep absent keys distinct from explicit nulls."""
+    if len(records) < 2:
+        return records
+    fields = list(dict.fromkeys(key for row in records for key in row))
+    missing = "<absent>"
+    if any(value == missing for row in records for value in row.values()):
+        return records
+    table = {
+        "row_fields": fields,
+        "rows": [[row.get(field, missing) for field in fields] for row in records],
+    }
+    return table if len(json.dumps(table)) < len(json.dumps(records)) else records
+
+
+def _rhythm_facts(context: dict[str, Any], today: dt.date) -> list[str]:
+    # Put observed dates ahead of the editable prescription. Same-day
+    # matches in that prescription do not establish the intent of a run.
+    weekly = context.get("weekly_training") or {}
+    rhythm = weekly.get("recorded_rhythm") or {}
+    recorded = rhythm.get("weekly_longest_recorded_runs", {}).get("rows", [])
+    facts = []
+    streak = rhythm.get("consecutive_recorded_run_days_before_today")
+    if streak:
+        facts.append(f"Running recorded on {streak} consecutive days immediately before "
+                     f"{today}. Including a run on {today}: {streak + 1} consecutive days.")
+    if recorded:
+        weeks = {dt.date.fromisoformat(row[0]).isocalendar()[:2] for row in recorded}
+        by_day: dict[str, set[str]] = {}
+        for day, weekday, *_ in recorded:
+            by_day.setdefault(weekday, set()).add(day)
+        for weekday, dates in by_day.items():
+            facts.append(f"{weekday} had a longest timed run in {len(dates)} of "
+                         f"{len(weeks)} observed weeks ({', '.join(sorted(dates))}).")
+        latest = recorded[-1]
+        monday = today + dt.timedelta(days=(-today.weekday()) % 7)
+        gap = latest[4] + (monday - today).days
+        facts.append(
+            f"Last such recording: {latest[0]}, {latest[2]} min. Calendar gap to "
+            f"Mon {monday}: {gap} days, to Sun {monday + dt.timedelta(days=6)}: {gap + 6} days. "
+            "A recording does not establish which prescription was followed."
+        )
+    return facts
+
+
+def planning_read(payload: dict[str, Any]) -> dict[str, Any]:
+    """A compact MCP reading. The retained snapshot, expansions and plan stay whole."""
+    groups = (payload.get("evidence_index") or {}).get("loaded") or []
+    if not {"week", "cycle"}.intersection(groups) or payload.get("status") != "passed":
+        return payload
+    context = dict(payload["context"])
+    frame = context["review_frame"]
+    today = dt.date.fromisoformat(context["as_of"][:10])
+    start, end = frame.get("cycle_start"), frame.get("cycle_end")
+    if start and end and start <= today.isoformat() <= end:
+        last = dt.date.fromisoformat(end)
+        sunday = dt.date.fromisoformat(frame["week_end"])
+        context["review_frame"] = {
+            **frame,
+            "calendar_days_left_including_today": {
+                "this_week_in_cycle": (min(sunday, last) - today).days + 1,
+                "cycle": (last - today).days + 1,
+            },
+        }
+    facts = _rhythm_facts(context, today)
+    if facts:
+        context["observed_rhythm"] = facts
+    recent = context.get("recent_actuals") or []
+    ids = {}
+    for row in recent:
+        identity = row.get("activity_id")
+        if identity:
+            ids[identity] = row if identity not in ids else None
+    sessions = []
+    for row in context.get("cycle_sessions") or []:
+        activity = row.get("activity")
+        if activity:
+            actual = ids.get(activity.get("activity_id"))
+            if actual and all(key in actual and actual[key] == val for key, val in activity.items()):
+                row = {**row, "activity": {"ref_activity_id": actual["activity_id"]}}
+        sessions.append(row)
+    if sessions:
+        context["cycle_sessions"] = _column_rows(sessions)
+    if recent:
+        context["recent_actuals"] = _column_rows(recent)
+    first = ("as_of", "review_frame", "goal_context", "long_term_goals", "constraints",
+             "observed_rhythm", "measurement_evidence", "step_execution", "weekly_training")
+    ordered = {key: context[key] for key in first if key in context}
+    # Preserve a leading watch-only run or client disclosure. Move the
+    # prescription behind the evidence without reordering the other keys.
+    result = dict(payload)
+    result["context"] = {**ordered, **context}
+    if "plan_state" in result:
+        result["plan_state"] = result.pop("plan_state")
+    return result

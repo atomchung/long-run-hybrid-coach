@@ -48,7 +48,7 @@ from .athlete_evidence import (
     IMPORT_RESOLUTIONS,
     REPORTABLE_SPORTS,
 )
-from .context_view import ALL as READ_ALL, ALL_GROUPS, DEFAULT_READ, FOCUS_AXES
+from .context_view import ALL as READ_ALL, ALL_GROUPS, DEFAULT_READ, FOCUS_AXES, planning_read
 from .decision_scope import DECISION_SCOPE_SCHEMA
 from .evidence_import import IMPORT_FORMATS
 from .prescription import SESSION_LABELS
@@ -1069,6 +1069,11 @@ class Tool:
     annotations: dict[str, Any]
     output_schema: dict[str, Any]
     redactions: tuple[tuple[str, ...], ...] = ()
+
+    def project(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """One projection for the size check and both SDK result channels."""
+        public = _redact(payload, self.redactions)
+        return planning_read(public) if self.kind in ("state", "session") else public
 
     def descriptor(self) -> dict[str, Any]:
         return {
@@ -3536,9 +3541,12 @@ MAX_CLIENT_RESULT_CHARACTERS = 66_000
 def client_result_json(payload: dict[str, Any]) -> str:
     """The JSON a client is handed for one result.
 
-    Same encoding as the gateway's HTTP body: UTF-8 JSON, default separators, the
-    athlete's language unescaped. The 66,000-character ceiling is this string's length.
+    Keep both result channels equivalent. Omit whitespace on planning
+    reads, which carry dense column tables. The size guard uses this text.
     """
+    context = payload.get("context")
+    if isinstance(context, dict) and "observed_rhythm" in context:
+        return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
     return json.dumps(payload, ensure_ascii=False)
 
 
@@ -3549,7 +3557,7 @@ def client_result_characters(payload: dict[str, Any]) -> int:
 def model_facing_read_payload(kind: str, payload: dict[str, Any]) -> dict[str, Any]:
     """The object `_text_content` will serialize for this read, redactions applied."""
     tool = next(tool for tool in TOOLS if tool.kind == kind)
-    return _redact(payload, tool.redactions)
+    return tool.project(payload)
 
 
 def oversized_read_refusal(

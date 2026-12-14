@@ -163,6 +163,9 @@ in execution. Ask only for missing information that changes the decision.
 def packets(case: str, run: str) -> dict:
     """Control for added information separately from its presentation."""
     response, window = snapshot(case)
+    # Replay the pre-integration arms without leaking the new index into
+    # the historical control or duplicating it in candidate views.
+    (response["context"].get("weekly_training") or {}).pop("recorded_rhythm", None)
     guidance = response.pop("coaching_guidance")
     day, question = CASES[case]
     frame = response["context"]["review_frame"]

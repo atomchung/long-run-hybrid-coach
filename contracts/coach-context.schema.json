@@ -3916,6 +3916,33 @@
         "unmapped_rows"
       ],
       "properties": {
+        "recorded_rhythm": {
+          "description": "Fresh provider recordings through window_end, before matching to a plan. A weekly maximum is among timed recordings only, including ties and partial weeks. No recording implies neither rest nor a missed workout.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["provider_read_from"],
+          "properties": {
+            "provider_read_from": {"type": "string", "format": "date"},
+            "weekly_longest_recorded_runs": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["row_fields", "rows"],
+              "properties": {
+                "row_fields": {"const": ["date", "weekday", "minutes", "activity_id", "days_ago"]},
+                "rows": {"type": "array", "items": {
+                  "type": "array", "minItems": 5, "maxItems": 5,
+                  "prefixItems": [
+                    {"type": "string", "format": "date"}, {"type": "string"},
+                    {"type": "number"}, {"type": "string"}, {"type": "integer"}
+                  ]
+                }}
+              }
+            },
+            "run_dates_without_duration": {"type": "array", "items": {"type": "string", "format": "date"}},
+            "strength_dates_by_recorded_title": {"type": "object", "additionalProperties": {"type": "array", "items": {"type": "string", "format": "date"}}},
+            "consecutive_recorded_run_days_before_today": {"type": "integer", "minimum": 1}
+          }
+        },
         "window_start": {
           "description": "The Monday of the oldest covered week.",
           "type": "string",

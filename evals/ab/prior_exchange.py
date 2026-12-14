@@ -23,6 +23,9 @@ def render(args, replay):
     session = json.loads((ROOT / replay["scenario_snapshot"]).read_text())["response"]
     for key in ("coaching_guidance", "guidance_digest"):
         session.pop(key, None)
+    # The historical replay predates the provider rhythm index. Keep the
+    # original digest binding and the exact evidence available in that exchange.
+    session["context"]["weekly_training"].pop("recorded_rhythm", None)
     if digest(json.dumps(session, ensure_ascii=False, sort_keys=True)) != replay["base_response_sha256"]:
         raise ValueError("Synthetic base session changed. Use the fixture at " + replay["decision_revision"])
     for edit in replay["session_overrides"]:

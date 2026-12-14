@@ -1,8 +1,32 @@
 # A smaller planning read across a 28-day cycle
 
 Can a new conversation pick the next goal-linked session from a smaller read,
-including after an athlete skips a weekly review? This is an offline prototype.
-It changes no served tool, instruction, stored plan, delivery or approval.
+including after an athlete skips a weekly review?
+
+## Shipped code path and experimental controls
+
+The offline arms below remain experiments. The MCP implementation selects dated
+recordings from the fresh provider read before the detail cutoff. A week or cycle
+read shows weekdays, tied maxima, gaps to Monday and Sunday, recent consecutive
+run days, strength titles, and the calendar days still in the cycle. A partial
+week can have a maximum too. A maximum says nothing about the workout's purpose.
+The goal, evidence and limits precede the editable prescription. No weekday is
+required. The current week stays executable and the three outlooks stay revisable.
+
+Only projected MCP planning reads use shared column names for repeated rows.
+A missing key is represented by `<absent>`, distinct from null. Literal collisions
+keep ordinary rows. A reference points to a unique actual in that response only
+when the attached evidence agrees. Complete reads and readCoachEvidence keep the
+full records. The retained context, full PlanState, approvals, and delivery use
+their existing formats. Tests in `tests/test_planning_read.py` cover both products.
+
+Four independent getCoachState calls on the same synthetic menu owner on days
+1, 8, 18 and 28 with `read: ["today","week"]` and fresh guidance each time
+cost 159,262 → 144,996 text characters on training and 168,622 → 154,116 on
+hybrid versus 3e1cd04. Provider requests held at 21 and 25 respectively.
+The empty first day grew by 78 characters for calendar context. This measures
+the serialized text block only. Client tokenization, structured content,
+retries, writes, and model replies are outside those totals.
 
 ## Reproduce
 

@@ -2512,6 +2512,64 @@ def _tally_rows(week_start: dt.date, by_kind: dict[str, list[Any]]) -> list[list
     return rows
 
 
+def _recorded_rhythm(actuals: list[dict[str, Any]], start: dt.date, today: dt.date) -> dict[str, Any]:
+    """Dates from the fresh provider window before plan matching or detail clipping.
+
+    Keep all ties, including a partial week. No inference of workout intent,
+    adherence, rest, or an athlete's preferred day from a recording.
+    """
+    start = max(start, today - dt.timedelta(days=41))
+    runs: dict[dt.date, list[tuple[dt.date, float, str]]] = {}
+    run_days: set[dt.date] = set()
+    untimed: list[str] = []
+    strength: dict[str, list[str]] = {}
+    for row in actuals:
+        day = _safe_date(row.get("date"))
+        if day is None or not start <= day <= today:
+            continue
+        if row.get("sport") == "strength":
+            title = row.get("session_label")
+            if title:
+                strength.setdefault(title, []).append(day.isoformat())
+        if row.get("sport") != "running":
+            continue
+        run_days.add(day)
+        minutes = row.get("duration_minutes")
+        if not _measured_number(minutes):
+            untimed.append(day.isoformat())
+            continue
+        monday = day - dt.timedelta(days=day.weekday())
+        runs.setdefault(monday, []).append((day, minutes, row["activity_id"]))
+
+    result: dict[str, Any] = {}
+    if runs:
+        longest = []
+        for _, week in sorted(runs.items()):
+            maximum = max(minutes for _, minutes, _ in week)
+            for day, minutes, identity in sorted(week):
+                if minutes == maximum:
+                    longest.append([day.isoformat(), ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")[day.weekday()],
+                                    minutes, identity, (today - day).days])
+        result["weekly_longest_recorded_runs"] = {
+            "row_fields": ["date", "weekday", "minutes", "activity_id", "days_ago"],
+            "rows": longest,
+        }
+    if untimed:
+        result["run_dates_without_duration"] = sorted(untimed)
+    if strength:
+        result["strength_dates_by_recorded_title"] = {
+            title: sorted(days) for title, days in sorted(strength.items())
+        }
+    day = today - dt.timedelta(days=1)
+    while day in run_days:
+        day -= dt.timedelta(days=1)
+    if day < today - dt.timedelta(days=1):
+        result["consecutive_recorded_run_days_before_today"] = (today - day).days - 1
+    if result:
+        result["provider_read_from"] = start.isoformat()
+    return result
+
+
 def _weekly_training(
     observations: list[dict[str, Any]],
     other_activities: list[dict[str, Any]] | None,
@@ -3782,6 +3840,10 @@ def assemble_context(
         provider_window_start=domain.actuals_window_start,
         as_of=window.window_end,
     )
+    if weekly_training is not None and domain.freshness_activities == "fresh":
+        rhythm = _recorded_rhythm(domain.recent_actuals, domain.actuals_window_start, as_of_date)
+        if rhythm:
+            weekly_training["recorded_rhythm"] = rhythm
     # Null says no read covers a week, which is unknown rather than a week of nothing.
     if weekly_training is None:
         unknowns.append(

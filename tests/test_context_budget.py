@@ -172,7 +172,9 @@ FIELD_BUDGETS: dict[str, int] = {
     # fixture, which trains two sports and logs two unmapped types; set from a wider
     # week, six rows in each of eight weeks (~1,750), because the field grows with how
     # many kinds of training a week holds.
-    "weekly_training": 1_900,
+    # 2,676 including all tied run dates and strength titles on this fixture.
+    # The MCP planning read pays for them by sharing repeated column names.
+    "weekly_training": 2_800,
     # The three days before the athlete's week and the two after it, each beside what it
     # held (issue #602): what a week planned Monday to Sunday is read against at its seams.
     # Measured at 1,478 on this fixture, whose edge days carry two to three sessions and

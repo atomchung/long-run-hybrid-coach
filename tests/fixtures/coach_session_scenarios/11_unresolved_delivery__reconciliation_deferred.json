@@ -552,6 +552,27 @@
       },
       "weekly_training": {
         "provider_weeks_from": "2026-07-06",
+        "recorded_rhythm": {
+          "provider_read_from": "2026-07-03",
+          "weekly_longest_recorded_runs": {
+            "row_fields": [
+              "date",
+              "weekday",
+              "minutes",
+              "activity_id",
+              "days_ago"
+            ],
+            "rows": [
+              [
+                "2026-08-11",
+                "Tue",
+                30,
+                "intervals:i-easy-fenced",
+                2
+              ]
+            ]
+          }
+        },
         "row_fields": [
           "week_start",
           "sport",
