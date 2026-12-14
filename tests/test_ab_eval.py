@@ -1051,6 +1051,148 @@ class ServedToolsTests(unittest.TestCase):
                 harness.load_suite(path)
 
 
+class ServedSkillTests(unittest.TestCase):
+    """An arm may put the canonical Skill in front of the model; no other arm sees it.
+
+    The question a Skill suite asks is what the Skill changes in an answer, so its two
+    arms must differ in the Skill's text and nothing else -- same tool result, same
+    served texts -- and every suite that does not ask keeps building what it built.
+    """
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.suite = harness.load_suite()
+
+    def _skill_suite(self, tmp: str) -> Path:
+        suite = copy.deepcopy(self.suite)
+        suite["arms"] = [
+            {"arm_id": "without-skill", "source": "live", "summary": "no Skill"},
+            {
+                "arm_id": "with-skill",
+                "source": "live",
+                "served_skill": True,
+                "summary": "the canonical Skill as well",
+            },
+        ]
+        path = Path(tmp) / "suite.json"
+        path.write_text(json.dumps(suite), encoding="utf-8")
+        return path
+
+    def _packets(self, tmp: str, suite_path: Path) -> dict[str, dict]:
+        run_dir = harness.create_run(
+            run_id="skill",
+            run_root=Path(tmp) / "runs",
+            suite_path=suite_path,
+            turn_ids=["today"],
+        )
+        manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
+        self.manifest = manifest
+        return {
+            entry["arm"]: json.loads((run_dir / entry["path"]).read_text(encoding="utf-8"))
+            for entry in manifest["packets"]
+        }
+
+    def test_the_skill_arm_differs_from_its_baseline_only_in_the_skill(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            packets = self._packets(tmp, self._skill_suite(tmp))
+        with_skill, without = packets["with-skill"], packets["without-skill"]
+        self.assertEqual(
+            harness.SKILL_PATH.read_text(encoding="utf-8"), with_skill["materials"]["skill"]
+        )
+        self.assertNotIn("skill", without["materials"])
+        stripped = copy.deepcopy(with_skill["materials"])
+        del stripped["skill"]
+        self.assertEqual(without["materials"], stripped)
+        self.assertEqual(without["start_coach_session"], with_skill["start_coach_session"])
+        self.assertEqual(without["athlete_says"], with_skill["athlete_says"])
+        self.assertNotEqual(without["binding"], with_skill["binding"])
+
+    def test_a_skill_arm_is_not_reported_as_identical_to_the_live_build(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self._packets(tmp, self._skill_suite(tmp))
+        self.assertEqual([], self.manifest["arms_identical_to_live"])
+
+    def test_a_suite_silent_on_the_skill_never_carries_it(self):
+        for arm in self.suite["arms"]:
+            self.assertIsNone(harness.served_skill(arm))
+
+    def test_a_frozen_arm_cannot_serve_the_skill(self):
+        suite = copy.deepcopy(self.suite)
+        frozen = next(arm for arm in suite["arms"] if arm["source"] == "frozen")
+        frozen["served_skill"] = True
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "suite.json"
+            path.write_text(json.dumps(suite), encoding="utf-8")
+            with self.assertRaises(harness.EvalError):
+                harness.load_suite(path)
+
+    def test_a_suite_whose_only_live_arm_serves_the_skill_is_refused(self):
+        suite = copy.deepcopy(self.suite)
+        live = next(arm for arm in suite["arms"] if arm["source"] == "live")
+        live["served_skill"] = True
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "suite.json"
+            path.write_text(json.dumps(suite), encoding="utf-8")
+            with self.assertRaises(harness.EvalError):
+                harness.load_suite(path)
+
+
+class ServedOrchestrationTests(unittest.TestCase):
+    """An arm may leave the orchestration prompt out, as a host that drops instructions does."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.suite = harness.load_suite()
+
+    def _suite(self, tmp: str, arms: list[dict]) -> Path:
+        suite = copy.deepcopy(self.suite)
+        suite["arms"] = arms
+        path = Path(tmp) / "suite.json"
+        path.write_text(json.dumps(suite), encoding="utf-8")
+        return path
+
+    def test_a_bare_arm_drops_only_the_orchestration_prompt(self):
+        arms = [
+            {"arm_id": "full", "source": "live", "summary": "prompt"},
+            {"arm_id": "bare", "source": "live", "served_orchestration": False, "summary": "none"},
+            {
+                "arm_id": "skill-only",
+                "source": "live",
+                "served_orchestration": False,
+                "served_skill": True,
+                "summary": "Skill, no prompt",
+            },
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = harness.create_run(
+                run_id="bare", run_root=Path(tmp) / "runs",
+                suite_path=self._suite(tmp, arms), turn_ids=["today"],
+            )
+            manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
+            packets = {
+                e["arm"]: json.loads((run_dir / e["path"]).read_text(encoding="utf-8"))
+                for e in manifest["packets"]
+            }
+        self.assertEqual({"orchestration", "training_judgment"}, set(packets["full"]["materials"]))
+        self.assertEqual({"training_judgment"}, set(packets["bare"]["materials"]))
+        self.assertEqual({"training_judgment", "skill"}, set(packets["skill-only"]["materials"]))
+        self.assertEqual(
+            packets["full"]["materials"]["training_judgment"],
+            packets["bare"]["materials"]["training_judgment"],
+        )
+        self.assertEqual(
+            packets["full"]["start_coach_session"], packets["bare"]["start_coach_session"]
+        )
+
+    def test_a_suite_with_no_prompt_serving_baseline_is_refused(self):
+        arms = [
+            {"arm_id": "bare", "source": "live", "served_orchestration": False, "summary": "x"},
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(harness.EvalError):
+                harness.load_suite(self._suite(tmp, arms))
+
+
 class PacketEchoTests(unittest.TestCase):
     """The answer must prove which packet it was actually produced from -- issue #322.
 
