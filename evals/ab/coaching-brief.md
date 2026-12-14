@@ -78,3 +78,99 @@ and an availability conflict, holding effort fixed. Do not encode a weekday
 rule or infer a long run from an unlabeled activity. Include actual step data
 before evaluating an increase in dose. The snapshots do not measure adaptation
 over a live 28-day course.
+
+## Multi-week experiment (issue #660)
+
+**Current:** a new conversation after a Monday long run can casually move it
+to Sunday 13 days later. The desired outcome is a plan that carries forward or
+deliberately changes the actual rhythm in pursuit of the goal. Sunday may be
+exactly right when the athlete travels. No validator or weekday rule is added.
+
+Run from the locked checkout. Each output row is a case followed by character
+counts in the column order below. Use a new directory for each export.
+
+```sh
+python3 -m unittest tests.test_continuity
+python3 -m evals.ab.continuity_replay
+python3 -m evals.ab.continuity_replay --case regular --case shifted --case travel --out /tmp/coach-continuity-01
+```
+
+The replay captures normalized rows during one fake gateway read in its own
+process. Never run its test patch within a serving process. The 42-day source
+already contains records preceding the review horizon. The ordinary read
+keeps aggregates but trims individual activities before that horizon. No extra
+fetch or user statement supplies the history here. Using this in a product
+would require projecting it from the same owner's scoped source **before**
+that cut, preserving provider provenance and the product's retention limits.
+
+| Arm | Change | Total characters, 17 packets |
+| --- | --- | ---: |
+| original | Current today + week read and both full texts | 882,559 |
+| compact | Smaller planning view, same guidance | 616,543 |
+| history | Add dated weekly maxima and recorded strength titles | 634,887 |
+| advice | Same data, select existing advisory passages | 424,019 |
+| cycle | Separate expired week and open outlook, surface gaps | 428,417 |
+| decision | Named, unit-bearing rep series and observed rhythm | 437,824 |
+| proposal | Remaining dates and shorter advisory guidance | 358,746 |
+| evidence | Same proposal data with evidence attribution and precision language | 365,087 |
+| remaining | Same guidance with explicit elapsed and remaining portions of each week | 367,961 |
+| candidate | Use remaining only in a partially elapsed target week | 365,343 |
+| athlete | Latest request after the read with a revised advisory aim | 367,519 |
+| continuity | Candidate plus recorded running days immediately preceding today | 365,616 |
+
+Use **continuity** for the next offline acceptance. Its instructions replace
+the full training reference and most orchestration text only in these static
+read-only packets. Earlier runs confused distance in metres with pace in
+seconds, used elapsed dates, added a repetition without readable splits or
+discounted a self-report. The column and date repairs addressed the former.
+The latter two persisted in proposal despite the data change, motivating the
+additional evidence paragraph. This is not guidance for a live write path.
+
+In this synthetic August cycle each week contributes its longest timed observations including ties,
+never a classification of the activity. Partial weeks and single observations
+are possible. The comparison is descriptive; no particular gap is required.
+
+The initial 60 external answers used Haiku 5.5 low effort with a fresh
+context and checked packet receipt. Only 11 cases were answered on evidence,
+one each. The proposal variant ran twice each on regular, shifted, travel and
+return. Five answers used remaining. Candidate is a post-hoc selection whose
+content bindings match evidence or remaining; no additional model run is
+counted for selecting them. Nine content bindings matched the selected variant.
+Eight additional answers completed the 17 cases. Six more tested the athlete
+arm, which still prioritized the old goal and did not reliably address both
+weekends. Exploratory selection reused cases. This is not a held-out estimate.
+
+* For four Monday vs four Thursday observations the original answered Sunday
+  both times. Proposal twice and evidence once each retained Monday vs Thursday
+  despite the stale Monday plan. Travel kept Sunday on both variants.
+* In evidence, stable reps with normal recovery led to a proposed sixth rep.
+  Fatigue, fading and unreadable laps each led to holding at five. The faded
+  answer read the series correctly but invented a precise fallback cutoff.
+* Day 18 respected open dates, but evidence crowded several sessions into four
+  days and did not explain the final week as well as proposal. The fatigue
+  answer also misread cycle adjustment conditions as reasons to progress.
+  Remaining separated elapsed days from the original week and showed three
+  sessions and the following week on day 18. It still overstated a gap as
+  missed work. For a fresh week its Thursday case moved the run to Sunday
+  without accounting for the change. This motivated limiting the additional
+  partial-week context to weeks actually in progress.
+* The measured case recognized the athlete's comparison and distinguished its
+  source. The unmeasured case withheld a race-result claim, though a single
+  completed workout was weak support for an execution trend.
+
+The final continuity variant adds an observed run sequence only when it
+reaches yesterday and the target includes today. It does not choose a date.
+This changed just one of 17 packets. Haiku still scheduled the Monday run.
+Sonnet 5.5 moved it to Tuesday and cited both weekend runs. Sonnet also
+retained the four Monday and four Thursday patterns vs Sunday for both on
+the original read, and honored Sunday-only travel. It changed the primary
+session for a new endurance goal on a packet identical to candidate for that
+case. Haiku did not. Each Sonnet comparison is one trial per condition.
+The 84 verified answers span all experiments (75 Haiku, 9 Sonnet). None
+of these counts is a success rate.
+
+Keep this out of production. Verify the remaining-week tradeoff, causal
+reasoning, false precision, and behavior on unfamiliar histories and clients
+before considering integration. This read omits editing structure and past
+delivery detail. The tool catalogue, follow-up retrieval, safety across hosts,
+and actual calendar effects are outside these packet measurements.
