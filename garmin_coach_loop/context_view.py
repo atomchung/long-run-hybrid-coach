@@ -759,31 +759,60 @@ def _rhythm_facts(context: dict[str, Any], today: dt.date) -> list[str]:
     facts = []
     streak = rhythm.get("consecutive_recorded_run_days_before_today")
     if streak:
-        facts.append(f"Running recorded on {streak} consecutive days immediately before "
-                     f"{today}. Including a run on {today}: {streak + 1} consecutive days.")
-    if recorded:
-        weeks = {dt.date.fromisoformat(row[0]).isocalendar()[:2] for row in recorded}
+        facts.append(f"Consecutive recorded running days ({streak}) immediately before "
+                     f"{today}. If today is also a running day, that makes "
+                     f"{streak + 1} consecutive running days.")
+    completed = []
+    partial = []
+    for row in recorded:
+        day = dt.date.fromisoformat(row[0])
+        monday = day - dt.timedelta(days=day.weekday())
+        if monday.isoformat() >= rhythm["provider_read_from"] and monday + dt.timedelta(days=7) <= today:
+            completed.append(row)
+        else:
+            partial.append(row[0])
+    if partial:
+        facts.append(f"Partial weeks' longest timed runs: {', '.join(partial)}.")
+    if completed:
+        weeks = {dt.date.fromisoformat(row[0]).isocalendar()[:2] for row in completed}
         by_day: dict[str, set[str]] = {}
-        for day, weekday, *_ in recorded:
+        for day, weekday, *_ in completed:
             by_day.setdefault(weekday, set()).add(day)
         for weekday, dates in by_day.items():
             facts.append(f"{weekday} had a longest timed run in {len(dates)} of "
-                         f"{len(weeks)} observed weeks ({', '.join(sorted(dates))}).")
-        latest = recorded[-1]
-        monday = today + dt.timedelta(days=(-today.weekday()) % 7)
-        gap = latest[4] + (monday - today).days
+                         f"{len(weeks)} full calendar weeks with timed runs ({', '.join(sorted(dates))}).")
+        latest = completed[-1]
+        frame = context["review_frame"]
+        end = frame.get("cycle_end")
+        last = dt.date.fromisoformat(end) if end else None
+        sunday = dt.date.fromisoformat(frame["week_end"])
+        gaps = [f"today {today} = {latest[4]} days"]
+        if last and today <= last:
+            through = min(last, sunday)
+            if today < through:
+                gaps.append(f"this week through {through} = {latest[4] + (through - today).days} days")
+            if sunday < last:
+                monday = sunday + dt.timedelta(days=1)
+                through = min(last, monday + dt.timedelta(days=6))
+                gaps.append(f"next Mon {monday} = {latest[4] + (monday - today).days} days")
+                if through > monday:
+                    gaps.append(f"through {through} = {latest[4] + (through - today).days} days")
         facts.append(
-            f"Last such recording: {latest[0]}, {latest[2]} min. Calendar gap to "
-            f"Mon {monday}: {gap} days, to Sun {monday + dt.timedelta(days=6)}: {gap + 6} days. "
-            "A recording does not establish which prescription was followed."
+            f"Latest full-week maximum: {latest[0]}, {latest[2]} min. Calendar gaps: "
+            + ", ".join(gaps) + ". These dates alone prove neither intent nor missed training."
         )
     return facts
 
 
+def is_planning_read(payload: dict[str, Any]) -> bool:
+    groups = (payload.get("evidence_index") or {}).get("loaded") or []
+    return (payload.get("status") == "passed" and isinstance(payload.get("context"), dict)
+            and not {"week", "cycle"}.isdisjoint(groups))
+
+
 def planning_read(payload: dict[str, Any]) -> dict[str, Any]:
     """A compact MCP reading. The retained snapshot, expansions and plan stay whole."""
-    groups = (payload.get("evidence_index") or {}).get("loaded") or []
-    if not {"week", "cycle"}.intersection(groups) or payload.get("status") != "passed":
+    if not is_planning_read(payload):
         return payload
     context = dict(payload["context"])
     frame = context["review_frame"]

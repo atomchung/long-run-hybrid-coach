@@ -48,7 +48,7 @@ from .athlete_evidence import (
     IMPORT_RESOLUTIONS,
     REPORTABLE_SPORTS,
 )
-from .context_view import ALL as READ_ALL, ALL_GROUPS, DEFAULT_READ, FOCUS_AXES, planning_read
+from .context_view import ALL as READ_ALL, ALL_GROUPS, DEFAULT_READ, FOCUS_AXES, is_planning_read, planning_read
 from .decision_scope import DECISION_SCOPE_SCHEMA
 from .evidence_import import IMPORT_FORMATS
 from .prescription import SESSION_LABELS
@@ -3544,8 +3544,7 @@ def client_result_json(payload: dict[str, Any]) -> str:
     Keep both result channels equivalent. Omit whitespace on planning
     reads, which carry dense column tables. The size guard uses this text.
     """
-    context = payload.get("context")
-    if isinstance(context, dict) and "observed_rhythm" in context:
+    if is_planning_read(payload):
         return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
     return json.dumps(payload, ensure_ascii=False)
 

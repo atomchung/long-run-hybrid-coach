@@ -2,11 +2,12 @@
 
 import copy
 import datetime as dt
+import json
 import unittest
 
 from evals.ab import continuity_replay as trial
 from garmin_coach_loop.context_core import _recorded_rhythm
-from garmin_coach_loop.context_view import _column_rows
+from garmin_coach_loop.context_view import _column_rows, _rhythm_facts
 from garmin_coach_loop.mcp_transport import client_result_characters, model_facing_read_payload
 from garmin_coach_loop.store import read_current_plan
 from tests import coach_session_scenarios as fixtures
@@ -36,7 +37,8 @@ class PlanningEvidenceTests(unittest.TestCase):
             del before["context"]["weekly_training"]["recorded_rhythm"]
             for key in ("api_version", "generated_at", "context_id"):
                 before.pop(key, None)
-            self.assertLess(client_result_characters(public), client_result_characters(before) - 3000)
+            baseline = len(json.dumps(before, ensure_ascii=False))
+            self.assertLess(client_result_characters(public), baseline - 3000)
 
     def test_ties_missing_time_partial_window_and_consecutive_days(self):
         today = dt.date(2026, 8, 17)
@@ -49,8 +51,47 @@ class PlanningEvidenceTests(unittest.TestCase):
         self.assertEqual(3, rhythm["consecutive_recorded_run_days_before_today"])
         self.assertEqual({}, _recorded_rhythm([], today, today))
 
+    def test_gaps_cover_this_week_and_early_planning_inside_the_cycle_only(self):
+        for key, dates in (
+            ("friday", ("today 2026-08-14", "this week through 2026-08-16", "next Mon 2026-08-17")),
+            ("return", ("today 2026-08-27", "this week through 2026-08-30", "next Mon 2026-08-31")),
+            ("end", ("today 2026-09-06",)),
+        ):
+            public = model_facing_read_payload("state", trial.snapshot(key)[0])
+            gaps = public["context"]["observed_rhythm"][-1]
+            for label in dates:
+                self.assertIn(label, gaps)
+            self.assertNotIn("2026-09-07", gaps)
+            self.assertNotIn("2026-09-13", gaps)
+
+    def test_untimed_week_and_conditional_streak_do_not_claim_a_run_today(self):
+        today = dt.date(2026, 8, 17)
+        for ran_today in (False, True):
+            rows = [dict(date=(today - dt.timedelta(days=i)).isoformat(), sport="running",
+                         activity_id=str(i), duration_minutes=40 if i == 8 else None)
+                    for i in ([8, 1, 0] if ran_today else [8, 1])]
+            rhythm = _recorded_rhythm(rows, today - dt.timedelta(days=14), today)
+            facts = _rhythm_facts({"weekly_training": {"recorded_rhythm": rhythm},
+                                   "review_frame": {"week_end": "2026-08-23"}}, today)
+            self.assertIn("If today is also a running day", facts[0])
+            self.assertIn("1 of 1 full calendar weeks with timed runs", facts[1])
+            self.assertEqual(ran_today, today.isoformat() in rhythm["run_dates_without_duration"])
+
+    def test_partial_week_does_not_replace_last_full_week_maximum(self):
+        today = dt.date(2026, 8, 19)
+        rows = [dict(date=day, activity_id=day, sport="running", duration_minutes=minutes)
+                for day, minutes in (("2026-08-09", 72), ("2026-08-16", 90), ("2026-08-18", 30))]
+        rhythm = _recorded_rhythm(rows, dt.date(2026, 8, 8), today)
+        facts = _rhythm_facts({"weekly_training": {"recorded_rhythm": rhythm},
+                               "review_frame": {"week_end": "2026-08-23"}}, today)
+        self.assertIn("2026-08-09, 2026-08-18", " ".join(facts))
+        self.assertIn("2026-08-16, 90 min", facts[-1])
+        self.assertIn("today 2026-08-19 = 3 days", facts[-1])
+
     def test_full_read_and_non_planning_reads_keep_their_shape(self):
         before, _ = trial.snapshot("regular")
+        before.pop("evidence_index")
+        self.assertEqual(before["context"], model_facing_read_payload("state", before)["context"])
         for groups in ([], ["today"], ["strength"]):
             before["evidence_index"] = {"loaded": groups}
             projected = model_facing_read_payload("state", before)
@@ -101,6 +142,7 @@ class SparseReturns(wire.EraTestCase):
             result = self.call(era, "getCoachState", {"read": ["today", "week"]})
             payload = self.tool_payload(result)
             self.assertEqual(payload, result["structuredContent"])
+            self.assertEqual(client_result_characters(payload), len(result["content"][0]["text"]))
             frame = payload["context"]["review_frame"]
             self.assertEqual(day, frame["cycle_day"])
             self.assertEqual(None if not remaining else {

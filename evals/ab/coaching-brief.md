@@ -8,8 +8,8 @@ including after an athlete skips a weekly review?
 The offline arms below remain experiments. The MCP implementation selects dated
 recordings from the fresh provider read before the detail cutoff. A week or cycle
 read shows weekdays, tied maxima, gaps to Monday and Sunday, recent consecutive
-run days, strength titles, and the calendar days still in the cycle. A partial
-week can have a maximum too. A maximum says nothing about the workout's purpose.
+run days, strength titles, and the calendar days still in the cycle.
+Weekday counts and gaps use full calendar weeks. A partial week can have a maximum too. A maximum says nothing about the workout's purpose.
 The goal, evidence and limits precede the editable prescription. No weekday is
 required. The current week stays executable and the three outlooks stay revisable.
 
@@ -22,9 +22,9 @@ their existing formats. Tests in `tests/test_planning_read.py` cover both produc
 
 Four independent getCoachState calls on the same synthetic menu owner on days
 1, 8, 18 and 28 with `read: ["today","week"]` and fresh guidance each time
-cost 159,262 → 144,996 text characters on training and 168,622 → 154,116 on
+cost 159,262 → 143,649 text characters on training and 168,622 → 152,689 on
 hybrid versus 3e1cd04. Provider requests held at 21 and 25 respectively.
-The empty first day grew by 78 characters for calendar context. This measures
+The first visit also shrank, including on an empty history. This measures
 the serialized text block only. Client tokenization, structured content,
 retries, writes, and model replies are outside those totals.
 
