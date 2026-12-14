@@ -233,7 +233,7 @@ async def _on_call_tool(
                 return types.CallToolResult(
                     content=[types.TextContent(type="text", text="")], is_error=True
                 )
-        projected = mcp_transport._redact(payload, tool.redactions)
+        projected = tool.project(payload)
         # Both members carry the same projected object: `structuredContent` is what the
         # protocol obliges a tool with an `outputSchema` to return, and the text block is
         # the same JSON serialized for clients that read only `content`. One projection,

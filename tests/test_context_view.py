@@ -88,10 +88,12 @@ READ_CEILINGS: dict[tuple[str, ...], int] = {
     # it, what the week is checked against at its seams). Not in `today` or the core: a
     # today answer does not lay out a week. Default read 42,020 -> 43,526; week 23,705 ->
     # 25,211; cycle 28,098 -> 29,604.
-    DEFAULT_READ: 43_700,
+    # Dated maxima including ties and strength days add 1,596 on this
+    # all-ties fixture before MCP column compression. Today stays unchanged.
+    DEFAULT_READ: 45_300,
     ("today",): 26_400,
-    ("week",): 25_400,
-    ("cycle",): 29_800,
+    ("week",): 27_000,
+    ("cycle",): 31_400,
     ("strength",): 15_000,
     # The same field. Lower than before it: the sessions read by step are no longer
     # repeated in segment_execution beside it (measured 9,994). Raised by the core's
