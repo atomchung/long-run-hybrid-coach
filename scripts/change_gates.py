@@ -191,6 +191,7 @@ INTERNAL_PACKAGE_PATHS = frozenset(
         "garmin_coach_loop/reconcile.py",
         "garmin_coach_loop/release_identity.py",
         "garmin_coach_loop/security_log.py",
+        "garmin_coach_loop/source_hevy.py",
         "garmin_coach_loop/source_personal_os.py",
         "garmin_coach_loop/store.py",
         "garmin_coach_loop/validation.py",

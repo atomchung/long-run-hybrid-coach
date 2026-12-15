@@ -407,7 +407,7 @@ _STORED_PROVENANCES = frozenset(_OBSERVATION_PROVENANCE_ORDER[1:])
 def _reported_training_dates(strength_execution: dict[str, Any] | None) -> set[dt.date]:
     """The dates the athlete says they trained strength, from statements rather than devices.
 
-    Only ever from sessions marked ``athlete_reported``. A local strength log's rows are
+    An athlete can supply a direct report or a Hevy log. Health DB rows are
     measurements sitting beside the provider read that already counted their day, and
     counting them again here would double it.
 
@@ -421,7 +421,7 @@ def _reported_training_dates(strength_execution: dict[str, Any] | None) -> set[d
     """
     dates: set[dt.date] = set()
     for session in (strength_execution or {}).get("sessions") or []:
-        if not isinstance(session, dict) or session.get("source") != ATHLETE_REPORTED_SOURCE:
+        if not isinstance(session, dict) or session.get("source") not in (ATHLETE_REPORTED_SOURCE, "hevy"):
             continue
         day = _safe_date(session.get("date"))
         if day is not None:

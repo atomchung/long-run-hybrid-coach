@@ -652,7 +652,13 @@ def build_parser() -> argparse.ArgumentParser:
         help="read latest evidence and build a CoachContext, leaving the store unchanged",
     )
     _add_context_arguments(build_context_parser)
+    build_context_parser.add_argument(
+        "--hevy-json", type=Path, help="Read a local Hevy completed-workouts snapshot"
+    )
 
+    build_context_parser.add_argument(
+        "--hevy-conventions", type=Path, help="Local dated exercise preferences for --hevy-json"
+    )
     refresh_context_parser = subparsers.add_parser(
         "refresh-context",
         help="read latest evidence, reconcile the completions it can attach, and rebuild context",
@@ -1206,12 +1212,21 @@ def main(argv: list[str] | None = None) -> int:
             # over, and letting it resolve its own clock would name a window the rows it
             # is describing were never selected against.
             now = dt.datetime.now(dt.timezone.utc)
+            snapshot = None
+            if args.command == "build-context":
+                if args.hevy_json:
+                    snapshot = _read_object(args.hevy_json)
+                if args.hevy_conventions:
+                    if snapshot is None or "conventions" in snapshot:
+                        raise ValueError("Supply --hevy-json and only one source of conventions")
+                    snapshot["conventions"] = _read_object(args.hevy_conventions).get("conventions")
             report, domain = build_context_with_domain(
                 request,
                 state_dir=args.state_dir,
                 source=args.source,
                 db_path=args.db,
                 health_db=args.health_db,
+                hevy_snapshot=snapshot,
                 now=now,
             )
             if args.command == "refresh-context" and report["status"] == "passed":
