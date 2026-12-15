@@ -773,6 +773,8 @@ def _rhythm_facts(context: dict[str, Any], today: dt.date) -> list[str]:
             partial.append(row[0])
     if partial:
         facts.append(f"Partial weeks' longest timed runs: {', '.join(partial)}.")
+    untimed = sorted(set(rhythm.get("run_dates_without_duration", [])))
+    missing = f"Runs with unknown duration on {', '.join(untimed)}." if untimed else ""
     if completed:
         weeks = {dt.date.fromisoformat(row[0]).isocalendar()[:2] for row in completed}
         by_day: dict[str, set[str]] = {}
@@ -798,9 +800,12 @@ def _rhythm_facts(context: dict[str, Any], today: dt.date) -> list[str]:
                 if through > monday:
                     gaps.append(f"through {through} = {latest[4] + (through - today).days} days")
         facts.append(
-            f"Latest full-week maximum: {latest[0]}, {latest[2]} min. Calendar gaps: "
+            f"Latest full week with timed runs, longest by duration: {latest[0]}, {latest[2]} min. "
+            + (missing + " " if missing else "") + "Calendar gaps from that timed run: "
             + ", ".join(gaps) + ". These dates alone prove neither intent nor missed training."
         )
+    elif missing:
+        facts.append(missing)
     return facts
 
 

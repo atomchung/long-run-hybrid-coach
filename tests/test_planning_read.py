@@ -4,6 +4,7 @@ import copy
 import datetime as dt
 import json
 import unittest
+from dataclasses import replace
 
 from evals.ab import continuity_replay as trial
 from garmin_coach_loop.context_core import _recorded_rhythm
@@ -75,6 +76,10 @@ class PlanningEvidenceTests(unittest.TestCase):
                                    "review_frame": {"week_end": "2026-08-23"}}, today)
             self.assertIn("If today is also a running day", facts[0])
             self.assertIn("1 of 1 full calendar weeks with timed runs", facts[1])
+            self.assertIn("timed", facts[-1])
+            self.assertIn("2026-08-16", facts[-1])
+            self.assertIn("unknown duration", facts[-1])
+            self.assertIn("2026-08-09, 40 min", facts[-1])
             self.assertEqual(ran_today, today.isoformat() in rhythm["run_dates_without_duration"])
 
     def test_partial_week_does_not_replace_last_full_week_maximum(self):
@@ -96,6 +101,70 @@ class PlanningEvidenceTests(unittest.TestCase):
             before["evidence_index"] = {"loaded": groups}
             projected = model_facing_read_payload("state", before)
             self.assertEqual(before["context"], projected["context"])
+
+    def test_sources_before_the_first_weekly_total_survive_planning_reads(self):
+        scenario = next(s for s in fixtures.scenarios() if s.name.startswith("17_"))
+
+        def configure(fake):
+            scenario.configure_fake(fake)
+            for key, day, source in [
+                ("early", "2026-07-22", {"source": "GARMIN_CONNECT"}),
+                ("tie", "2026-07-22", {"source": "UPLOAD", "device_name": "Polar"}),
+                ("unknown", "2026-07-23", {}),
+                ("covered", "2026-07-29", {"device_name": "Garmin test"}),
+            ]:
+                run = fixtures.activity_row(key, day, minutes=60, distance_m=7200, avg_speed=2, hr=138)
+                fake.activities.append({**run, **source})
+
+        for group in ("week", "cycle"):
+            response, error, _ = fixtures.run_response(replace(
+                scenario, configure_fake=configure, body={**scenario.body, "read": [group]},
+            ))
+            self.assertIsNone(error)
+            for kind in ("state", "session"):
+                ctx = model_facing_read_payload(kind, response)["context"]
+                weekly = ctx["weekly_training"]
+                self.assertEqual("2026-07-27", weekly["window_start"])
+                self.assertEqual([["2026-07-27", "running", 1]], weekly["garmin_rows"])
+                sources = weekly["recorded_rhythm"]["unaggregated_sources"]
+                self.assertEqual({
+                    "intervals:early": {"source": "GARMIN_CONNECT"},
+                    "intervals:tie": {"source": "UPLOAD", "device": "Polar"},
+                }, {r["activity_id"]: r["recorded_by"] for r in sources})
+
+    def test_partial_sources_cover_untimed_runs_and_named_strength_only(self):
+        today = dt.date(2026, 8, 17)
+        rows = [dict(date="2026-08-06", sport=sport, activity_id=key, duration_minutes=minutes,
+                     session_label=label, recorded_by={"device": "Garmin test"})
+                for key, sport, minutes, label in (
+                    ("untimed", "running", None, None), ("long", "running", 60, None),
+                    ("short", "running", 20, None), ("lift", "strength", 30, "Legs"),
+                    ("unnamed", "strength", 30, None), ("swim", "swimming", 30, None))]
+        rhythm = _recorded_rhythm(rows, dt.date(2026, 8, 5), today,
+                                  totals_from="2026-08-10")
+        by_id = {r["activity_id"]: r for r in rhythm["unaggregated_sources"]}
+        self.assertEqual({"untimed", "long", "lift"}, set(by_id))
+        self.assertEqual("Legs", by_id["lift"]["session_label"])
+        self.assertEqual("2026-08-06", by_id["untimed"]["date"])
+        self.assertEqual({"device": "Garmin test"}, by_id["lift"]["recorded_by"])
+
+    def test_streak_source_survives_even_for_a_shorter_run(self):
+        today = dt.date(2026, 8, 10)
+        rows = [dict(date=f"2026-08-0{i}", sport="running", activity_id=str(i),
+                     duration_minutes=60 if i == 8 else 20, recorded_by={"source": "GARMIN_CONNECT"})
+                for i in (6, 8, 9)]
+        rhythm = _recorded_rhythm(rows, dt.date(2026, 8, 6), today, totals_from="2026-08-10")
+        self.assertEqual(2, rhythm["consecutive_recorded_run_days_before_today"])
+        self.assertEqual(["8", "9"], [row["activity_id"] for row in rhythm["unaggregated_sources"]])
+
+    def test_untimed_runs_are_visible_even_without_a_comparison(self):
+        today = dt.date(2026, 8, 17)
+        for rows in (["2026-08-15"], ["2026-08-15", "2026-08-15"]):
+            facts = _rhythm_facts({"weekly_training": {"recorded_rhythm": {
+                "run_dates_without_duration": rows,
+            }}}, today)
+            self.assertEqual(1, facts[0].count("2026-08-15"))
+            self.assertNotIn("Calendar gaps", facts[0])
 
     def test_table_preserves_missing_null_and_literal_values(self):
         rows = [{"a": 1, "long_field_name": None} for _ in range(8)] + [{"a": 2}]
