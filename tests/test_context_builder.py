@@ -1948,6 +1948,102 @@ class ActualsWindowStartTests(unittest.TestCase):
             self.assertEqual(window.window14_start, domain.actuals_window_start)
 
 
+class HevySnapshotTests(unittest.TestCase):
+    def setUp(self):
+        self.workout = {
+            "id": "sample",
+            "start_time": "2026-01-07T23:00:00Z",
+            "end_time": "2026-01-07T23:45:00Z",
+            "exercises": [
+                {"title": "Row", "load_basis": "per_hand", "rep_basis": "per_side",
+                 "sets": [{"weight_kg": 12.5, "reps": 9}, {"weight_kg": None, "reps": 7}]},
+                {"title": "Pull Up (Assisted)", "sets": [{"weight_kg": 15, "reps": 6}]},
+            ],
+        }
+        fixture = ContextCoreAssemblyTests()
+        self.window = fixture._window()
+        self.domain = fixture._empty_domain()
+
+    def read(self, *workouts):
+        from garmin_coach_loop.source_hevy import read_snapshot
+
+        return read_snapshot({"workouts": list(workouts)}, self.window, self.domain)
+
+    def test_read_only_cli_build(self):
+        import contextlib
+        import io
+        import json
+        from garmin_coach_loop import cli
+
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            state, db = base / "state", base / "db"
+            init_store(state, _make_plan())
+            _create_health_db(db)
+            path, out = base / "workouts.json", base / "context.json"
+            path.write_text(json.dumps({"workouts": [self.workout]}), encoding="utf-8")
+            with contextlib.redirect_stdout(io.StringIO()) as log:
+                code = cli.main([
+                    "build-context", "--state-dir", str(state), "--source", "personal-os",
+                    "--db", str(db), "--health-db", str(db), "--as-of", AS_OF_RAW,
+                    "--timezone", DEFAULT_TIMEZONE, "--hevy-json", str(path), "--out", str(out),
+                ])
+            self.assertEqual(0, code, log.getvalue()[:500])
+            group = json.loads(out.read_text(encoding="utf-8"))["strength_execution"]
+            self.assertEqual("hevy", group["source"])
+            self.assertEqual(2, len(group["sessions"]))
+
+    def test_context_uses_logged_values_once(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp) / "state"
+            init_store(state, _make_plan())
+            report = _build(state_dir=state, domain=self.domain, use_local_health_db=False,
+                            hevy_snapshot={"workouts": [self.workout, self.workout]})
+        self.assertEqual("passed", report["status"], report.get("errors"))
+        context = report["context"]
+        row, assisted = context["strength_execution"]["sessions"]
+        self.assertEqual({("2026-01-08", "strength")},
+                         context_core._reported_training_days(context["strength_execution"]))
+        self.assertEqual("hevy", row["source"])
+        self.assertEqual("2026-01-08", row["date"])
+        self.assertEqual(12.5, row["sets"][0]["weight_kg"])
+        self.assertEqual(9, row["sets"][0]["reps"])
+        self.assertIsNone(row["sets"][1]["weight_kg"])
+        self.assertIn("Athlete reps: per_side", row["notes"])
+        self.assertIn("Athlete load: per_hand", row["notes"])
+        self.assertEqual(15, assisted["sets"][0]["assist_kg"])
+        self.assertIsNone(assisted["sets"][0]["weight_kg"])
+        self.assertEqual(2, len(context["movement_history"]["movements"]))
+
+    def test_only_explicit_links_suppress_device_sets_and_test_events(self):
+        from dataclasses import replace
+
+        events = [dict(activity_id=k, date="2026-01-08", sport="strength")
+                  for k in ("test", "main", "other")]
+        self.domain = replace(self.domain, recent_actuals=events, set_structure={"activities": events})
+        self.assertEqual(self.domain, self.read(self.workout)[1])
+        linked = dict(self.workout, activity_id="main", test_activity_ids=["test"])
+        rows, result = self.read(linked)
+        self.assertEqual(events[1:], result.recent_actuals)
+        self.assertEqual(events[2:], result.set_structure["activities"])
+        self.assertEqual(3, len(self.domain.recent_actuals))
+        self.assertEqual(2, len(rows))
+        with self.assertRaises(ValueError):
+            self.read(linked, dict(linked, id="another"))
+
+    def test_reject_conflicting_records_and_invalid_inputs(self):
+        with self.assertRaises(ValueError):
+            self.read(self.workout, dict(self.workout, exercises=[]))
+        for changes in (dict(activity_id="absent"), dict(start_time="2026-01-08"),
+                        dict(end_time="2026-01-09T12:00:00Z"), dict(exercises=[])):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                self.read(dict(self.workout, **changes))
+
+    def test_distinct_same_day_workouts_survive(self):
+        rows, _ = self.read(self.workout, dict(self.workout, id="another"))
+        self.assertEqual(4, len(rows))
+
+
 class StrengthExecutionEvidenceGroupTests(unittest.TestCase):
     """source_personal_os.fetch_strength_execution and its build_context wiring
     (archived issue #37): a standalone optional evidence group, never attached to

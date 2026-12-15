@@ -711,3 +711,50 @@ the same as corrected state:
 - A `recovery_signals` group is present, not complete. Over a window reaching
   back past the start dates in the caveat above, the earlier days are
   unobserved — which is a thinner reading, not a reassuring one.
+
+## Optional local Hevy snapshot
+
+For a read-only preview, append `--hevy-json /private/workouts.json` to
+`python -m garmin_coach_loop.cli build-context` with your usual source and state
+arguments. Supply one athlete's completed Hevy workouts as JSON. The ordinary
+activity source is still required. The flag reads a file for this build only.
+It does not fetch pages, store credentials, sync accounts or change the plan.
+Keep both input and context output private.
+
+A minimal synthetic input with optional athlete annotations follows.
+
+```json
+{
+  "workouts": [{
+    "id": "sample",
+    "start_time": "2026-01-08T08:00:00Z",
+    "end_time": "2026-01-08T08:30:00Z",
+    "exercises": [{
+      "title": "Row",
+      "load_basis": "per_hand",
+      "rep_basis": "per_side",
+      "sets": [{"type": "normal", "weight_kg": 12.5, "reps": 9}]
+    }]
+  }]
+}
+```
+
+The local annotations `load_basis` and `rep_basis` describe the recorded numbers.
+One set remains one set. Missing values stay null. Use `load_basis: "assistance"`
+for assistance, including custom or localized titles. The assisted chest dip
+template and titles containing `(Assisted)` default to assistance. This preview
+covers lifts. It omits free text, media, distance and duration metrics.
+Set types other than normal appear in notes and still enter movement history.
+
+A Hevy workout contributes set evidence and a training day without creating a
+second device event. Identical workout IDs collapse. Conflicting copies or
+same-day overlap with another local set log require resolution before building.
+Separate Hevy IDs remain separate even on the same local date.
+
+To pair a watch activity, copy its exact `recent_actuals` ID into the workout's
+optional `activity_id`. Optionally list confirmed false starts in the same
+workout's `test_activity_ids` array. Each ID must identify a distinct strength
+event on the same local date. Linked device set summaries are suppressed.
+Only confirmed false starts leave the recent activity list. Provider aggregates
+already calculated upstream remain unchanged. Without IDs, device events and
+their summaries stay visible because the date alone cannot establish a match.

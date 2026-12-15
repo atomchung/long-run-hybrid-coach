@@ -652,6 +652,9 @@ def build_parser() -> argparse.ArgumentParser:
         help="read latest evidence and build a CoachContext, leaving the store unchanged",
     )
     _add_context_arguments(build_context_parser)
+    build_context_parser.add_argument(
+        "--hevy-json", type=Path, help="Read a local Hevy completed-workouts snapshot"
+    )
 
     refresh_context_parser = subparsers.add_parser(
         "refresh-context",
@@ -1212,6 +1215,7 @@ def main(argv: list[str] | None = None) -> int:
                 source=args.source,
                 db_path=args.db,
                 health_db=args.health_db,
+                hevy_snapshot=_read_object(args.hevy_json) if getattr(args, "hevy_json", None) else None,
                 now=now,
             )
             if args.command == "refresh-context" and report["status"] == "passed":

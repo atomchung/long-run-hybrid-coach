@@ -260,6 +260,7 @@ def build_context(
     source: str = DEFAULT_SOURCE,
     db_path: Path | None = None,
     health_db: Path | None = None,
+    hevy_snapshot: dict[str, Any] | None = None,
     now: dt.datetime | None = None,
     credentials: "source_intervals.IntervalsCredentials | None" = None,
     fetch: "source_intervals.Fetcher | None" = None,
@@ -362,6 +363,7 @@ def build_context(
         source=source,
         db_path=db_path,
         health_db=health_db,
+        hevy_snapshot=hevy_snapshot,
         now=now,
         credentials=credentials,
         fetch=fetch,
@@ -379,6 +381,7 @@ def build_context_with_domain(
     source: str = DEFAULT_SOURCE,
     db_path: Path | None = None,
     health_db: Path | None = None,
+    hevy_snapshot: dict[str, Any] | None = None,
     now: dt.datetime | None = None,
     credentials: "source_intervals.IntervalsCredentials | None" = None,
     fetch: "source_intervals.Fetcher | None" = None,
@@ -632,6 +635,28 @@ def build_context_with_domain(
             window, measured.get("sessions") or [], reported_sessions, measured_group=measured
         )
         recovery_signals = source_personal_os.fetch_recovery_signals(resolved_health_db, window)
+
+    if hevy_snapshot is not None:
+        from .source_hevy import read_snapshot
+
+        hevy_rows, domain = read_snapshot(hevy_snapshot, window, domain)
+        if hevy_rows:
+            # Local rows have no workout IDs. Don't guess which of two same-day
+            # workouts a differently named report belongs to.
+            days = {row["date"] for row in hevy_rows}
+            existing = (strength_execution or {}).get("sessions", [])
+            if any(row["date"] in days for row in existing):
+                raise ContextBuildError("Resolve overlapping local and Hevy strength dates first")
+            sources = ["hevy"]
+            if existing:
+                sources.append(strength_execution["source"])
+            strength_execution = {
+                "source": "+".join(sources),
+                "window_start": window.window42_start.isoformat(),
+                "window_end": window.window42_end.isoformat(),
+                "sessions": sorted([*hevy_rows, *existing], key=lambda row: row["date"], reverse=True),
+            }
+            strength_execution_unknown = None
 
     # Counted off the window's own end rather than from a second clock, so the span the
     # envelope names is the span the rows were selected over.
