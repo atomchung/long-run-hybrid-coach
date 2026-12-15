@@ -2,7 +2,7 @@
 
 import math
 from dataclasses import replace
-from datetime import datetime
+from datetime import date, datetime
 
 from .context_core import BuildWindow, SourceDomain
 
@@ -35,18 +35,54 @@ def _number(value, integer=False):
     return int(value) if integer else value
 
 
-def _exercise(row, day, workout_id, index):
+def _check_basis(row):
+    if row.get("load_basis", "as_logged") not in ("as_logged", "per_hand", "combined", "assistance"):
+        raise ValueError("Unsupported Hevy load basis")
+    if row.get("rep_basis", "as_logged") not in ("as_logged", "per_side", "total"):
+        raise ValueError("Unsupported Hevy repetition basis")
+
+
+def _conventions(snapshot):
+    rules = {}
+    for rule in _rows(snapshot.get("conventions", [])):
+        template = _text(rule.get("exercise_template_id"))
+        start = date.fromisoformat(_text(rule.get("from"))).isoformat()
+        _check_basis(rule)
+        versions = rules.setdefault(template, {})
+        if start in versions:
+            raise ValueError("Duplicate Hevy convention date for an exercise")
+        versions[start] = rule
+    return rules
+
+
+def _exercise(row, day, workout_id, index, rules):
     title = _text(row.get("title"))
-    assisted = row.get("exercise_template_id") == "E9E4089F" or "(assisted)" in title.casefold()
-    basis = row.get("load_basis", "assistance" if assisted else "as_logged")
-    reps = row.get("rep_basis", "as_logged")
-    if basis not in ("as_logged", "per_hand", "assistance") or reps not in ("as_logged", "per_side"):
-        raise ValueError("Unsupported Hevy load or repetition basis")
+    template = row.get("exercise_template_id")
+    versions = rules.get(_text(template), {}) if template is not None else {}
+    latest = max((start for start in versions if start <= day), default=None)
+    rule = versions.get(latest, {})
+    _check_basis(row)
+    assisted = template == "E9E4089F" or "(assisted)" in title.casefold()
+    # Trainer suggestions use the combined load for two dumbbells. Completed
+    # workouts don't say how many were used or how the athlete entered them.
+    default = "assistance" if assisted else "as_logged"
+    basis = row.get("load_basis", rule.get("load_basis", default))
+    reps = row.get("rep_basis", rule.get("rep_basis", "as_logged"))
     notes = [f"Hevy {workout_id}, exercise {index}"]
-    if basis != "as_logged":
-        notes.append(f"Athlete load: {basis}" if basis == "per_hand" else "Assistance")
-    if reps == "per_side":
-        notes.append("Athlete reps: per_side")
+    labels = []
+    if basis in ("per_hand", "combined"):
+        labels.append(basis)
+        notes.append(f"Athlete load: {basis}")
+    elif basis == "assistance":
+        notes.append("Assistance")
+    if reps != "as_logged":
+        labels.append(f"reps {reps}")
+        notes.append(f"Athlete reps: {reps}")
+    # Movement history groups by name and omits notes. Keep unlike units
+    # separate so a change of convention cannot look like a new best load.
+    if labels:
+        notes.append(f"Hevy title: {title}")
+        title += " [" + ", ".join(labels) + "]"
     sets = []
     for n, raw in enumerate(_rows(row.get("sets")), 1):
         kind = raw.get("type", "normal")
@@ -68,6 +104,7 @@ def _exercise(row, day, workout_id, index):
 def read_snapshot(snapshot: dict, window: BuildWindow, domain: SourceDomain):
     """Keep one provider event and replace only its set evidence, never its physiology."""
     sessions, seen, linked, ignored = [], {}, set(), set()
+    rules = _conventions(snapshot)
     actuals = {row["activity_id"]: row for row in domain.recent_actuals}
     for workout in _rows(snapshot.get("workouts")):
         key = _text(workout.get("id"))
@@ -85,7 +122,7 @@ def read_snapshot(snapshot: dict, window: BuildWindow, domain: SourceDomain):
         exercises = _rows(workout.get("exercises"))
         if not exercises:
             raise ValueError("Hevy workout has no exercises")
-        rows = [_exercise(row, day.isoformat(), key, n) for n, row in enumerate(exercises, 1)]
+        rows = [_exercise(row, day.isoformat(), key, n, rules) for n, row in enumerate(exercises, 1)]
         # The provider context carries dates, not start instants. Same day alone
         # cannot identify a workout, much less prove a short one was a test.
         tests = workout.get("test_activity_ids", [])
