@@ -96,7 +96,7 @@ Inputs include cache reads and writes plus client overhead.
 
 The menu has only one earlier Monday. The four-week history came from the
 athlete in the last pair. It was not recovered by the projection. No evidence
-here establishes that calendar offsets improve coaching. Keep this offline.
+here establishes that calendar offsets improve coaching. Keep the experimental arms below offline.
 Next compare explicitly sourced repeated history against a one-off change
 and an availability conflict, holding effort fixed. Do not encode a weekday
 rule or infer a long run from an unlabeled activity. Include actual step data
