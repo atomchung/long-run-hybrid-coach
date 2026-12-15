@@ -2512,7 +2512,9 @@ def _tally_rows(week_start: dt.date, by_kind: dict[str, list[Any]]) -> list[list
     return rows
 
 
-def _recorded_rhythm(actuals: list[dict[str, Any]], start: dt.date, today: dt.date) -> dict[str, Any]:
+def _recorded_rhythm(
+    actuals: list[dict[str, Any]], start: dt.date, today: dt.date, *, totals_from: str | None = None,
+) -> dict[str, Any]:
     """Dates from the fresh provider window before plan matching or detail clipping.
 
     Keep all ties, including a partial week. No inference of workout intent,
@@ -2542,8 +2544,8 @@ def _recorded_rhythm(actuals: list[dict[str, Any]], start: dt.date, today: dt.da
         runs.setdefault(monday, []).append((day, minutes, row["activity_id"]))
 
     result: dict[str, Any] = {}
+    longest = []
     if runs:
-        longest = []
         for _, week in sorted(runs.items()):
             maximum = max(minutes for _, minutes, _ in week)
             for day, minutes, identity in sorted(week):
@@ -2560,13 +2562,39 @@ def _recorded_rhythm(actuals: list[dict[str, Any]], start: dt.date, today: dt.da
         result["strength_dates_by_recorded_title"] = {
             title: sorted(days) for title, days in sorted(strength.items())
         }
-    day = today - dt.timedelta(days=1)
-    while day in run_days:
-        day -= dt.timedelta(days=1)
-    if day < today - dt.timedelta(days=1):
-        result["consecutive_recorded_run_days_before_today"] = (today - day).days - 1
+    streak_start = today
+    while streak_start - dt.timedelta(days=1) in run_days:
+        streak_start -= dt.timedelta(days=1)
+    if streak_start < today:
+        result["consecutive_recorded_run_days_before_today"] = (today - streak_start).days
     if result:
         result["provider_read_from"] = start.isoformat()
+    # The first partial week can predate every weekly_training total.
+    # Preserve the normalized provenance of visible contributors only.
+    if result and totals_from and start.isoformat() < totals_from:
+        maxima = {entry[3] for entry in longest}
+        sources = []
+        for row in actuals:
+            origin = row.get("recorded_by")
+            when = _safe_date(row.get("date"))
+            if not origin or when is None or not start <= when <= today or row["date"] >= totals_from:
+                continue
+            if row.get("sport") == "running":
+                contributes = (
+                    row["activity_id"] in maxima
+                    or not _measured_number(row.get("duration_minutes"))
+                    or streak_start <= when < today
+                )
+                if not contributes:
+                    continue
+            elif row.get("sport") != "strength" or not row.get("session_label"):
+                continue
+            source = {key: row[key] for key in ("date", "sport", "activity_id", "recorded_by")}
+            if row["sport"] == "strength":
+                source["session_label"] = row["session_label"]
+            sources.append(source)
+        if sources:
+            result["unaggregated_sources"] = sorted(sources, key=lambda r: (r["date"], r["activity_id"]))
     return result
 
 
@@ -3841,7 +3869,10 @@ def assemble_context(
         as_of=window.window_end,
     )
     if weekly_training is not None and domain.freshness_activities == "fresh":
-        rhythm = _recorded_rhythm(domain.recent_actuals, domain.actuals_window_start, as_of_date)
+        rhythm = _recorded_rhythm(
+            domain.recent_actuals, domain.actuals_window_start, as_of_date,
+            totals_from=weekly_training["window_start"],
+        )
         if rhythm:
             weekly_training["recorded_rhythm"] = rhythm
     # Null says no read covers a week, which is unknown rather than a week of nothing.
