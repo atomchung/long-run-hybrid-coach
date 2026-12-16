@@ -245,8 +245,13 @@ module Face {
 
     var vectors = {};
 
-    // The watch's face at size pixels tall, or null where this watch does not have it.
+    // The watch's face at size pixels tall, or null where this watch does not have it. Watches
+    // without vector fonts lack the call itself, and calling it there ends the app: a missing
+    // symbol is an error that try/catch does not catch.
     function vector(face as Lang.String, size as Lang.Number) {
+        if (!(Graphics has :getVectorFont)) {
+            return null;
+        }
         var key = face + size;
         var font = vectors.get(key);
         if (font == null) {
