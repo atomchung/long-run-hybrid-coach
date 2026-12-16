@@ -73,6 +73,13 @@ class VerdictTest(unittest.TestCase):
         self.assertIn("stopped", check.demo_problem(""))
         self.assertIn("stopped", check.demo_problem(_demo(60)))
 
+    def test_a_draw_before_the_script_begins_is_not_its_end(self):
+        early = "DEMO s=139 used=50000 total=127424"
+        self.assertIn("stopped", check.demo_problem(early))
+        self.assertIsNone(check.demo_problem(early + "\n" + _demo(check.DEMO_LAST)))
+        self.assertIn("drew only", check.demo_problem("\n".join(
+            f"DEMO s={second} used=50000 total=127424" for second in (0, check.DEMO_LAST))))
+
     def test_a_nearly_full_heap_fails(self):
         self.assertIn("memory", check.demo_problem(_demo(check.DEMO_LAST, used=127000)))
 
@@ -80,6 +87,7 @@ class VerdictTest(unittest.TestCase):
         self.assertIsNone(check.test_problem("PASSED (passed=51, failed=0, errors=0)"))
         self.assertIn("drawsARow", check.test_problem("drawsARow    ERROR\nFAILED (passed=50, failed=0, errors=1)"))
         self.assertIn("did not finish", check.test_problem(""))
+        self.assertIn("crashed", check.test_problem("Encountered an app crash.\nPASSED (passed=51, failed=0, errors=0)"))
 
 
     def test_output_from_another_watch_is_not_a_pass(self):
@@ -113,6 +121,22 @@ class UploadGateTest(unittest.TestCase):
                     unittest.mock.patch("sys.stderr") as errors, self.assertRaises(SystemExit):
                 build.main()
             self.assertIn("run check_devices.py", "".join(str(call) for call in errors.write.call_args_list))
+
+
+    def test_the_store_package_cannot_point_at_a_test_server(self):
+        with unittest.mock.patch.object(build, "device_check_problem", return_value=None), \
+                unittest.mock.patch("sys.argv", ["build.py", "--package", "--server", "https://staging.example.com",
+                                                 "--output-dir", "/tmp/x"]), \
+                unittest.mock.patch("sys.stderr") as errors, self.assertRaises(SystemExit):
+            build.main()
+        self.assertIn("production only", "".join(str(call) for call in errors.write.call_args_list))
+
+    def test_a_snapshot_has_the_digest_of_its_source_and_not_of_a_later_edit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            copy = build.snapshot(Path(tmp) / "copy")
+            self.assertEqual(build.source_digest(copy), build.source_digest())
+            (copy / "source" / "Face.mc").write_text("changed")
+            self.assertNotEqual(build.source_digest(copy), build.source_digest())
 
 
 class MissingSymbolTest(unittest.TestCase):

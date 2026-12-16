@@ -157,6 +157,12 @@ def source_digest(root: Path = ROOT) -> str:
     return digest.hexdigest()
 
 
+def snapshot(target: Path, root: Path = ROOT) -> Path:
+    """Copy the field's whole source to target, so what is checked or built cannot change under way."""
+    shutil.copytree(root, target, ignore=shutil.ignore_patterns("__pycache__", ".*"))
+    return target
+
+
 def device_check_problem(record: Path = DEVICE_CHECK, root: Path = ROOT) -> str | None:
     """Why check_devices.py has not passed on this source, or None when it has."""
     try:
@@ -229,6 +235,8 @@ def main() -> None:
         parser.error("--version applies to a store or beta package")
     if args.package and (args.test or args.device):
         parser.error("--package builds every listed watch, without tests")
+    if args.package and args.server:
+        parser.error("--package builds the store app, which pairs with production only; use --beta for a test server")
     if args.package or args.beta:
         problem = device_check_problem()
         if problem:
@@ -257,17 +265,23 @@ def main() -> None:
         parser.error("Use a private output directory (mode 0700)")
 
     with tempfile.TemporaryDirectory(prefix="coach-ciq-") as tmp:
-        project = Path(tmp)
+        # Everything below reads this copy, so an edit made meanwhile cannot reach the build.
+        checked = snapshot(Path(tmp) / "checked")
+        if args.package or args.beta:
+            problem = device_check_problem(root=checked)
+            if problem:
+                raise SystemExit(f"{problem}; run check_devices.py before building an upload")
+        project = Path(tmp) / "project"
         for name in ("source", "resources", "resources-zht"):
-            shutil.copytree(ROOT / name, project / name)
+            shutil.copytree(checked / name, project / name)
         for name in ("manifest.xml", "monkey.jungle"):
-            shutil.copyfile(ROOT / name, project / name)
+            shutil.copyfile(checked / name, project / name)
         if args.demo:
-            shutil.copytree(ROOT / "demo", project / "demo")
+            shutil.copytree(checked / "demo", project / "demo")
             with (project / "monkey.jungle").open("a", encoding="utf-8") as jungle:
                 jungle.write("base.sourcePath = source;demo\nbase.excludeAnnotations = live\n")
         if args.test:
-            shutil.copytree(ROOT / "tests", project / "tests")
+            shutil.copytree(checked / "tests", project / "tests")
             with (project / "monkey.jungle").open("a", encoding="utf-8") as jungle:
                 jungle.write("base.sourcePath = source;tests\n")
         if args.beta:

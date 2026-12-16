@@ -32,6 +32,7 @@ import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -42,6 +43,7 @@ LOCK = Path.home() / "Library" / "Caches" / "connectiq-sim.lock"
 SIM_PID = Path.home() / "Library" / "Caches" / "journey-sim-build" / "simulator.pid"
 MIN_LEFT = 4096
 DEMO_LAST = 135  # the last scene, running with no heart rate, starts here
+DEMO_DRAWN = 120  # of the seconds up to it, how many must have been drawn
 SHOTS = (3, 8, 25, 60, 122)
 # Preferred representatives: the watch tested for real, and the common model of its class.
 PREFERRED = ("fr57047mm", "fr57042mm", "fr255", "fr955", "fr265", "fenix8solar51mm", "vivoactive5")
@@ -84,20 +86,32 @@ def watch_problem(output: str, expected: set[str]) -> str | None:
 
 def test_problem(output: str) -> str | None:
     """Why a unit-test run did not pass, or None."""
+    if re.search(r"app crash", output):
+        return "the app crashed during the unit tests"
     if re.search(r"^PASSED \(", output, re.MULTILINE):
         return None
     failed = re.findall(r"^(\S+)\s+(?:FAIL|ERROR)\s*$", output, re.MULTILINE)
     return f"unit tests failed: {', '.join(failed)}" if failed else "unit tests did not finish"
 
 
+def demo_seconds(output: str) -> list[int]:
+    """The demo's seconds in the order they were drawn, without one drawn before the script began,
+    which reads as its last second."""
+    seconds = [int(second) for second, _, _ in SAMPLE.findall(output)]
+    return seconds[1:] if seconds and seconds[0] >= DEMO_LAST else seconds
+
+
 def demo_problem(output: str) -> str | None:
     """Why a demo run did not pass, or None."""
     samples = [tuple(map(int, found)) for found in SAMPLE.findall(output)]
-    reached = max((second for second, _, _ in samples), default=-1)
+    seconds = demo_seconds(output)
+    reached = max(seconds, default=-1)
     if CRASH.search(output):
         return f"the app crashed after second {reached} of the demo"
     if reached < DEMO_LAST:
         return f"the demo stopped at second {reached} of {DEMO_LAST}"
+    if len(set(seconds)) < DEMO_DRAWN:
+        return f"the demo drew only {len(set(seconds))} of its seconds"
     left = min(total - used for _, used, total in samples)
     return f"only {left} bytes of memory left, under {MIN_LEFT}" if left < MIN_LEFT else None
 
@@ -135,17 +149,24 @@ def simulator_listening() -> bool:
     return False
 
 
+def simulator_pids() -> list[int]:
+    """Every Connect IQ simulator process on this Mac."""
+    listed = subprocess.run(["ps", "-axo", "pid=,comm="], capture_output=True, text=True, check=True).stdout
+    return [int(line.split(None, 1)[0]) for line in listed.splitlines()
+            if line.rstrip().endswith("ConnectIQ.app/Contents/MacOS/simulator")]
+
+
 def stop_simulator() -> bool:
     """End the simulator if it is the one these tools started; False leaves someone else's alone."""
     with contextlib.suppress(OSError, ValueError):
         pid = int(SIM_PID.read_text())
-        name = subprocess.run(["ps", "-p", str(pid), "-o", "comm="], capture_output=True, text=True).stdout.strip()
-        if Path(name).name == "simulator":
+        # Only the recorded simulator, and only while no other one runs beside it.
+        if simulator_pids() == [pid]:
             os.kill(pid, signal.SIGTERM)
             deadline = time.monotonic() + 10
-            while simulator_listening() and time.monotonic() < deadline:
+            while simulator_pids() and time.monotonic() < deadline:
                 time.sleep(0.5)
-            return not simulator_listening()
+            return not simulator_pids()
     return False
 
 
@@ -186,43 +207,47 @@ def run(monkeydo: str, prg: Path, device: str, log: Path, seconds: int, finished
                                    stderr=subprocess.STDOUT, start_new_session=True)
         deadline = time.monotonic() + seconds
         output = ""
-        while time.monotonic() < deadline and not finished(output):
-            time.sleep(0.5)
-            output = log.read_text(encoding="utf-8", errors="replace")
-            reached = max((int(found[0]) for found in SAMPLE.findall(output)), default=-1)
-            if pending and reached >= pending[0]:
-                second = pending.pop(0)
-                window = window or window_id()
-                if window:
-                    subprocess.run(["screencapture", "-x", "-o", "-l", window,
-                                    str(shots[0] / f"{device}-{second:03d}.png")], check=False)
-            if process.poll() is not None and tests:
-                break
-        # macOS answers PermissionError for a group whose processes have all ended already.
-        with contextlib.suppress(ProcessLookupError, PermissionError):
-            os.killpg(process.pid, signal.SIGTERM)
-            time.sleep(1)
-            os.killpg(process.pid, signal.SIGKILL)
-        process.wait()
+        try:
+            while time.monotonic() < deadline and not finished(output):
+                time.sleep(0.5)
+                output = log.read_text(encoding="utf-8", errors="replace")
+                reached = max(demo_seconds(output), default=-1)
+                if pending and reached >= pending[0]:
+                    second = pending.pop(0)
+                    window = window or window_id()
+                    if window:
+                        subprocess.run(["screencapture", "-x", "-o", "-l", window,
+                                        str(shots[0] / f"{device}-{second:03d}.png")], check=False)
+                if process.poll() is not None and tests:
+                    break
+        finally:
+            # Also when this is interrupted: a monkeydo left behind would disturb the next user's run.
+            # macOS answers PermissionError for a group whose processes have all ended already.
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.killpg(process.pid, signal.SIGTERM)
+                time.sleep(1)
+                os.killpg(process.pid, signal.SIGKILL)
+            process.wait()
     return log.read_text(encoding="utf-8", errors="replace")
 
 
 def check(monkeydo: str, sdk_bin: Path, device: str, output_dir: Path, devices_dir: Path) -> str | None:
-    """Run one watch's tests and demo, each in a fresh simulator; a run that stalls gets one more."""
+    """Run one watch's tests and demo, each in a fresh simulator. A run that stalls or ran another
+    watch gets one more; one that crashed does not."""
     folder, expected = output_dir / device, part_numbers(devices_dir, device)
 
     def attempt(name: str, seconds: int, finished, **options) -> str:
         for _ in range(2):
-            if simulator_listening() and not stop_simulator():
+            if (simulator_listening() or simulator_pids()) and not stop_simulator():
                 raise SystemExit("A simulator these tools did not start is open; quit it and run this again.")
             start_simulator(sdk_bin)
             printed = run(monkeydo, folder / f"{name}.prg", device, folder / f"{name}.log", seconds, finished, **options)
-            if finished(printed) and (CRASH.search(printed) or not watch_problem(printed, expected)):
+            if CRASH.search(printed) or (finished(printed) and not watch_problem(printed, expected)):
                 break
         return printed
 
     def played_through(text: str) -> bool:
-        return bool(CRASH.search(text)) or any(int(found[0]) >= DEMO_LAST for found in SAMPLE.findall(text))
+        return bool(CRASH.search(text)) or max(demo_seconds(text), default=-1) >= DEMO_LAST
 
     tested = attempt("CoachTest", 120, lambda text: bool(re.search(r"^(PASSED|FAILED) \(", text, re.MULTILINE)),
                      tests=True)
@@ -258,13 +283,19 @@ def main() -> int:
     if not monkeydo or not monkeyc:
         parser.error("Add the Connect IQ SDK's bin directory to PATH")
     chosen = args.device or list(groups)
-    digest = build.source_digest()
-    output = args.output_dir.expanduser().resolve()
-    output.mkdir(mode=0o700, parents=True, exist_ok=True)
+    parent = args.output_dir.expanduser().resolve()
+    parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    # A directory of this run's own, and a copy of the source to build from: neither another run
+    # nor an edit made meanwhile can change what is checked.
+    output = Path(tempfile.mkdtemp(prefix=time.strftime("%Y%m%d-%H%M%S-"), dir=parent))
+    source = build.snapshot(output / "source")
+    digest = build.source_digest(source)
+    print(f"Logs and screenshots: {output}", flush=True)
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
 
     def compile_for(device: str) -> str | None:
         for mode in ("--test", "--demo"):
-            done = subprocess.run([sys.executable, "-B", str(build.ROOT / "build.py"), mode, "--device", device,
+            done = subprocess.run([sys.executable, "-B", str(source / "build.py"), mode, "--device", device,
                                    "--developer-key", str(args.developer_key), "--output-dir", str(output)],
                                   capture_output=True, text=True)
             if done.returncode:
@@ -285,7 +316,7 @@ def main() -> int:
     print(f"{len(chosen) - len(failed)} of {len(chosen)} watches passed")
     if failed:
         return 1
-    if not args.device and digest == build.source_digest():
+    if not args.device:
         build.DEVICE_CHECK.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         build.DEVICE_CHECK.write_text(json.dumps({"source_sha256": digest, "devices": sorted(products),
                                                   "representatives": chosen}, indent=2) + "\n", encoding="utf-8")

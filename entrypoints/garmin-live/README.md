@@ -201,7 +201,7 @@ python3 -B check_devices.py --output-dir "$HOME/Library/Caches/CoachFieldBuilds/
 A build that compiles for a watch can still crash on it, so `build.py --package` and `--beta`
 refuse until this has passed on the same source. It groups the listed watches by screen size,
 screen type, vector fonts and data field memory, and on one watch per class runs the unit
-tests and the whole demo run in the simulator. A crash, a demo that stops early or too little
+tests and the demo run, through its last scene, in the simulator. A crash, a demo that stops early or too little
 free memory fails the class. `--list` prints the classes; `--device` checks only the named
 watches and records nothing. Look through the screenshots it leaves: it does not judge how a
 screen looks. It waits for the simulator lock the PacePal watch face's tools use.
