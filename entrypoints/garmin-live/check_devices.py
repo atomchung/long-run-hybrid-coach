@@ -86,7 +86,7 @@ def watch_problem(output: str, expected: set[str]) -> str | None:
 
 def test_problem(output: str) -> str | None:
     """Why a unit-test run did not pass, or None."""
-    if re.search(r"app crash", output):
+    if CRASH.search(output) and re.search(r"^PASSED \(", output, re.MULTILINE) or "app crash" in output:
         return "the app crashed during the unit tests"
     if re.search(r"^PASSED \(", output, re.MULTILINE):
         return None
@@ -284,6 +284,8 @@ def main() -> int:
         parser.error("Add the Connect IQ SDK's bin directory to PATH")
     chosen = args.device or list(groups)
     parent = args.output_dir.expanduser().resolve()
+    if build.under_git_directory(parent):
+        parser.error("Choose an output directory outside a Git checkout")
     parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     # A directory of this run's own, and a copy of the source to build from: neither another run
     # nor an edit made meanwhile can change what is checked.

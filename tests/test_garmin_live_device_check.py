@@ -87,6 +87,7 @@ class VerdictTest(unittest.TestCase):
         self.assertIsNone(check.test_problem("PASSED (passed=51, failed=0, errors=0)"))
         self.assertIn("drawsARow", check.test_problem("drawsARow    ERROR\nFAILED (passed=50, failed=0, errors=1)"))
         self.assertIn("did not finish", check.test_problem(""))
+        self.assertIn("crashed", check.test_problem("Error: Out Of Memory\nPASSED (passed=51, failed=0, errors=0)"))
         self.assertIn("crashed", check.test_problem("Encountered an app crash.\nPASSED (passed=51, failed=0, errors=0)"))
 
 
