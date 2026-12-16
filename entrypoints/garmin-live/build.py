@@ -9,6 +9,7 @@ address, which ``--server`` replaces for a test deployment.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -25,11 +26,16 @@ NAMESPACE = {"iq": "http://www.garmin.com/xml/connectiq"}
 # Watches only: bike computers and handhelds also run data fields, but not a run.
 NOT_WATCHES = ("edge", "etrextouch", "gpsmap")
 MIN_API = (5, 0, 0)
+# The field uses about 52 KB while running; the watches below this give a data field 32 KB.
+MIN_MEMORY = 65536
 DEFAULT_DEVICES = ("fr57042mm", "fr57047mm")
 DEFAULT_SERVER = '"https://mcp.paceandstaystrong.com"'
 DEFAULT_PLUGIN_SERVER = '"https://oai-plugin.paceandstaystrong.com"'
 # The connector URL the settings show, read-only, in resources/settings/properties.xml.
 DEFAULT_CONNECTOR = ">https://mcp.paceandstaystrong.com/mcp<"
+# Written by check_devices.py after every class of listed watch passed in the simulator.
+DEVICE_CHECK = Path.home() / "Library" / "Caches" / "CoachFieldBuilds" / "device-check.json"
+SOURCE_SUFFIXES = (".mc", ".xml", ".png", ".svg", ".fnt", ".json")
 STORE_APP_ID = "40c537f34f334f3d96e93f27624a390e"
 # A Connect IQ beta is a separate store entry that only the developer's account sees, so it
 # needs an app id of its own. It is fixed here because every beta update must reuse it.
@@ -115,7 +121,7 @@ def manifest_products(manifest: Path = ROOT / "manifest.xml") -> list[str]:
 
 
 def qualifying_devices(devices_dir: Path) -> dict[str, int]:
-    """Watch profiles that run data fields at API 5.0+, with their data field memory."""
+    """Watch profiles that run data fields at API 5.0+ with enough memory, and that memory."""
     found = {}
     for profile in sorted(devices_dir.glob("*/compiler.json")):
         device = profile.parent.name
@@ -125,7 +131,7 @@ def qualifying_devices(devices_dir: Path) -> dict[str, int]:
         levels = [tuple(int(part) for part in number["connectIQVersion"].split("."))
                   for number in data.get("partNumbers", []) if number.get("connectIQVersion")]
         memory = {kind["type"]: kind["memoryLimit"] for kind in data.get("appTypes", [])}.get("datafield")
-        if levels and min(levels) >= MIN_API and memory:
+        if levels and min(levels) >= MIN_API and memory and memory >= MIN_MEMORY:
             found[device] = memory
     return found
 
@@ -134,9 +140,40 @@ def check_devices(devices_dir: Path) -> list[str]:
     """Differences between the manifest's products and the SDK's qualifying watches."""
     listed = set(manifest_products())
     qualifying = qualifying_devices(devices_dir)
-    problems = [f"listed but not an API 5.0+ watch profile here: {name}" for name in sorted(listed - set(qualifying))]
+    problems = [f"listed but not an API 5.0+ watch profile with enough memory here: {name}" for name in sorted(listed - set(qualifying))]
     problems += [f"qualifies but is not listed: {name}" for name in sorted(set(qualifying) - listed)]
     return problems
+
+
+def source_digest(root: Path = ROOT) -> str:
+    """One sha256 over everything that decides how the field runs on a watch."""
+    digest = hashlib.sha256()
+    files = [root / "manifest.xml", root / "monkey.jungle"]
+    for name in ("source", "resources", "resources-zht", "demo", "tests"):
+        files += sorted(path for path in (root / name).rglob("*") if path.suffix in SOURCE_SUFFIXES)
+    for path in files:
+        digest.update(path.relative_to(root).as_posix().encode() + b"\0")
+        digest.update(hashlib.sha256(path.read_bytes()).digest())
+    return digest.hexdigest()
+
+
+def snapshot(target: Path, root: Path = ROOT) -> Path:
+    """Copy the field's whole source to target, so what is checked or built cannot change under way."""
+    shutil.copytree(root, target, ignore=shutil.ignore_patterns("__pycache__", ".*"))
+    return target
+
+
+def device_check_problem(record: Path = DEVICE_CHECK, root: Path = ROOT) -> str | None:
+    """Why check_devices.py has not passed on this source, or None when it has."""
+    try:
+        data = json.loads(record.read_text(encoding="utf-8"))
+        passed = data["source_sha256"], set(data["devices"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return "check_devices.py has no passing run recorded on this Mac"
+    if passed[0] != source_digest(root):
+        return "the field changed since check_devices.py last passed"
+    missing = sorted(set(manifest_products(root / "manifest.xml")) - passed[1])
+    return f"check_devices.py did not cover {', '.join(missing)}" if missing else None
 
 
 def validate_server(server: str) -> str:
@@ -198,6 +235,12 @@ def main() -> None:
         parser.error("--version applies to a store or beta package")
     if args.package and (args.test or args.device):
         parser.error("--package builds every listed watch, without tests")
+    if args.package and args.server:
+        parser.error("--package builds the store app, which pairs with production only; use --beta for a test server")
+    if args.package or args.beta:
+        problem = device_check_problem()
+        if problem:
+            parser.error(f"{problem}; run check_devices.py before building an upload")
     signer = args.developer_key.expanduser().resolve() if args.developer_key else None
     if not signer or not signer.is_file() or under_git_directory(signer):
         parser.error("An existing DER signing key outside a Git checkout is required")
@@ -222,17 +265,23 @@ def main() -> None:
         parser.error("Use a private output directory (mode 0700)")
 
     with tempfile.TemporaryDirectory(prefix="coach-ciq-") as tmp:
-        project = Path(tmp)
+        # Everything below reads this copy, so an edit made meanwhile cannot reach the build.
+        checked = snapshot(Path(tmp) / "checked")
+        if args.package or args.beta:
+            problem = device_check_problem(root=checked)
+            if problem:
+                raise SystemExit(f"{problem}; run check_devices.py before building an upload")
+        project = Path(tmp) / "project"
         for name in ("source", "resources", "resources-zht"):
-            shutil.copytree(ROOT / name, project / name)
+            shutil.copytree(checked / name, project / name)
         for name in ("manifest.xml", "monkey.jungle"):
-            shutil.copyfile(ROOT / name, project / name)
+            shutil.copyfile(checked / name, project / name)
         if args.demo:
-            shutil.copytree(ROOT / "demo", project / "demo")
+            shutil.copytree(checked / "demo", project / "demo")
             with (project / "monkey.jungle").open("a", encoding="utf-8") as jungle:
                 jungle.write("base.sourcePath = source;demo\nbase.excludeAnnotations = live\n")
         if args.test:
-            shutil.copytree(ROOT / "tests", project / "tests")
+            shutil.copytree(checked / "tests", project / "tests")
             with (project / "monkey.jungle").open("a", encoding="utf-8") as jungle:
                 jungle.write("base.sourcePath = source;tests\n")
         if args.beta:

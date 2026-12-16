@@ -186,10 +186,29 @@ checked, signed with the same key every time, and with a higher `--version` than
 upload. The released app keeps the store app id and goes through review.
 
 The manifest lists every watch whose profiles run data fields at API level 5.0 or later
-(the first level that lets a data field send from the foreground): 76 profiles in SDK
+(the first level that lets a data field send from the foreground) with at least 64 KB of
+memory for them (Instinct 3 Solar and Instinct E give 32 KB): 73 profiles in SDK
 9.3.0, none of them bike computers or handhelds. On API 5.2 and later, the manifest's
 activity filter for running lets the install offer the field for runs. Only the Forerunner 570 has run
 it on a real device.
+
+### Before every upload: run it on each class of watch
+
+```sh
+python3 -B check_devices.py --output-dir "$HOME/Library/Caches/CoachFieldBuilds/device-check"
+```
+
+A build that compiles for a watch can still crash on it, so `build.py --package` and `--beta`
+refuse until this has passed on the same source. It groups the listed watches by screen size,
+screen type, vector fonts and data field memory, and on one watch per class runs the unit
+tests and the demo run, through its last scene, in the simulator. A crash, a demo that stops early or too little
+free memory fails the class. `--list` prints the classes; `--device` checks only the named
+watches and records nothing. Look through the screenshots it leaves: it does not judge how a
+screen looks. It waits for the simulator lock the PacePal watch face's tools use.
+
+A watch that cannot pass comes out of `manifest.xml`. The simulator does not reproduce the
+Connect IQ Store's own compatibility check, so an install the Store refuses needs the
+athlete's phone, screenshot and firmware version.
 
 ## Upload behavior
 

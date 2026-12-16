@@ -147,4 +147,12 @@ class DemoField extends LiveCoachField {
         fake.elapsedDistance = (s < 10) ? 0.0 : metres;
         LiveCoachField.compute(fake);
     }
+
+    // check_devices.py reads these lines: the script's second, and the memory after drawing it.
+    function onUpdate(dc) {
+        LiveCoachField.onUpdate(dc);
+        var stats = System.getSystemStats();
+        System.println("DEMO s=" + ((second + 139) % 140) + " used=" + stats.usedMemory + " total=" + stats.totalMemory
+            + " watch=" + System.getDeviceSettings().partNumber);
+    }
 }

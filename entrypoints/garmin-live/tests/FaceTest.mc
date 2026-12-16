@@ -22,9 +22,9 @@ function theMiddleRowSharesOneSizeThatKeepsClearOfTheRules(logger) {
     Test.assert(x[0] + w[0] / 2 + 7 <= rules[0] && x[1] - w[1] / 2 - 7 >= rules[0]);
     Test.assert(x[1] + w[1] / 2 + 7 <= rules[1] && x[2] - w[2] / 2 - 7 >= rules[1]);
     var p = pagePainter();
-    // The condensed face this row is designed for is on the watch; without it the row falls
-    // back to system fonts, which fit but are smaller.
-    Test.assert(Face.vector(Face.ROW_FACE, 50) != null);
+    // Every watch with vector fonts has the condensed face this row is designed for. On the
+    // others the row falls back to system fonts, which fit but are smaller.
+    Test.assert((Face.vector(Face.ROW_FACE, 50) != null) == (Graphics has :getVectorFont));
     var hr = Graphics.getFontAscent(Face.hrFont(p, "188"));
     var rows = [["5:35", "26:41", "4.72"], ["5:35", "59:59", "10.25"], ["5:35", "1:02:18", "10.25"],
         ["--:--", "9:59:59", "99.99"]];
@@ -43,5 +43,12 @@ function theMiddleRowSharesOneSizeThatKeepsClearOfTheRules(logger) {
     // A longer row never gets a larger size than a shorter one, and none reaches heart rate.
     Test.assert(sizes[0] >= sizes[1] && sizes[1] >= sizes[2] && sizes[2] >= sizes[3] && sizes[3] > 0);
     Test.assert(sizes[0] < hr);
+    return true;
+}
+
+// check_devices.py reads this line to know which watch the simulator ran the tests on.
+(:test)
+function theRunNamesItsWatch(logger) {
+    System.println("WATCH " + System.getDeviceSettings().partNumber);
     return true;
 }

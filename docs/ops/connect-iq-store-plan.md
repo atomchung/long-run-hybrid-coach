@@ -98,8 +98,8 @@ Step counts are not measured with a second athlete.
 Data fields can send from the foreground from API 5.0.0 on. Of 148 watch profiles in SDK 9.3.0,
 76 qualify, including Forerunner 165, 255, 265, 570, 955, 965, 970, 70 and 170; fēnix 7, 8, 9
 and E; epix Gen 2; Enduro 2, 3 and 4; Venu 2, 3, 4 and X1; vívoactive 5 and 6; Instinct 3 and
-Instinct E; MARQ Gen 2 and 3. Instinct 3 Solar and Instinct E give data fields 32 KB, so they
-need a memory check. Older watches (Forerunner 55, 245, 745, 945, fēnix 6, Instinct 2, Venu,
+Instinct E; MARQ Gen 2 and 3. Instinct 3 Solar and Instinct E give data fields 32 KB, less
+than the field needs, so the manifest leaves those three out. Older watches (Forerunner 55, 245, 745, 945, fēnix 6, Instinct 2, Venu,
 vívoactive 4) can only send every 5 minutes from a background service, so v1 leaves them out.
 Only the Forerunner 570 has run the field on a real device.
 
@@ -151,7 +151,8 @@ The dashboard is apps-developer.garmin.com, signed in with the owner's Garmin ac
 6. **Listing.** Text in [`entrypoints/garmin-live/store-listing.md`](../../entrypoints/garmin-live/store-listing.md).
    Image sizes appear only after an `.iq` validates. Privacy URL:
    `https://paceandstaystrong.com/privacy.html#watch-field`.
-7. **Store package.** `build.py --package` for every listed watch takes about 2.5 hours;
+7. **Store package.** Run `check_devices.py` first; `build.py` refuses an upload without its
+   passing record. `build.py --package` for every listed watch takes about 2.5 hours;
    run it in the background. Upload without the beta box.
 8. **One build, one version number.** The beta and the store app are separate apps with
    separate version histories in the dashboard, but a build carries the same number on both:
