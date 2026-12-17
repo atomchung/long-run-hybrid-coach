@@ -183,7 +183,7 @@
         "destructiveHint": false
       },
       "justifications": {
-        "read_only_justification": "Imports supported training-history records from a file explicitly supplied by the athlete.",
+        "read_only_justification": "Imports supported history files or one explicitly confirmed record supplied by the athlete or their authorized connector.",
         "open_world_justification": "Operates on private product state or reads the connected provider without publishing or changing third-party state.",
         "destructive_justification": "Adds imported records while preserving existing matching sessions and stated daily values; duplicate uploads are idempotent."
       }

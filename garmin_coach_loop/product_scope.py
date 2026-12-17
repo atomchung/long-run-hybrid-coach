@@ -89,7 +89,7 @@ _EXCLUDED_FIELDS: dict[str, tuple[str, ...]] = {
 _EXCLUDED_REASON_CODES = frozenset(
     {"multi_signal_recovery_down", "recovery_signal_mixed", "pain_or_illness_flag"}
 )
-_EXCLUDED_RETRACT_KINDS = frozenset({"body_measurement", "recovery_reading"})
+_EXCLUDED_RETRACT_KINDS = frozenset({"body_measurement", "recovery_reading", "external_record"})
 
 OUTSIDE_SCOPE_ERROR = "outside_product_scope"
 _NOT_COLLECTED = (
@@ -107,6 +107,9 @@ def refusal(health_data: bool, kind: str, body: dict[str, Any]) -> str | None:
     """
     if health_data:
         return None
+    if (kind == "history_import" and body.get("format") == "external_record"
+            or kind == "state" and ("preview_record" in body or "external_before" in body)):
+        return f"External records are not available. {_NOT_COLLECTED}"
     if kind in _EXCLUDED_KINDS:
         return f"{_NOT_COLLECTED} Nothing was stored."
     present = [name for name in _EXCLUDED_FIELDS.get(kind, ()) if body.get(name) is not None]
@@ -256,7 +259,7 @@ def _session(tool: mcp_transport.Tool) -> mcp_transport.Tool:
         "recovery: how the athlete said they felt. ",
     )
     output = copy.deepcopy(tool.output_schema)
-    _drop(output["properties"], "recovery_recording")
+    _drop(output["properties"], "recovery_recording", "external_records")
     # The full tool is destructive only because a recovery upload overwrites a stated
     # reading; without one, reconciliation is the append-only plan chain it always was.
     annotations = {**tool.annotations, "destructiveHint": False}
@@ -311,13 +314,24 @@ def _retract(tool: mcp_transport.Tool) -> mcp_transport.Tool:
         "re-send the matching record tool. session_not_trained",
     )
     schema = copy.deepcopy(tool.input_schema)
+    _drop(schema["properties"], "record_id")
     kind = schema["properties"]["kind"]
     kind["enum"] = _without(kind["enum"], _EXCLUDED_RETRACT_KINDS)
     return dataclasses.replace(tool, description=text, input_schema=schema)
 
 
+def _state(tool: mcp_transport.Tool) -> mcp_transport.Tool:
+    schema = copy.deepcopy(tool.input_schema)
+    output = copy.deepcopy(tool.output_schema)
+    _drop(schema["properties"], "preview_record", "external_before")
+    _drop(output["properties"], "record_preview", "external_records")
+    return dataclasses.replace(tool, input_schema=schema, output_schema=output)
+
+
 def _history_import(tool: mcp_transport.Tool) -> mcp_transport.Tool:
     schema = copy.deepcopy(tool.input_schema)
+    _drop(schema["properties"], "record", "confirmed")
+    schema["properties"]["format"]["enum"].remove("external_record")
     content = schema["properties"]["content"]
     content["description"] = _once(
         content["description"],
@@ -327,6 +341,7 @@ def _history_import(tool: mcp_transport.Tool) -> mcp_transport.Tool:
     output = copy.deepcopy(tool.output_schema)
     _drop(
         output["properties"],
+        "external_receipt",
         "measurements_added",
         "measurements_skipped",
         "recovery_added",
@@ -368,6 +383,7 @@ def _training_note(tool: mcp_transport.Tool) -> mcp_transport.Tool:
 _TOOL_EDITS: dict[str, Callable[[mcp_transport.Tool], mcp_transport.Tool]] = {
     "recordTrainingPreference": _training_note,
     "startCoachSession": _session,
+    "getCoachState": _state,
     "prepareCoachDecision": _prepare_decision,
     "applyCoachDecision": _apply_decision,
     "recordLongTermGoal": _long_term_goal,

@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from . import product_identity
+from . import external_records, product_identity, product_scope
 from .athlete_evidence import (
     AthleteEvidenceError,
     record_availability,
@@ -123,6 +123,8 @@ LOCAL_STORE_WRITERS = frozenset(
         "set-baseline",
         "record-profile",
         "record-availability",
+        "import-record",
+        "retract-record",
         "refresh-context",
         "publish-delivery",
         "withdraw-delivery",
@@ -600,6 +602,18 @@ def build_parser() -> argparse.ArgumentParser:
     )
     _add_offline_flag(profile)
 
+    single = subparsers.add_parser("import-record", help="preview one external record or save it")
+    single.add_argument("--record", required=True, type=Path)
+    single.add_argument("--confirm", action="store_true", help="save this exact record")
+    retract = subparsers.add_parser("retract-record", help="withdraw a selected external record")
+    retract.add_argument("--record-id", required=True)
+    for writer in (single, retract):
+        writer.add_argument("--state-dir", type=Path, default=default_state_dir())
+        _add_offline_flag(writer)
+    records = subparsers.add_parser("list-records", help="read external records, newest first")
+    records.add_argument("--state-dir", type=Path, default=default_state_dir())
+    records.add_argument("--before", help="the previous page's more_before cursor")
+
     # Availability has a command; athlete-reported strength deliberately does not. On this
     # machine the per-set record already arrives through health.db (--health-db), which is
     # measured rather than recalled, and a second local way in would only create a way for
@@ -1046,6 +1060,14 @@ def _configured_product() -> str:
     )
 
 
+def _external_enabled() -> bool:
+    try:
+        setting = product_scope.health_data_setting(os.environ.get(product_scope.HEALTH_DATA_ENV_VAR))
+    except product_scope.ProductScopeError as exc:
+        raise ValueError(str(exc)) from exc
+    return product_scope.health_data_default(_configured_product()) if setting is None else setting
+
+
 def _privacy_request_root(args: argparse.Namespace) -> Path:
     configured_root = args.state_root or os.environ.get(STATE_ROOT_ENV_VAR)
     if not configured_root:
@@ -1170,6 +1192,26 @@ def main(argv: list[str] | None = None) -> int:
                 baseline=_read_object(args.baseline),
                 event=_read_object(args.event),
             )
+        elif args.command in {"import-record", "retract-record", "list-records"}:
+            if not _external_enabled():
+                raise ValueError("External records are unavailable with health data disabled.")
+            now = dt.datetime.now(dt.timezone.utc)
+            if args.command == "list-records":
+                page = external_records.review(
+                    args.state_dir, now=now, timezone_name=resolve_settings(args.state_dir)[0],
+                    before=args.before,
+                )
+                result = {"external_records": page}
+            elif args.command == "retract-record":
+                result = external_records.retract(args.state_dir, args.record_id)
+            else:
+                item = _read_object(args.record)
+                if args.confirm:
+                    result = external_records.save(args.state_dir, item, now=now, confirmed=True)
+                    result.pop("record")
+                else:
+                    result = {"record_preview": external_records.preview(args.state_dir, item, now=now)}
+            report = {"status": "passed", **result}
         elif args.command == "record-profile":
             report = {
                 "status": "passed",
@@ -1238,6 +1280,10 @@ def main(argv: list[str] | None = None) -> int:
                             domain=domain,
                         )
                     report["reconciliation"] = reconciliation
+            if report["status"] == "passed" and _external_enabled():
+                page = external_records.review(args.state_dir, now=now, timezone_name=timezone_name)
+                if page:
+                    report["external_records"] = page
             _write_context_output(args.out, report)
         elif args.command == "prepare-delivery":
             proposal = prepare_delivery_set(
