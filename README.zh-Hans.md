@@ -206,6 +206,10 @@ python3 -m garmin_coach_loop.cli serve-gateway --host 127.0.0.1 --port 8422
 - 日历交付先看预览，同意后才写入；支持安全重试、替换与撤回本产品自己送出去的课表。
 - 在对话里直接导出本产品持有的数据。删除整个账号改为写信申请，教练会直接给你说明要寄什么的页面。
 
+### 分享一条其他来源的记录
+
+完整版支持让已授权的助手传入单次活动、睡眠或逐组重训。例如「先预览昨天的重训」，确认要保存后再说「把这一条存进教练」。查课时可看同来源比较。要撤回，直接说明来源和日期。原服务、课表和 Intervals 都不会变动。[传入格式与 CLI 示例](docs/data-sources.md#single-record-handoff)
+
 ### 重要边界
 
 - 开始一次教练对话会做自动对账，**可能写入新的计划版本**。只想看目前存了什么、完全不动数据的话，用只读的那条路径（`getCoachState`）。
@@ -268,6 +272,6 @@ python3 -m garmin_coach_loop.cli serve-gateway --host 127.0.0.1 --port 8422
 - Release inventory：[docs/release-inventory.md](docs/release-inventory.md)
 - Repository invariants 与验证：[AGENTS.md](AGENTS.md)
 
-目前 release 对外有 **24 个 MCP tool**、**2 个 prompt**、**34 个 CLI 指令**、**5 份 JSON Schema contract**、**12 张 identity 表**。这些数量由测试从真实代码推导，避免这份文档自己走样。
+目前 release 对外有 **24 个 MCP tool**、**2 个 prompt**、**37 个 CLI 指令**、**5 份 JSON Schema contract**、**12 张 identity 表**。这些数量由测试从真实代码推导，避免这份文档自己走样。
 
 Long Run Hybrid Coach 是独立项目，与 Garmin、Intervals.icu、Apple 或其他设备／平台供应商没有隶属、背书或赞助关系。代码以 [MIT License](LICENSE) 发布。

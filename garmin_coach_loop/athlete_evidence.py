@@ -641,6 +641,8 @@ def _validated_evidence(value: dict[str, Any]) -> dict[str, Any]:
         "reported_recovery": recovery,
         "session_outcomes": session_outcomes,
         "imports": imports,
+        **({"external_records": _record_list(value, "external_records")}
+           if "external_records" in value else {}),
     }
 
 

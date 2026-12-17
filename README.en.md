@@ -206,6 +206,10 @@ If `GARMIN_COACH_LOOP_GATEWAY_URL` points at the hosted coach, local writes are 
 - Preview and confirm calendar delivery, with safe retry, replacement, and withdrawal of workouts this product owns.
 - Export the data this product holds, from inside the conversation. Deleting the whole account is a written request instead, and the coach hands you the page that says what to send.
 
+### Share a single record
+
+In the full coach, an authorized assistant can share one activity, sleep interval or strength workout with individual sets. Ask for a preview, then ask to save that record for comparison with the same source. To withdraw it, identify the source and date. The source service, plan and Intervals stay unchanged. See the [record format and CLI example](docs/data-sources.md#single-record-handoff).
+
 ### Boundaries that matter
 
 - Starting a coaching turn reconciles completed work and therefore **may write a new plan version**. `getCoachState` is the strictly read-only path to stored state.
@@ -268,6 +272,6 @@ The full lifecycle is in [docs/account-lifecycle.md](docs/account-lifecycle.md),
 - [Release inventory](docs/release-inventory.md)
 - [Repository invariants](AGENTS.md)
 
-The current release exposes **24 MCP tools**, **2 prompts**, **34 CLI commands**, **5 JSON Schema contracts**, and **12 identity tables**. Those counts are derived from the running code by a test, so this file cannot drift away from the product.
+The current release exposes **24 MCP tools**, **2 prompts**, **37 CLI commands**, **5 JSON Schema contracts**, and **12 identity tables**. Those counts are derived from the running code by a test, so this file cannot drift away from the product.
 
 Long Run Hybrid Coach is independent and is not affiliated with, endorsed by, or sponsored by Garmin, Intervals.icu, Apple, or other device/platform vendors. Source code is released under the [MIT License](LICENSE).

@@ -65,6 +65,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from . import (
     athlete_evidence,
     connected_account,
+    external_records,
     context_view,
     mcp_sdk_transport,
     mcp_transport,
@@ -3035,7 +3036,19 @@ class CoachGateway:
                 disclosure = self._first_use_disclosure(owner_id, token, client_origin, kind)
                 if disclosure is not None:
                     answer = {**answer, "client_disclosure": disclosure}
-            if kind in {"session", "state"} and self.config.watch_pairing:
+            # Side evidence is read afresh, outside the reconciled/retained plan context.
+            # A retraction must not reappear from an old CoachContext snapshot.
+            if (self.config.health_data and kind in {"session", "state"}
+                    and "preview_record" not in body):
+                page = external_records.review(
+                    self._state_dir(owner_id), now=self._now(),
+                    timezone_name=self._settings(owner_id, body)[0],
+                    before=body.get("external_before"),
+                )
+                if page:
+                    answer = {**answer, "external_records": page}
+            if (kind in {"session", "state"} and self.config.watch_pairing
+                    and "preview_record" not in body and "external_before" not in body):
                 answer = self._with_watch_run(owner_id, answer)
             _refuse_oversized_read(kind, answer)
             return answer
@@ -6048,6 +6061,15 @@ class CoachGateway:
 
     def get_state(self, owner_id: str, token: str, body: dict[str, Any]) -> dict[str, Any]:
         """Read the stored summary, or refresh provider evidence without a write."""
+        if "preview_record" in body:
+            _only_fields(body, ("preview_record",))
+            preview = external_records.preview(
+                self._state_dir(owner_id), body["preview_record"], now=self._now()
+            )
+            return {"status": "passed", **self._envelope(), "record_preview": preview}
+        if "external_before" in body:
+            _only_fields(body, ("external_before",))
+            return {"status": "passed", **self._envelope()}
         _only_fields(body, ("read", "guidance_received", "guidance_digest"))
         if "read" in body:
             return self.start_session(owner_id, token, body, read_only=True)
@@ -6432,6 +6454,15 @@ class CoachGateway:
         that row until the athlete answers. Answering is re-sending the identical payload
         with ``resolutions``.
         """
+        if body.get("format") == "external_record":
+            _only_fields(body, ("format", "record", "confirmed"))
+            receipt = external_records.save(
+                self._state_dir(owner_id), body.get("record"), now=self._now(),
+                confirmed=body.get("confirmed"),
+            )
+            receipt.pop("record")
+            return {"status": "passed", **self._envelope(), "format": "external_record",
+                    "external_receipt": receipt}
         _only_fields(
             body,
             (
@@ -6558,6 +6589,10 @@ class CoachGateway:
         ``note`` names what is on record when a name misses.
         """
         kind = body.get("kind")
+        if kind == "external_record":
+            _only_fields(body, ("kind", "record_id"))
+            result = external_records.retract(self._state_dir(owner_id), body.get("record_id"))
+            return {"status": "passed", **self._envelope(), **result}
         if kind == "strength_execution":
             _only_fields(body, ("timezone", "date", "kind", "exercise"))
         elif kind == "activity_summary":

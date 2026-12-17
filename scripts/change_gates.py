@@ -172,6 +172,7 @@ INTERNAL_PACKAGE_PATHS = frozenset(
     {
         "garmin_coach_loop/__init__.py",
         "garmin_coach_loop/athlete_evidence.py",
+        "garmin_coach_loop/external_records.py",
         "garmin_coach_loop/cli.py",
         "garmin_coach_loop/connected_account.py",
         "garmin_coach_loop/context_builder.py",

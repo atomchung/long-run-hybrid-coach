@@ -711,3 +711,46 @@ the same as corrected state:
 - A `recovery_signals` group is present, not complete. Over a window reaching
   back past the start dates in the caveat above, the earlier days are
   unobserved — which is a thinner reading, not a reassuring one.
+
+## Single-record handoff
+
+With health data enabled, a connected assistant can pass **one completed record** from an athlete-authorized service or file. The service stays connected to the assistant. Coach receives only the selected record. It never requests an API key or syncs that account. The normalized copy lives in the owner's athlete evidence and follows its export and deletion lifecycle.
+
+For example, save this synthetic input outside the repository as `record.json`.
+
+```json
+{
+  "source": "My Log",
+  "kind": "strength",
+  "start_time": "2026-06-14T07:10:00+08:00",
+  "end_time": "2026-06-14T07:50:00+08:00",
+  "title": "Upper body",
+  "exercises": [
+    {
+      "title": "Bench press",
+      "sets": [
+        {"type": "warmup", "weight_kg": 20, "reps": 10},
+        {"type": "normal", "weight_kg": 35, "reps": 8}
+      ]
+    }
+  ]
+}
+```
+
+- Keep offsets on both timestamps. Use a short service label beginning with a letter. The remaining characters may be ASCII letters, digits, spaces, dots, underscores or hyphens. Limit the label to 40 characters.
+- For strength, use up to 100 exercises and 500 sets in total. Keep order and use `normal`, `warmup`, `dropset` or `failure`. Preserve unknown weights or reps as JSON null.
+- For `activity`, replace title and exercises with `sport` (running, cycling, swimming, walking or other) and `distance_m` (number or null). For `sleep`, replace them with integer `asleep_minutes` within the stated interval.
+- Leave out IDs, credentials, links, notes, location and raw exports. A truncated timestamp or unknown field can silently change identity or expose private data. The importer rejects that record without affecting planning. A provider with extra fields can still supply the selected values.
+
+**Hosted MCP.** Send the object alone as `getCoachState.preview_record` for a read-only preview. When explicitly asked to save it, call `importAthleteHistory` with `format="external_record"`, the same object under `record` and `confirmed=true`. A duplicate returns the same `external_receipt.record_id`. Different contents at the same service, kind and instant are refused. To withdraw, pass `kind="external_record"` and the exact `record_id` to `retractAthleteRecord`. Check `removed` to distinguish removal from a no-op. To correct a conflict, withdraw the old record before saving its replacement.
+
+**Local CLI.** These commands address a local store. Use the same `--state-dir` throughout.
+
+```sh
+python3 -m garmin_coach_loop.cli import-record --record "$HOME/record.json"
+python3 -m garmin_coach_loop.cli import-record --record "$HOME/record.json" --confirm
+python3 -m garmin_coach_loop.cli list-records
+python3 -m garmin_coach_loop.cli retract-record --record-id "$RECORD_ID"
+```
+
+**Read-back.** `getCoachState`, `startCoachSession` and local context reports show up to eight records in `external_records`, separate from provider actuals and the validated plan context. Page backward with `getCoachState.external_before` or `list-records --before` using `more_before`. Dates use the athlete's timezone. Only same-source observations of the same kind and sport are compared. Overlapping records of the same kind carry `overlap_unresolved` and cannot serve as baselines. Strength counts compare each movement with its latest eligible occurrence, using identical ordered loads and complete normal working sets. No observation completes a planned session or writes to Intervals. Review the provenance before combining evidence that may describe the same workout.
