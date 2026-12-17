@@ -210,6 +210,32 @@ A watch that cannot pass comes out of `manifest.xml`. The simulator does not rep
 Connect IQ Store's own compatibility check, so an install the Store refuses needs the
 athlete's phone, screenshot and firmware version.
 
+### Releasing a version, in order
+
+1. **Merge first.** Release only the source on `main`. Read the live version on the
+   dashboard and pick a higher number; a number is never reused for different code.
+2. **Run the simulator check** above on that source. Every class has to pass, and someone
+   looks at the screenshots of every class. Keep the Mac awake and plugged in.
+3. **Wear the beta.** Upload it, run with it, then build the store package with the same
+   number. Going to the store without a beta worn on a watch is the owner's decision, each
+   time; say so in the release report.
+4. **Build the store package** with `--package --version X.Y.Z` and the store signing key, in
+   the background (about 2.5 hours), into a directory of its own.
+5. **Upload it without the beta box.** Before Submit, read the result Garmin shows: the app id
+   in `manifest.xml`, `Signature: Verified`, the version, and the list of watches. Compare the
+   list with the manifest: a watch that went missing loses its updates.
+6. **Write What's New in both languages**, then read both fields back before Submit. It shows
+   on the store page at once, before the new version does.
+7. **Read the state back.** The update form's "Latest app version" says Garmin has the upload.
+   Only the version on the public page says athletes get it. Until that changes, report the
+   release as submitted, not as live.
+
+The simulator check passing says the field runs once installed. It says nothing about a
+report that the Store calls a watch incompatible. For one of those, check the watch is in
+`manifest.xml`, in the uploaded package and on the store page's Compatible Devices tab. If it
+is in all three, ask for a screenshot of the message, the watch's firmware, the phone's model
+and system version, and the version of the Connect IQ app.
+
 ## Upload behavior
 
 The source reads current heart rate (bpm), cadence (Garmin's raw rpm) and speed (m/s) from

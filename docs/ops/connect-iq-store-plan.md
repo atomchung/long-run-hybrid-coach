@@ -151,9 +151,8 @@ The dashboard is apps-developer.garmin.com, signed in with the owner's Garmin ac
 6. **Listing.** Text in [`entrypoints/garmin-live/store-listing.md`](../../entrypoints/garmin-live/store-listing.md).
    Image sizes appear only after an `.iq` validates. Privacy URL:
    `https://paceandstaystrong.com/privacy.html#watch-field`.
-7. **Store package.** Run `check_devices.py` first; `build.py` refuses an upload without its
-   passing record. `build.py --package` for every listed watch takes about 2.5 hours;
-   run it in the background. Upload without the beta box.
+7. **Store package.** Follow
+   [Releasing a version, in order](../../entrypoints/garmin-live/README.md#releasing-a-version-in-order).
 8. **One build, one version number.** The beta and the store app are separate apps with
    separate version histories in the dashboard, but a build carries the same number on both:
    build the store package with the `--version` of the beta that was tested on the watch
