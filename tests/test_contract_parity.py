@@ -383,17 +383,6 @@ def _build_cases() -> list[Case]:
         "REPORTED_ACTIVITY_FIELDS", validation.REPORTED_ACTIVITY_FIELDS, (),
         CD["reported_activity"], {"REPORTED_ACTIVITY_FIELDS"},
     )
-    add(
-        "SUBJECTIVE_STATES_FIELDS", validation.SUBJECTIVE_STATES_FIELDS, (),
-        CD["subjective_states"], {"SUBJECTIVE_STATES_FIELDS"},
-    )
-    add(
-        "SUBJECTIVE_STATE_FIELDS", validation.SUBJECTIVE_STATE_FIELDS, (),
-        # Inline under subjective_states.properties.states.items rather than its own
-        # $defs entry -- $defs["subjective"] is an unrelated enum (leg_fatigue/soreness).
-        CD["subjective_states"]["properties"]["states"]["items"],
-        {"SUBJECTIVE_STATE_FIELDS"},
-    )
 
     add(
         "REPORTED_RECOVERY_FIELDS", validation.REPORTED_RECOVERY_FIELDS, (),
@@ -535,6 +524,16 @@ DELIBERATE_EXCEPTIONS: dict[str, str] = {
         "after_workout row (_validate_step_execution checks both positionally), "
         "documented in step_execution's row_fields prose. Positional, so there is no "
         "properties/required pair to compare -- the same standing as SEGMENT_ROW_FIELDS."
+    ),
+    "SUBJECTIVE_STATES_FIELDS": (
+        "Read only on contexts committed before athlete_notes replaced the "
+        "subjective_states group. A context built today has no such group, so the "
+        "contract no longer documents one; the validator keeps the shape so committed "
+        "history still opens."
+    ),
+    "SUBJECTIVE_STATE_FIELDS": (
+        "One row of the legacy subjective_states group, kept for the same reason as "
+        "SUBJECTIVE_STATES_FIELDS."
     ),
 }
 

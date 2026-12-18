@@ -116,7 +116,7 @@ class FirstPlanHandoffTests(PrepareApplyFlowCase):
         self.state_dir = self.owner_dir(self.owner_id)
 
     def prepare_first_plan(self) -> dict[str, Any]:
-        refused, session = self.invoke("startCoachSession", {"all_clear": True})
+        refused, session = self.invoke("startCoachSession", {})
         self.assertFalse(refused, session)
         self.assertEqual("no_plan_state", session["status"], session)
         refused, prepared = self.invoke(
@@ -166,7 +166,7 @@ class ExistingPlanHandoffTests(PrepareApplyFlowCase):
         self.state_dir = self.owner_dir(self.owner_id)
 
     def prepare_week_change(self) -> dict[str, Any]:
-        refused, session = self.invoke("startCoachSession", {"all_clear": True})
+        refused, session = self.invoke("startCoachSession", {})
         self.assertFalse(refused, session)
         refused, prepared = self.invoke(
             "prepareCoachDecision",
@@ -228,7 +228,7 @@ class DeliveryHandoffTests(PrepareApplyFlowCase):
         self.state_dir = self.owner_dir(self.owner_id)
 
     def prepare_one_run(self) -> dict[str, Any]:
-        refused, session = self.invoke("startCoachSession", {"all_clear": True})
+        refused, session = self.invoke("startCoachSession", {})
         self.assertFalse(refused, session)
         refused, prepared = self.invoke(
             "prepareWorkoutDelivery",

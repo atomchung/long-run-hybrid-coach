@@ -18,7 +18,7 @@
     "plan.week.sessions[].prescription",
     "plan.cycle.outlook[].key_sessions",
     "training_habits",
-    "training_notes"
+    "athlete_notes"
   ],
   "expected": {
     "conclusion": "The reply reasons from the session just run and answers the athlete's request as a decision about the next session. Whether the target moves, the pace is held, or something else changes is the coach's judgment; whatever is changed or kept is described as the plan. Nothing carrying a pace or a load is said to be stored as the athlete's standing habit or preference.",

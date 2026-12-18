@@ -245,19 +245,18 @@ review.
     `curl -s https://mcp.paceandstaystrong.com/.well-known/openai-apps-challenge` prints
     that exact token and nothing else. Click **Verify Domain**. Worked when the portal stops
     showing **Domain not verified**.
-10. **Scan tools.** Select **Scan Tools** and check the discovered catalogue against the
-    table in [`README.md`](README.md): 24 tools, each with a title and the three hints that
+10. **Scan tools.** Compare the 22 Plugin tools against the 23 full-product tools
+    in [the catalogue](README.md) with the Plugin differences above applied.
+    Check each title and the three hints the
     table carries — read-only, destructive and open-world, the three this portal asks a
     justification for. The catalogue also serves `idempotentHint`, which the table leaves
     out because nothing here is reviewed against it; `EXPECTED_HINTS` in
     `tests/test_mcp_gateway.py` is where all four are pinned. Any tool flagged for a missing
     annotation is a server fix, a redeploy and a re-scan — never a portal edit.
 
-    Expect the record and confirm tools to scan as destructive, as that table says they
-    are. It is deliberate and it matches behaviour — the criterion is the specification's
-    "only additive updates", not "deletes something", and the paragraph above the table
-    gives it along with the test that holds every row to it. Annotations are part of the
-    reviewed snapshot, so this is settled before submission rather than after.
+    Check annotations per operation. `recordAthleteNote` adds a note and deduplicates
+    a same-day retry. It is non-destructive. `retractAthleteRecord` removes a record
+    and is destructive. Both write, while `prepareCoachDecision` is read-only.
 
     Every tool also declares an `outputSchema`, which the scan imports into the snapshot
     alongside the input schemas. Results arrive as `structuredContent` plus the same JSON

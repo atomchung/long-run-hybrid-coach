@@ -29,7 +29,7 @@ class CombinedDecisionJourneyTests(McpTestCase):
         return self.tool_payload(result)
 
     def prepare(self, change, *, unstated=False, **options):
-        session = self.tool("startCoachSession", {"all_clear": True})
+        session = self.tool("startCoachSession", {})
         for operation in change.get("sessions", []):
             plan = operation.get("plan") or {}
             if plan.get("kind") == "time_axis":
@@ -327,14 +327,14 @@ class CombinedDecisionJourneyTests(McpTestCase):
         self.assertEqual([], resumed["calendar_delivery"]["skipped"])
         self.assertEqual(count + 2, len(self.fake.bulk_calls))
 
-    def test_a_new_positive_symptom_holds_only_todays_delivery_for_a_human_decision(self):
+    def test_a_new_unfit_today_note_holds_only_todays_delivery_for_a_human_decision(self):
         self.deliver(["run-quality-01", "run-long-01"])
         prepared = self.prepare(self.note_change())
         self.fake.calendar_status = 503
         self.apply(prepared)
         self.fake.calendar_status = None
         count = len(self.fake.bulk_calls)
-        context = {"constraints": {"red_flags": {"pain": True}}}
+        context = {"constraints": {"unfit_today": True}}
         with mock.patch.object(self.gateway, "_reread_evidence", return_value=(context, None, None)):
             resumed = self.tool("applyCoachDecision", {"proposal": prepared["proposal"]})
         self.assertEqual(["run-quality-01"], [s["session_id"] for s in resumed["calendar_delivery"]["skipped"]])
@@ -347,7 +347,7 @@ class CombinedDecisionJourneyTests(McpTestCase):
         self.fake.calendar_status = 503
         self.apply(prepared)
         self.fake.calendar_status = None
-        self.tool("startCoachSession", {"red_flags": {"chest_pain": True}})
+        self.tool("recordAthleteNote", {"statement": "胸口悶", "unfit_today": True})
         count = len(self.fake.bulk_calls)
         # Fail only the evidence reader; calendar/account reads remain observable.
         from garmin_coach_loop.context_core import ContextBuildError
@@ -378,7 +378,7 @@ class CombinedDecisionJourneyTests(McpTestCase):
             "planned_minutes": 0, "plan": {"kind": "unstructured"},
         }]))
         claims = open_proposal(prepared["proposal"], key=HMAC_KEY, now=self.now)["claims"]
-        self.tool("startCoachSession", {"red_flags": {"chest_pain": True}})
+        self.tool("recordAthleteNote", {"statement": "胸口悶", "unfit_today": True})
         from garmin_coach_loop.context_core import ContextBuildError
         with mock.patch.object(self.gateway, "_build_context", side_effect=ContextBuildError("provider unavailable")):
             applied = self.apply(prepared)
@@ -399,7 +399,7 @@ class CombinedDecisionJourneyTests(McpTestCase):
         passing half of it would be missed.
         """
         prepared = self.prepare(copy.deepcopy(WEEKLY_CHANGE))
-        self.tool("startCoachSession", {"red_flags": {"chest_pain": True}})
+        self.tool("recordAthleteNote", {"statement": "胸口悶", "unfit_today": True})
         before, calls = self.snapshot(self.state_dir), len(self.fake.bulk_calls)
 
         from garmin_coach_loop.context_core import ContextBuildError
@@ -412,7 +412,7 @@ class CombinedDecisionJourneyTests(McpTestCase):
         refused = self.tool_payload(result)
         self.assertEqual("validation_failed", refused["error"])
         self.assertTrue(
-            any("explicit red flag (chest_pain)" in error and "run-quality-01" in error
+            any("not fit to train today (unfit_today)" in error and "run-quality-01" in error
                 for error in refused["validation"]["errors"]),
             refused["validation"]["errors"],
         )

@@ -21,10 +21,10 @@ class ProductProfileTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
             for product, health, scopes, count in (
-                ("hybrid", True, FULL_SCOPES, 24),
-                ("hybrid", False, FULL_SCOPES, 22),
-                ("training", False, TRAINING_SCOPES, 23),
-                ("training", True, FULL_SCOPES, 24),
+                ("hybrid", True, FULL_SCOPES, 23),
+                ("hybrid", False, FULL_SCOPES, 21),
+                ("training", False, TRAINING_SCOPES, 22),
+                ("training", True, FULL_SCOPES, 23),
             ):
                 with self.subTest(product=product, health=health):
                     config = gateway.GatewayConfig(

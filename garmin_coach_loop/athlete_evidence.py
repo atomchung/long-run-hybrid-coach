@@ -46,13 +46,16 @@
   which day carries what, paces, loads and exercises are the schedule, read from the
   recent weeks, and have no slot.
 
-  A **note for a period** is an arrangement the athlete plans around -- a break, travel,
-  a busy stretch, a stretch of doing less, a standing instruction such as "log body part,
-  not load" -- stored as the athlete's sentence under a topic, with the day it starts and
-  the day to look at it again, which may be absent. Pain or a symptom today is not a
-  note: it is the session's ``red_flags``, which limit the day. It is stored in the ``training_preferences`` container under that
-  name, and a record written before notes existed reads as a note that started on the
-  day it was recorded, with no review day.
+  A **note** is anything else the athlete says about themselves or their training --
+  tiredness, poor sleep, a knee that hurts, an illness, a surgery, travel, a busy
+  stretch, a standing instruction such as "log body part, not load". One kind of record:
+  their sentence, the day it is about, and the day to ask whether it still holds, which
+  may be absent. The one thing a note may add is ``unfit_today``: the coach, from what the
+  athlete said, records that they are not fit to train today. Its rule follows from a
+  date and nothing else -- on the day the note is said it limits that day to rest or a
+  human decision (AGENTS.md 9); from the next day the note is context the coach reads.
+  Stored in the ``athlete_notes`` container; the two containers it replaced
+  (``training_preferences`` and ``subjective_states``) are read into it.
 
   What expires with its week instead is the availability week statement: a ``note``
   beside the days it already carries, gone when the week is.
@@ -120,33 +123,6 @@
   ``prescribed_confirmed`` rather than ``athlete_reported``: a coach reading a
   progression needs to know that a confirmed prescription tells them nothing the plan
   did not already say. Neither is a measurement, and neither displaces one.
-
-- **How the athlete says they feel.** "我覺得很累", "最近睡不好". Until now a subjective
-  statement was transient: the coach weighed it fully inside the conversation it was said
-  in, and what survived was only the plan change it caused -- a reason code, a sentence in
-  a summary. So three weeks of "very tired" was three separate turns and never a *pattern*,
-  which is the reading with the most coaching value in it and the one nothing could see
-  (issue #188).
-
-  Stored as the athlete's own sentence with the day it is about, and nothing else. Not
-  scored, not translated into a number, not turned into a reason code, and read by no
-  validator: the standing ban on subjective feeling entering ``recovery_signals`` as a
-  figure is exactly right and is untouched by this, because this stores the sentence
-  rather than a reading of it. What "tired for three weeks" means -- a month to ease, a
-  recovery problem worth naming, or a fortnight of bad sleep that has already passed -- is
-  the coach's judgment over the notes and their dates (AGENTS.md 4, 5).
-
-  It is **not** the symptom channel. Pain, illness, chest pain, dizziness and unusual
-  symptoms are ``red_flags`` on the session request, where an explicit true limits the day
-  to rest deterministically (AGENTS.md 9). A symptom written here would be a sentence the
-  coach may read and nothing would act on, which is the one failure this product may not
-  have. The two tool descriptions say so on both sides of the line.
-
-  One note per day, newest winning, for the reason every other dated record here has that
-  rule: "很累，其實是沒睡好" is one state described twice, and a store that appended it
-  would show the coach two days' worth of complaint from one afternoon. The response names
-  what a restatement displaced, so a second statement is never lost quietly, and a day
-  that genuinely holds two things is one sentence holding both.
 
 - **Which planned session they did not do.** A past session nothing attached to reads
   ``planned`` for ever, and until now an athlete saying "那天沒練" had nowhere to put it:
@@ -226,8 +202,8 @@ __all__ = [
     "NOT_GIVEN",
     "PRESCRIBED_CONFIRMED_SOURCE",
     "REPORTABLE_SPORTS",
-    "SUBJECTIVE_STATE_MAX_CHARS",
-    "SUBJECTIVE_STATE_WINDOW_DAYS",
+    "NOTE_MAX_CHARS",
+    "NOTE_WINDOW_DAYS",
     "WEEKDAYS",
     "AthleteEvidenceError",
     "all_body_measurements",
@@ -251,11 +227,9 @@ __all__ = [
     "record_long_term_goal",
     "record_profile",
     "record_strength_report",
-    "record_subjective_state",
-    "record_training_preference",
+    "record_athlete_note",
     "reported_activity_summaries",
     "reported_strength_sessions",
-    "reported_subjective_states",
     "resolve_settings",
     "confirmed_session_outcomes",
     "record_session_not_trained",
@@ -265,8 +239,7 @@ __all__ = [
     "retract_long_term_goal",
     "retract_reported_recovery",
     "retract_strength_report",
-    "retract_subjective_state",
-    "retract_training_preference",
+    "retract_athlete_note",
     "settle_initialization_availability",
     "stated_long_term_goals",
     "statement_key",
@@ -275,7 +248,8 @@ __all__ = [
     "HABIT_SLOTS",
     "recurring_days",
     "training_habits",
-    "training_notes",
+    "athlete_notes",
+    "unfit_stated_on",
     "week_start_for",
 ]
 
@@ -401,20 +375,17 @@ _ACTIVITY_SUMMARY_FIELDS = (
     "note",
 )
 
-# How long one note may be. A cap rather than no cap, because this file is read into every
+# How long one note may be. A cap rather than no cap, because notes are read into every
 # session context and an unbounded field is an unbounded context (AGENTS.md 13); generous
-# rather than tight, because the value here is the athlete's own wording and a rule that
-# makes them edit it has already lost what it was storing. A statement past this is refused
-# with the length named, never truncated: half a sentence read as the whole of one is worse
-# than a refusal the athlete can answer.
-SUBJECTIVE_STATE_MAX_CHARS = 600
+# rather than tight, because the value is the athlete's own wording. A statement past this
+# is refused with the length named, never truncated.
+NOTE_MAX_CHARS = 600
 
-# How far back the session context carries these. Fourteen days is two natural weeks, which
-# is the shortest span in which "three weeks of this" starts to be visible at all and the
-# same window `recent_actuals` already reads -- so a note and the training it sits beside
-# are read over one frame rather than two. Older notes stay in the store and in an export;
-# they simply stop being handed to every turn.
-SUBJECTIVE_STATE_WINDOW_DAYS = 14
+# How long a note without a review day is read. Fourteen days is two natural weeks, the
+# shortest span in which a run of the same thing becomes visible, and the window
+# `recent_actuals` reads -- so a note and the training beside it are read over one frame.
+# A note meant to hold longer carries a review day.
+NOTE_WINDOW_DAYS = 14
 
 
 class AthleteEvidenceError(RuntimeError):
@@ -530,12 +501,11 @@ def empty_evidence() -> dict[str, Any]:
         "availability": {"recurring": None, "week_overrides": []},
         "initialization_availability": None,
         "long_term_goals": [],
-        "training_preferences": [],
+        "athlete_notes": [],
         "training_habits": {},
         "strength_reports": [],
         "body_measurements": [],
         "reported_activities": [],
-        "subjective_states": [],
         "reported_recovery": [],
         "session_outcomes": [],
         "imports": [],
@@ -587,9 +557,6 @@ def _validated_evidence(value: dict[str, Any]) -> dict[str, Any]:
     # every reported lift with it -- to a checkout that only lacks these keys.
     measurements = _record_list(value, "body_measurements")
     activities = _record_list(value, "reported_activities")
-    # The same terms again, and the same reason: a file written before an athlete could
-    # say how they feel is a file from an athlete who has not said it, not a damaged one.
-    states = _record_list(value, "subjective_states")
     # Recovery readings the athlete stated or uploaded, on the same terms as every
     # container above: absent reads as empty and the version does not move. A file
     # written before an athlete could have their own readings kept is a file from an
@@ -609,7 +576,12 @@ def _validated_evidence(value: dict[str, Any]) -> dict[str, Any]:
     # for past this cycle, and how they say they like to train. An athlete who has stated
     # neither is an ordinary athlete, not a damaged file.
     goals = _record_list(value, "long_term_goals")
-    preferences = _record_list(value, "training_preferences")
+    # Everything the athlete said about themselves or their training, one kind of record.
+    # The two containers it replaced are read into it, and the next write stores them in
+    # it; absent reads as empty on the same terms as every container above.
+    notes = _record_list(value, "athlete_notes") + _legacy_notes(
+        _record_list(value, "training_preferences"), _record_list(value, "subjective_states")
+    )
     # Settlement of the first-plan availability side effect (issue #281). Absent is a
     # file written before that receipt existed, not a damaged file, and the version
     # does not move -- the same decision as profile and the other later containers.
@@ -632,12 +604,11 @@ def _validated_evidence(value: dict[str, Any]) -> dict[str, Any]:
         "availability": {"recurring": recurring, "week_overrides": list(overrides)},
         "initialization_availability": init_availability,
         "long_term_goals": goals,
-        "training_preferences": preferences,
+        "athlete_notes": notes,
         "training_habits": dict(habits),
         "strength_reports": list(reports),
         "body_measurements": measurements,
         "reported_activities": activities,
-        "subjective_states": states,
         "reported_recovery": recovery,
         "session_outcomes": session_outcomes,
         "imports": imports,
@@ -1850,81 +1821,206 @@ def _note_date(value: Any, field: str) -> str:
         raise AthleteEvidenceError(f"{field} must be an ISO date: {value!r}") from exc
 
 
-def record_training_preference(
+def _note_text(value: Any) -> str:
+    """One statement, in the athlete's words, inside the length a note carries."""
+    if not isinstance(value, str) or not value.strip():
+        raise AthleteEvidenceError("statement must be a non-empty string")
+    stated = value.strip()
+    if len(stated) > NOTE_MAX_CHARS:
+        raise AthleteEvidenceError(
+            f"statement must be at most {NOTE_MAX_CHARS} characters, found {len(stated)}"
+        )
+    return stated
+
+
+def _note_id(note: dict[str, Any], recorded_on: str | None) -> str:
+    """A note's identity: its content and the day it was said.
+
+    The same words about the same day said again on the same day are one note, which is
+    what makes a retried call harmless; said again tomorrow they are a second note,
+    which is what makes a run of them visible. Twelve hex characters: one athlete's
+    notes are few, and the id is read on every turn.
+    """
+    return canonical_hash(
+        {
+            "statement": note.get("statement"),
+            "date": note.get("date"),
+            "review_on": note.get("review_on"),
+            "unfit_today": note.get("unfit_today") is True,
+            "recorded_on": recorded_on,
+        }
+    )[:12]
+
+
+def _legacy_notes(
+    preferences: list[dict[str, Any]], states: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Read the two containers notes replaced as notes.
+
+    A note for a period kept its topic beside its sentence; both are the athlete's words,
+    so the topic leads the statement rather than being dropped. One with no review day
+    stood until removed, which a note does not: it is read as due for review on its own
+    start, so the coach asks once whether it still holds instead of it silently leaving
+    the context. A named symptom becomes ``unfit_today``, which only ever limits the day
+    it was said. A day's note on how the athlete felt is a note about that day.
+    """
+    notes: list[dict[str, Any]] = []
+    for record in preferences:
+        topic = record.get("topic")
+        statement = record.get("statement")
+        if not (isinstance(topic, str) and topic.strip() and isinstance(statement, str)):
+            continue
+        recorded_on = str(record.get("recorded_at") or "")[:10] or None
+        day = _stored_date(record.get("starts_on"))
+        date = day.isoformat() if day is not None else recorded_on
+        review = _stored_date(record.get("review_on"))
+        note: dict[str, Any] = {
+            "statement": f"{topic.strip()}: {statement.strip()}",
+            "date": date,
+            "review_on": review.isoformat() if review is not None else date,
+        }
+        if record.get("symptom") is not None:
+            note["unfit_today"] = True
+        notes.append(_stored_note(note, record, recorded_on))
+    for record in states:
+        statement = record.get("note")
+        day = _stored_date(record.get("date"))
+        if not (isinstance(statement, str) and statement.strip() and day is not None):
+            continue
+        recorded_on = str(record.get("recorded_at") or "")[:10] or None
+        note = {"statement": statement.strip(), "date": day.isoformat(), "review_on": None}
+        notes.append(_stored_note(note, record, recorded_on))
+    return notes
+
+
+def _stored_note(
+    note: dict[str, Any], record: dict[str, Any], recorded_on: str | None
+) -> dict[str, Any]:
+    return {
+        "note_id": _note_id(note, recorded_on),
+        **note,
+        "recorded_at": record.get("recorded_at"),
+        "source": record.get("source") or ATHLETE_REPORTED_SOURCE,
+    }
+
+
+def record_athlete_note(
     state_dir: Path | str,
     *,
-    topic: Any,
     statement: Any,
-    starts_on: Any = None,
+    date: Any = None,
     review_on: Any = None,
+    unfit_today: Any = False,
     timezone_name: str = DEFAULT_TIMEZONE,
     now: dt.datetime | None = None,
 ) -> dict[str, Any]:
-    """Store one note for a period: an arrangement the athlete plans around.
+    """Store one thing the athlete said about themselves or their training.
 
-    A break, travel, a busy stretch, a stretch of doing less, or a standing instruction
-    about how they train or record. ``topic`` is what the note is about -- the identity a
-    later restatement lands on -- and ``statement`` is the athlete's sentence; both are
-    free text and neither is parsed. ``starts_on`` is the day it starts and ``review_on``
-    the day to look at it again, or ``None``.
+    Tiredness, a knee that hurts, a cold, a surgery, travel, a busy stretch, a standing
+    instruction: one kind of record. ``statement`` is their sentence, never parsed;
+    ``date`` the day it is about, today by default; ``review_on`` the day to ask whether
+    it still holds, or ``None``.
 
-    Restating a topic replaces the note. Without a ``starts_on`` a restatement keeps the
-    start of the note it replaces -- confirming a note does not move when it began, and a
-    retry after the athlete's midnight writes the same note -- and a new note starts today
-    in the athlete's timezone.
+    ``unfit_today`` is the one rule a note can carry, and it is a date rule: the athlete
+    is not fit to train on the day the note is said -- its ``recorded_at`` in their
+    timezone (``unfit_stated_on``) -- and on no other day. The coach sets it from what
+    the athlete said; nothing here reads the sentence. From the next day the note is
+    context.
 
-    A stored note changes nothing deterministically: no plan is refused for it and no
-    session is moved by it. The coach respects it while it stands.
+    The same note said again the same day is the note already stored. A note that no
+    longer holds is removed with ``retract_athlete_note``; a correction is a removal and
+    a new note.
     """
-    content = {
-        "topic": _standing_text(topic, "topic"),
-        "statement": _standing_text(statement, "statement"),
-        "starts_on": (
-            athlete_today(timezone_name, now).isoformat()
-            if starts_on is None
-            else _note_date(starts_on, "starts_on")
-        ),
+    if not isinstance(unfit_today, bool):
+        raise AthleteEvidenceError("unfit_today must be true or false")
+    today = athlete_today(timezone_name, now)
+    note: dict[str, Any] = {
+        "statement": _note_text(statement),
+        "date": today.isoformat() if date is None else _note_date(date, "date"),
         "review_on": None if review_on is None else _note_date(review_on, "review_on"),
     }
+    if unfit_today:
+        note["unfit_today"] = True
+    recorded_at = _recorded_at(now)
+    note_id = _note_id(note, _local_day(recorded_at, timezone_name).isoformat())
 
-    def standing_start(replaced: dict[str, Any]) -> dict[str, Any]:
-        held = _stored_date(replaced.get("starts_on")) or _local_day(
-            replaced.get("recorded_at"), timezone_name
+    root = resolve_state_root(state_dir)
+    root.mkdir(parents=True, mode=0o700, exist_ok=True)
+    with _exclusive_lock(root, operation="record-athlete-note"):
+        _refuse_when_handed_off(root, "record-athlete-note")
+        evidence = load_evidence(root)
+        notes = evidence["athlete_notes"]
+        held = next((item for item in notes if item.get("note_id") == note_id), None)
+        if held is None:
+            held = {
+                "note_id": note_id,
+                **note,
+                "recorded_at": recorded_at,
+                "source": ATHLETE_REPORTED_SOURCE,
+            }
+            notes.append(held)
+            _atomic_json(evidence_path(root), evidence)
+            replay = False
+        else:
+            replay = True
+        return {
+            "athlete_evidence_version": ATHLETE_EVIDENCE_VERSION,
+            "note": held,
+            "idempotent_replay": replay,
+            "athlete_notes": athlete_notes(
+                evidence, as_of=today, timezone_name=timezone_name
+            ),
+        }
+
+
+def unfit_stated_on(
+    evidence: dict[str, Any], *, day: dt.date, timezone_name: str = DEFAULT_TIMEZONE
+) -> bool:
+    """Whether a note said on ``day`` says the athlete is not fit to train that day.
+
+    Derived from a date and nothing else: the athlete's calendar day the note was said
+    on, its ``recorded_at`` in their timezone. "膝蓋從週一開始痛" said today limits today
+    though the note is about Monday; yesterday's knee is context today. Saying it again
+    today is a new note, which is how "still hurts" limits today again.
+
+    Read from the store, so it outlives a conversation, a redeploy and a restart; a note
+    removed stops limiting the day at the next read.
+    """
+    return any(
+        isinstance(record, dict)
+        and record.get("unfit_today") is True
+        and _local_day(record.get("recorded_at"), timezone_name) == day
+        for record in evidence.get("athlete_notes") or []
+    )
+
+
+def retract_athlete_note(state_dir: Path | str, *, note_id: Any) -> dict[str, Any]:
+    """Remove one note: it no longer holds, or was never meant.
+
+    A miss is not an error, which keeps it safe to repeat.
+    """
+    if not isinstance(note_id, str) or not note_id.strip():
+        raise AthleteEvidenceError("note_id must be a non-empty string")
+    root = resolve_state_root(state_dir)
+    root.mkdir(parents=True, mode=0o700, exist_ok=True)
+    with _exclusive_lock(root, operation="retracting an athlete note"):
+        _refuse_when_handed_off(root, "retracting an athlete note")
+        evidence = load_evidence(root)
+        notes = evidence["athlete_notes"]
+        position = next(
+            (index for index, item in enumerate(notes) if item.get("note_id") == note_id),
+            None,
         )
-        return {"starts_on": held.isoformat()} if held is not None else {}
-
-    record, replaced, records = _upsert_standing(
-        state_dir,
-        container="training_preferences",
-        key_field="topic",
-        content=content,
-        operation="record-training-preference",
-        now=now,
-        carry_from=standing_start if starts_on is None else None,
-    )
-    # The notes come from the rows the write itself held under its lock, so ``note``
-    # and ``training_notes`` are one snapshot: a later write cannot slip between them.
-    evidence = {"training_preferences": records}
-    return {
-        "athlete_evidence_version": ATHLETE_EVIDENCE_VERSION,
-        "note": record,
-        "replaced": replaced,
-        "training_notes": training_notes(
-            evidence, as_of=athlete_today(timezone_name, now), timezone_name=timezone_name
-        ),
-    }
-
-
-def retract_training_preference(state_dir: Path | str, *, topic: Any) -> dict[str, Any]:
-    """Drop one training note, because it no longer stands."""
-    return _retract_standing(
-        state_dir,
-        container="training_preferences",
-        key_field="topic",
-        name=_standing_text(topic, "topic"),
-        operation="retracting a training note",
-        label="training note",
-    )
+        if position is None:
+            return {
+                "retracted": True,
+                "removed": None,
+                "note_count": len(notes),
+                "note": f"no note {note_id!r} was found to retract",
+            }
+        removed = notes.pop(position)
+        _atomic_json(evidence_path(root), evidence)
+        return {"retracted": True, "removed": removed, "note_count": len(notes), "note": None}
 
 
 def _standing_group(records: list[Any], key_field: str, rows_key: str) -> dict[str, Any] | None:
@@ -2013,51 +2109,55 @@ def _stored_date(value: Any) -> dt.date | None:
         return None
 
 
-def training_notes(
+def athlete_notes(
     evidence: dict[str, Any],
     *,
     as_of: dt.date,
     timezone_name: str = DEFAULT_TIMEZONE,
 ) -> dict[str, Any] | None:
-    """The notes for a period on record, newest first, or ``None`` when there are none.
+    """The notes the coach reads on ``as_of``, newest first, or ``None`` when there are none.
 
-    Each row says whether its review is due on ``as_of``: its review day is on or before
-    it. A note with no review day is never due; it stands until restated or removed, and
-    is read whenever a cycle is planned.
-
-    A record written before notes existed has neither date: it reads as a note that
-    started on the day it was recorded, with no review day.
+    A note with a review day is read until it is removed, and is due on and after that
+    day. A note without one is read for ``NOTE_WINDOW_DAYS`` after the day it is about or
+    the day it was said, whichever is later; older ones stay in the store and in an
+    export. ``unfit_today`` appears only on a note said on ``as_of`` that carries it,
+    because that is the only day it limits.
     """
+    cutoff = as_of - dt.timedelta(days=NOTE_WINDOW_DAYS - 1)
     rows: list[dict[str, Any]] = []
-    for record in evidence.get("training_preferences") or []:
+    for record in evidence.get("athlete_notes") or []:
         if not (
             isinstance(record, dict)
-            and isinstance(record.get("topic"), str)
-            and record["topic"].strip()
+            and isinstance(record.get("note_id"), str)
             and isinstance(record.get("statement"), str)
         ):
             continue
-        starts_on = _stored_date(record.get("starts_on")) or _local_day(
-            record.get("recorded_at"), timezone_name
-        )
-        review_on = _stored_date(record.get("review_on"))
-        rows.append(
-            {
-                "topic": record["topic"],
-                "statement": record["statement"],
-                "starts_on": starts_on.isoformat() if starts_on is not None else None,
-                "review_on": review_on.isoformat() if review_on is not None else None,
-                "recorded_at": record.get("recorded_at"),
-                "review_due": review_on is not None and review_on <= as_of,
-            }
-        )
+        day = _stored_date(record.get("date"))
+        said = _local_day(record.get("recorded_at"), timezone_name)
+        review = _stored_date(record.get("review_on"))
+        if review is None and not any(
+            value is not None and value >= cutoff for value in (day, said)
+        ):
+            continue
+        # Only what a row needs to say: the day it was said appears when it is not the
+        # day it is about, and the review fields only on a note that has a review day.
+        row: dict[str, Any] = {
+            "note_id": record["note_id"],
+            "statement": record["statement"],
+            "date": day.isoformat() if day is not None else None,
+        }
+        if said is not None and said != day:
+            row["said_on"] = said.isoformat()
+        if review is not None:
+            row["review_on"] = review.isoformat()
+            row["review_due"] = review <= as_of
+        if record.get("unfit_today") is True and said == as_of:
+            row["unfit_today"] = True
+        rows.append((str(record.get("recorded_at") or ""), row))
     if not rows:
         return None
-    # Newest first by when each was last recorded; the topic breaks a tie so two notes
-    # recorded in one second read in a stable order.
-    rows.sort(key=lambda row: statement_key(row["topic"]))
-    rows.sort(key=lambda row: str(row["recorded_at"] or ""), reverse=True)
-    return {"source": ATHLETE_REPORTED_SOURCE, "notes": rows}
+    rows.sort(key=lambda item: (item[0], item[1]["note_id"]), reverse=True)
+    return {"source": ATHLETE_REPORTED_SOURCE, "notes": [row for _, row in rows]}
 
 
 # --------------------------------------------------------------------------------------
@@ -3454,18 +3554,6 @@ def all_reported_activity_summaries(evidence: dict[str, Any]) -> list[dict[str, 
 # --------------------------------------------------------------------------------------
 
 
-def _state_note(value: Any) -> str:
-    """One subjective statement, in the athlete's words, inside the length this carries."""
-    if not isinstance(value, str) or not value.strip():
-        raise AthleteEvidenceError("note must be a non-empty string")
-    note = value.strip()
-    if len(note) > SUBJECTIVE_STATE_MAX_CHARS:
-        raise AthleteEvidenceError(
-            f"note must be at most {SUBJECTIVE_STATE_MAX_CHARS} characters, found {len(note)}"
-        )
-    return note
-
-
 # Every reading one stored recovery day may carry, in the order the CoachContext group
 # below writes them. Deliberately the same names ``recovery_signals`` uses: one vocabulary
 # for a recovery reading whichever route it came in on, so a coach comparing what the
@@ -3714,141 +3802,6 @@ def reported_recovery(
     return rows
 
 
-def record_subjective_state(
-    state_dir: Path | str,
-    *,
-    note: Any,
-    date: Any = None,
-    timezone_name: str = DEFAULT_TIMEZONE,
-    now: dt.datetime | None = None,
-) -> dict[str, Any]:
-    """Store how the athlete says they felt on one day, in their own sentence.
-
-    Two fields and no third: the words and the day. There is no scale, no category and no
-    severity, because every one of those would be a reading of the sentence made here
-    rather than by the coach -- and a reading made here is the one that arrives looking
-    like a fact. ``recovery_signals`` refuses a subjective feeling translated into a
-    number, correctly and still; this stores the sentence instead, which is the thing that
-    ban was protecting.
-
-    Nothing is triggered by writing one. No plan is refused, no session is moved, no rest
-    day is implied, and no validator reads this container at all. It reaches the coach as
-    the last fortnight of what the athlete said, dated, and what a run of them means is the
-    coach's judgment over them (AGENTS.md 4, 5).
-
-    **This is not the symptom channel.** Pain, illness, chest pain, dizziness and unusual
-    symptoms belong in the session request's ``red_flags``, where an explicit true limits
-    the day deterministically (AGENTS.md 9). Nothing here inspects the sentence to find out
-    which of the two it is -- a store that read the words would be diagnosing from prose,
-    and would fail exactly on the phrasings that matter. The boundary is stated in the tool
-    descriptions on both sides of it, where the model choosing between them reads.
-
-    ``date`` defaults to today in the athlete's own timezone and may not be in their
-    future, the same rule every dated statement here follows: "昨天很累" is an ordinary
-    thing to say a day late, and "tomorrow was hard" is not a report.
-
-    One note per day, and the newest wins. The response names what a restatement displaced
-    so nothing is lost quietly.
-    """
-    stated = _state_note(note)
-    parsed_date = _reported_date(date, today=athlete_today(timezone_name, now))
-    recorded_at = _recorded_at(now)
-
-    root = resolve_state_root(state_dir)
-    # 0o700 when this module creates it, matching init_store; an already-existing
-    # directory keeps whatever the store gave it.
-    root.mkdir(parents=True, mode=0o700, exist_ok=True)
-    with _exclusive_lock(root, operation="recording a subjective state"):
-        _refuse_when_handed_off(root, "recording a subjective state")
-        evidence = load_evidence(root)
-        states = evidence["subjective_states"]
-        day = parsed_date.isoformat()
-        position = _measurement_position(states, day)
-        held = states[position] if position is not None else {}
-        content = {"date": day, "note": stated}
-        state_id = canonical_hash(content)
-        if position is not None and held.get("state_id") == state_id:
-            return {
-                "athlete_evidence_version": ATHLETE_EVIDENCE_VERSION,
-                "state_id": state_id,
-                "idempotent_replay": True,
-                "replaced": None,
-                "state": held,
-                "state_count": len(states),
-            }
-        state = {
-            "state_id": state_id,
-            **content,
-            "recorded_at": recorded_at,
-            "source": ATHLETE_REPORTED_SOURCE,
-        }
-        replaced: dict[str, Any] | None = None
-        if position is None:
-            states.append(state)
-        else:
-            replaced = held
-            states[position] = state
-        _atomic_json(evidence_path(root), evidence)
-        return {
-            "athlete_evidence_version": ATHLETE_EVIDENCE_VERSION,
-            "state_id": state_id,
-            "idempotent_replay": False,
-            "replaced": replaced,
-            "state": state,
-            "state_count": len(states),
-        }
-
-
-def retract_subjective_state(
-    state_dir: Path | str,
-    *,
-    date: Any = None,
-    note: Any = None,
-    timezone_name: str = DEFAULT_TIMEZONE,
-    now: dt.datetime | None = None,
-) -> dict[str, Any]:
-    """Remove one day's note -- the athlete taking it back rather than correcting it.
-
-    Keyed by ``date`` alone, which is the whole of a note's identity here for the reason a
-    body measurement's is: one per day, so there is no second name to get wrong. ``note``
-    is accepted only so a retraction that also tries to carry one is refused by name -- a
-    statement that says the day's words should not stand cannot also state them.
-
-    A retraction that finds nothing is not an error, which is what keeps it safe to repeat.
-    """
-    if note is not None:
-        raise AthleteEvidenceError(
-            "a retraction states the day's note should not stand; a new note belongs in "
-            "a fresh subjective state instead"
-        )
-    day = _reported_date(date, today=athlete_today(timezone_name, now)).isoformat()
-
-    root = resolve_state_root(state_dir)
-    # 0o700 when this module creates it, matching init_store; an already-existing
-    # directory keeps whatever the store gave it.
-    root.mkdir(parents=True, mode=0o700, exist_ok=True)
-    with _exclusive_lock(root, operation="retracting a subjective state"):
-        _refuse_when_handed_off(root, "retracting a subjective state")
-        evidence = load_evidence(root)
-        states = evidence["subjective_states"]
-        position = _measurement_position(states, day)
-        if position is None:
-            return {
-                "retracted": True,
-                "removed": None,
-                "state_count": len(states),
-                "note": f"no subjective state for {day} was found to retract",
-            }
-        removed = states.pop(position)
-        _atomic_json(evidence_path(root), evidence)
-        return {
-            "retracted": True,
-            "removed": removed,
-            "state_count": len(states),
-            "note": None,
-        }
-
-
 SESSION_NOT_TRAINED = "not_trained"
 
 
@@ -3880,7 +3833,7 @@ def record_session_not_trained(
     The gap this closes (issue #468, the concrete trigger for issue #30 Part B): a
     planned session nothing attached to reads ``planned`` for ever, and the athlete
     saying "that day I did not train" had nowhere to go. ``confirmActivityMatch`` needs
-    an activity and a pair sitting in ``reconciliation.ambiguous``; ``recordSubjectiveState``
+    an activity and a pair sitting in ``reconciliation.ambiguous``; ``recordAthleteNote``
     is a sentence nothing fires on. So an absence the athlete had already resolved out
     loud stayed exactly as ambiguous as the day it went unmatched.
 
@@ -4051,44 +4004,6 @@ def confirmed_session_outcomes(
             continue
         resolved[session_id] = record
     return resolved
-
-
-def reported_subjective_states(
-    evidence: dict[str, Any], start: dt.date, end: dt.date
-) -> list[dict[str, Any]]:
-    """What the athlete said about how they felt, between ``start`` and ``end``.
-
-    Newest day first, each row the sentence and its date and nothing else. Nothing is
-    counted, grouped, scored or compared against a recovery reading -- "three weeks of
-    this" is a pattern the coach sees in the rows, and a run length computed here would be
-    that judgment made in the wrong layer (AGENTS.md 4, 5).
-
-    A record too damaged to place on a date, or carrying no readable sentence, is skipped
-    rather than allowed to fail the whole build -- the stance every reader in this file
-    takes.
-    """
-    rows: list[dict[str, Any]] = []
-    for record in evidence.get("subjective_states") or []:
-        if not isinstance(record, dict):
-            continue
-        try:
-            day = dt.date.fromisoformat(str(record.get("date")))
-        except ValueError:
-            continue
-        if not (start <= day <= end):
-            continue
-        stated = record.get("note")
-        if not isinstance(stated, str) or not stated.strip():
-            continue
-        rows.append(
-            {
-                "date": day.isoformat(),
-                "note": stated,
-                "recorded_at": record.get("recorded_at"),
-            }
-        )
-    rows.sort(key=lambda item: item["date"], reverse=True)
-    return rows
 
 
 # --------------------------------------------------------------------------------------

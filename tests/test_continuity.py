@@ -48,7 +48,15 @@ class ContinuityTests(unittest.TestCase):
         self.assertEqual(result["context"]["target_week"], ["2026-08-17", "2026-08-23"])
         self.assertIn("week", result["plan_state"]["current_plan"])
         self.assertEqual(result["context"]["dates_with_step_evidence"], [])
-        self.assertTrue(result["delivery"]["sessions"])
+        table = result["plan_state"]["current_plan"]["week"]["sessions"]
+        sessions = [dict(zip(table["cols"], row)) for row in table["rows"]]
+        future = [s for s in response["plan_state"]["current_plan"]["week"]["sessions"]
+                  if s["scheduled_date"] >= "2026-08-14"]
+        self.assertTrue(future)
+        for original in future:
+            kept = next(s for s in sessions if s["session_id"] == original["session_id"])
+            self.assertEqual(original["execution"], kept["execution"])
+        self.assertNotIn("sessions", result["delivery"])
 
     def test_ties_missing_time_and_range(self):
         rows = [dict(date=d, activity_id=str(i), duration_minutes=m, sport="running")
@@ -73,10 +81,10 @@ class ContinuityTests(unittest.TestCase):
     def test_stale_or_unresolved(self):
         response, rows = trial.snapshot("regular")
         response["context"]["freshness"]["activities"] = "stale"
-        response["context"]["constraints"]["red_flags"]["pain"] = True
+        response["context"]["constraints"]["unfit_today"] = True
         result = view.coach_read(response, rows, TARGET)
         self.assertIsNone(result["context"]["recorded_patterns_not_prescriptions"])
-        self.assertTrue(result["context"]["constraints"]["red_flags"]["pain"])
+        self.assertTrue(result["context"]["constraints"]["unfit_today"])
         response["delivery"]["unresolved_delivery"] = {"status": "pending"}
         self.assertIs(view.coach_read(response, rows, TARGET), response)
         for response in ({"status": "no_plan_state"}, {"status": "blocked"}):

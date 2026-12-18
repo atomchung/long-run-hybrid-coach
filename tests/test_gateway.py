@@ -304,6 +304,30 @@ def _http_error(url: str, status: int) -> urllib.error.HTTPError:
     return urllib.error.HTTPError(url, status, "denied", None, None)
 
 
+
+def delivery_rows(payload: dict) -> list[dict]:
+    """Each session's delivery evidence, read where a model reads it.
+
+    A session that carries the plan no longer repeats the week's delivery fields under
+    ``delivery.sessions`` (issue #654); they are the plan's own ``execution`` values.
+    """
+    sessions = payload["plan_state"]["current_plan"]["week"]["sessions"]
+    return [
+        {
+            "session_id": item["session_id"],
+            "scheduled_date": item.get("scheduled_date"),
+            "match_status": item.get("match_status"),
+            **{
+                key: (item.get("execution") or {}).get(key)
+                for key in (
+                    "publish_supported", "delivery_state", "external_id",
+                    "superseded_external_id",
+                )
+            },
+        }
+        for item in sessions
+    ]
+
 class FakeIntervals:
     """One injected fetcher standing in for every intervals.icu call the gateway makes.
 
@@ -1152,8 +1176,10 @@ class GatewaySessionTests(GatewayTestCase):
 
     def test_session_reports_observable_delivery_state_only(self):
         _, payload = self.route("session", body={"read": "all", }, token=TOKEN_A)
-        states = {entry["delivery_state"] for entry in payload["delivery"]["sessions"]}
+        states = {entry["delivery_state"] for entry in delivery_rows(payload)}
         self.assertEqual({"not_published"}, states)
+        # The plan is in this response, so its week is not listed a second time.
+        self.assertNotIn("sessions", payload["delivery"])
         self.assertNotIn("garmin", json.dumps(payload["delivery"]).lower())
 
     def test_unique_same_day_candidates_are_available_for_review_without_a_write_or_question(self):
@@ -1312,7 +1338,7 @@ class GatewaySessionTests(GatewayTestCase):
         self.assertEqual("2026-08-13", group["window_end"])
         self.assertEqual(48.0, group["days"][0]["readiness_score"])
         self.assertFalse(
-            [note for note in payload["unknowns"] if "no client upload supplied" in note]
+            [note for note in payload["context"]["unknowns"] if "no client upload supplied" in note]
         )
         # The group is context input, not a second owner store or a retained health copy.
         self.assertEqual(before, self.snapshot(self.state_dir))
@@ -1327,7 +1353,7 @@ class GatewaySessionTests(GatewayTestCase):
         self.assertTrue(
             [
                 note
-                for note in next_session["unknowns"]
+                for note in next_session["context"]["unknowns"]
                 if note.startswith("recovery_signals:")
             ]
         )
@@ -1347,7 +1373,7 @@ class GatewaySessionTests(GatewayTestCase):
         self.assertFalse(
             [
                 note
-                for note in payload["unknowns"]
+                for note in payload["context"]["unknowns"]
                 if "no client upload supplied" in note
             ]
         )
@@ -2497,7 +2523,7 @@ class GatewayInitializationTests(GatewayTestCase):
         return self.gateway._prepare_transaction(
             owner_id,
             claims=_initialization_claims(owner=binding(owner_id, key=HMAC_KEY), initial_plan=plan),
-            effect={"plan": plan}, preview={}, validation={"red_flags": {}, "today": "2026-08-13"},
+            effect={"plan": plan}, preview={}, validation={"unfit_today": False, "today": "2026-08-13"},
             recovery_inputs={"initialization_request": request}, confirmation_required=True, now=moment,
         )["proposal"]
 
@@ -2547,7 +2573,7 @@ class GatewayInitializationTests(GatewayTestCase):
     def first_plan_after_receiving_guidance(self):
         """Keep the guidance from the same conversation that confirms its first plan."""
         self.fake.activities = []
-        status, first = self.route("session", body={"all_clear": True}, token=TOKEN_A)
+        status, first = self.route("session", body={}, token=TOKEN_A)
         self.assertEqual(200, status, first)
         self.assertEqual("no_plan_state", first["status"])
         self.assertFalse(first["plan_state"]["present"])
@@ -2569,7 +2595,6 @@ class GatewayInitializationTests(GatewayTestCase):
         status, later = self.route(
             "session",
             body={
-                "all_clear": True,
                 "guidance_received": True,
                 "guidance_digest": first["guidance_digest"],
             },
@@ -2594,7 +2619,6 @@ class GatewayInitializationTests(GatewayTestCase):
             status, later = self.route(
                 "session",
                 body={
-                    "all_clear": True,
                     "guidance_received": True,
                     "guidance_digest": first["guidance_digest"],
                 },
@@ -2933,15 +2957,16 @@ class GatewayInitializationTests(GatewayTestCase):
         self.assertEqual("passed", decorated["status"])
         self.assertEqual(plain["preview"], decorated["preview"])
 
-    def test_a_symptom_code_on_a_first_plan_is_sent_to_red_flags(self):
+    def test_a_symptom_code_on_a_first_plan_is_sent_to_the_note(self):
         """Review finding: with the change-only fields ignored, a symptom the model put in
-        reason_codes alone would vanish. It is refused with where it belongs; stated in
-        red_flags too, the plan goes through to the same boundary as before."""
+        reason_codes alone would vanish. It is refused with where it belongs: a note
+        recorded as unfit_today, which is what limits today."""
         request = copy.deepcopy(ONBOARDING)
         request["reason_codes"] = ["pain_or_illness_flag"]
         status, refused = self.prepare(request)
         self.assertEqual(400, refused.get("status_code", status), refused)
-        self.assertIn("red_flags", str(refused.get("detail")))
+        self.assertIn("recordAthleteNote", str(refused.get("detail")))
+        self.assertIn("unfit_today", str(refused.get("detail")))
         # The control: any other change-only value is ignored as before.
         request["reason_codes"] = ["schedule_or_equipment_changed"]
         status, payload = self.prepare(request)
@@ -3816,7 +3841,7 @@ class GatewayInitializationTests(GatewayTestCase):
 
         `startCoachSession` returns no context for an empty account, so a context
         arriving here was assembled rather than passed back -- and one carrying
-        `constraints.red_flags`, exactly where a real CoachContext carries them, put a
+        `constraints.unfit_today`, exactly where a real CoachContext carries it, put a
         stated symptom somewhere nothing on this path reads. That request used to
         return 200 with a first week built as though the athlete had said nothing.
         """
@@ -3829,7 +3854,7 @@ class GatewayInitializationTests(GatewayTestCase):
                     f"decision_{route}",
                     body={
                         "change_request": self.change_request(),
-                        "context": {"constraints": {"red_flags": {"chest_pain": True}}},
+                        "context": {"constraints": {"unfit_today": True}},
                         **rest,
                     },
                     token=TOKEN_A,
@@ -4067,7 +4092,7 @@ class FirstPlanSymptomBoundaryTests(GatewayTestCase):
     about both routes at once. Two accounts, one symptom, one day: a settled athlete
     asking for an ordinary weekly change, and a new athlete asking for a first week --
     said in the same words, in the same turn, and until now answered differently, since
-    an account with no PlanState has no CoachContext for a red flag to travel in.
+    an account with no PlanState has no CoachContext for the limit to travel in.
     """
 
     def setUp(self):
@@ -4079,10 +4104,15 @@ class FirstPlanSymptomBoundaryTests(GatewayTestCase):
         self.before = load("plan-state-v1.json")
         self.settled_athlete = self.seed_owner(TOKEN_B, athlete_id="i2", plan=self.before)
         self.context = load("coach-context-day-4.json")
-        self.context["constraints"]["red_flags"]["chest_pain"] = True
+        self.context["constraints"]["unfit_today"] = True
 
     def first_plan(
-        self, route: str, *, request: dict[str, Any] | None = None, **body: Any
+        self,
+        route: str,
+        *,
+        request: dict[str, Any] | None = None,
+        unfit: bool = False,
+        **body: Any,
     ) -> tuple[int, Any]:
         payload: dict[str, Any] = {
             "change_request": as_change_request(
@@ -4091,11 +4121,25 @@ class FirstPlanSymptomBoundaryTests(GatewayTestCase):
         }
         if route == "apply":
             payload = {}
-            flags = body.pop("red_flags", None)
-            if flags:
-                self.route("session", body={"red_flags": flags}, token=TOKEN_A)
+        # What the athlete said is a note, recorded before the call that reads it.
+        if unfit:
+            self.state_unfit()
         payload.update(body)
         return self.route(f"decision_{route}", body=payload, token=TOKEN_A)
+
+    def state_unfit(self, statement: str = "今天胸口有點悶") -> dict[str, Any]:
+        """A note the coach records as the athlete not fit to train today."""
+        status, recorded = self.route(
+            "athlete_note_record",
+            body={"statement": statement, "unfit_today": True},
+            token=TOKEN_A,
+        )
+        self.assertEqual(200, status, recorded)
+        return recorded["note"]
+
+    def restart(self) -> None:
+        """A redeploy: every report held in this process's memory is gone."""
+        self.gateway = CoachGateway(self.config, fetch=self.fake, now=lambda: self.now)
 
     def weekly_change(self, route: str, **body: Any) -> tuple[int, Any]:
         payload: dict[str, Any] = {
@@ -4114,7 +4158,7 @@ class FirstPlanSymptomBoundaryTests(GatewayTestCase):
         stated = [
             error
             for error in payload["validation"]["errors"]
-            if "explicit red flag" in error
+            if "not fit to train today" in error
         ]
         self.assertEqual(1, len(stated), payload["validation"]["errors"])
         return stated[0]
@@ -4133,16 +4177,79 @@ class FirstPlanSymptomBoundaryTests(GatewayTestCase):
             "; this plan still trains today: "
         )
 
-        status, refused_first_plan = self.first_plan(
-            "prepare", red_flags={"chest_pain": True}
-        )
+        status, refused_first_plan = self.first_plan("prepare", unfit=True)
 
         self.assertEqual(change_status, status, refused_first_plan)
         self.assertEqual(refused_change["error"], refused_first_plan["error"])
         refusal = self.symptom_refusal(refused_first_plan)
         self.assertTrue(refusal.startswith(limit), (refusal, limit))
         self.assertTrue(refusal.endswith("running-2026-08-13 running"), refusal)
-        self.assertFalse(self.state_dir.exists())
+        self.assertFalse((self.state_dir / "store.json").is_file())
+
+    def test_a_symptom_stated_before_a_restart_still_refuses_training_today(self):
+        """The harmful case this record exists for: the same day survives a redeploy.
+
+        A symptom held in memory was lost on a deploy, and the next conversation of the
+        same day wrote a first week that trained the athlete today. The note is stored,
+        so the day it was said is limited from the store whichever process asks.
+        """
+        self.state_unfit("膝蓋外側很痛，今天不想跑")
+        self.restart()
+
+        status, refused = self.first_plan("prepare")
+
+        self.assertEqual(422, status, refused)
+        self.assertIn("running-2026-08-13 running", self.symptom_refusal(refused))
+        self.assertFalse((self.state_dir / "store.json").is_file())
+
+    def test_yesterdays_symptom_does_not_limit_today(self):
+        """The false-positive control for the date: yesterday's knee is context today."""
+        today = self.now
+        self.now = today - dt.timedelta(days=1)
+        self.state_unfit("膝蓋外側很痛，今天不想跑")
+        self.now = today
+        self.restart()
+
+        status, prepared = self.first_plan("prepare")
+
+        self.assertEqual(200, status, prepared)
+        self.assertEqual("passed", prepared["status"])
+
+    def test_a_note_without_unfit_today_never_limits_a_day(self):
+        """The false-positive control for the kind: only unfit_today limits a day.
+
+        A surgery, tiredness, a knee: what the athlete said is stored and read, and none
+        of it limits today unless the coach recorded that they are not fit to train.
+        """
+        for statement in ("上個月做了半月板手術，醫生說可以慢慢恢復", "很累", "膝蓋外側有點痛"):
+            status, recorded = self.route(
+                "athlete_note_record", body={"statement": statement}, token=TOKEN_A
+            )
+            self.assertEqual(200, status, recorded)
+            self.assertNotIn("unfit_today", recorded["note"])
+
+        status, prepared = self.first_plan("prepare")
+
+        self.assertEqual(200, status, prepared)
+        self.assertEqual("passed", prepared["status"])
+
+    def test_retracting_the_note_lifts_the_limit(self):
+        """The note is the only thing limiting today, so removing it opens the day."""
+        note = self.state_unfit()
+        status, refused = self.first_plan("prepare")
+        self.assertEqual(422, status, refused)
+
+        status, retracted = self.route(
+            "athlete_record_retract",
+            body={"kind": "athlete_note", "note_id": note["note_id"]},
+            token=TOKEN_A,
+        )
+        self.assertEqual(200, status, retracted)
+        self.assertTrue(retracted["retracted"])
+
+        status, prepared = self.first_plan("prepare")
+        self.assertEqual(200, status, prepared)
+        self.assertEqual("passed", prepared["status"])
 
     def test_the_same_symptom_leaves_a_first_plan_that_rests_today_open(self):
         """The false-positive control, and the answer the boundary steers toward.
@@ -4155,15 +4262,12 @@ class FirstPlanSymptomBoundaryTests(GatewayTestCase):
             rest_day(), easy_run(scheduled_date="2026-08-15")
         )
 
-        status, prepared = self.first_plan(
-            "prepare", request=request, red_flags={"chest_pain": True}
-        )
+        status, prepared = self.first_plan("prepare", request=request, unfit=True)
         self.assertEqual(200, status, prepared)
 
         status, applied = self.first_plan(
             "apply",
             request=request,
-            red_flags={"chest_pain": True},
             proposal=prepared["proposal"],
             confirmed=True,
         )
@@ -4173,19 +4277,14 @@ class FirstPlanSymptomBoundaryTests(GatewayTestCase):
         self.assertEqual(1, read_current_plan(self.state_dir)["current_version"])
 
     def test_an_athlete_who_stated_nothing_authors_the_identical_first_plan(self):
-        """Omission is not an all-clear, and it is not a refusal either.
+        """Nothing stated is not a refusal.
 
-        The same week that trains today, from an athlete who was never asked, was asked
-        and did not answer, or answered no. Every one goes through: only a symptom stated
-        as present is evidence, and the rest are the same unknown they were before this
-        boundary existed.
+        The same week that trains today, from an athlete who said nothing about how they
+        are: it goes through, because only a note recorded as unfit_today limits the day.
         """
-        for stated in ({}, {"red_flags": {}}, {"red_flags": {"chest_pain": None}},
-                       {"red_flags": {"chest_pain": False, "pain": False}}):
-            with self.subTest(stated=stated):
-                status, prepared = self.first_plan("prepare", **stated)
-                self.assertEqual(200, status, prepared)
-                self.assertEqual("passed", prepared["status"])
+        status, prepared = self.first_plan("prepare")
+        self.assertEqual(200, status, prepared)
+        self.assertEqual("passed", prepared["status"])
 
         # And the last of those confirms without resending anything, because what the
         # athlete said is not part of the plan the proposal binds.
@@ -4208,7 +4307,7 @@ class FirstPlanSymptomBoundaryTests(GatewayTestCase):
 
         status, refused = self.first_plan(
             "apply",
-            red_flags={"chest_pain": True},
+            unfit=True,
             proposal=prepared["proposal"],
             confirmed=True,
         )
@@ -4216,14 +4315,14 @@ class FirstPlanSymptomBoundaryTests(GatewayTestCase):
         self.assertEqual(422, status, refused)
         self.assertEqual("validation_failed", refused["error"])
         self.assertIn("running-2026-08-13 running", self.symptom_refusal(refused))
-        self.assertFalse(self.state_dir.exists())
+        self.assertFalse((self.state_dir / "store.json").is_file())
 
     def test_a_concise_first_plan_confirmation_passes_the_same_guards(self):
         """The route a model following the served prompt actually takes.
 
         `applyCoachDecision` with the proposal alone reaches `apply_initialization`
-        through a branch that used to skip every first-plan guard. A symptom in
-        `context.constraints.red_flags` -- where a CoachContext really does carry one --
+        through a branch that used to skip every first-plan guard. A limit in
+        `context.constraints.unfit_today` -- where a CoachContext really does carry it --
         wrote a plan that trained the athlete that same day, with no warning and no
         unknown. Found by an independent review of this branch.
         """
@@ -4231,7 +4330,7 @@ class FirstPlanSymptomBoundaryTests(GatewayTestCase):
         state_dir = self.state_dir
 
         for name, extra in (
-            ("symptom hidden in a context", {"context": {"constraints": {"red_flags": {"chest_pain": True}}}}),
+            ("symptom hidden in a context", {"context": {"constraints": {"unfit_today": True}}}),
             ("a plan id that cannot exist", {"plan_id": "whatever"}),
             ("a field a first plan has no place for", {"nonsense": 1}),
         ):
@@ -4286,6 +4385,8 @@ class FirstPlanSymptomBoundaryTests(GatewayTestCase):
                 self.assertEqual(400, status, payload)
                 self.assertEqual("invalid_request", payload["error"])
                 self.assertIn("red_flags", payload["detail"])
+                if route == "prepare":
+                    self.assertIn("recordAthleteNote", payload["detail"])
         self.assertEqual(before_files, self.snapshot(settled_dir))
 
 
@@ -4397,8 +4498,8 @@ class ReadingByPurposeTests(GatewayTestCase):
         return self.route("session", body=body, token=token)
 
     def test_a_group_the_read_left_out_comes_back_identical_from_the_same_snapshot(self):
-        _, compact = self.read({"all_clear": True, "read": ["today"]})
-        _, whole = self.read({"all_clear": True, "read": "all"})
+        _, compact = self.read({"read": ["today"]})
+        _, whole = self.read({"read": "all"})
         self.assertNotIn("cycle_sessions", compact["context"])
 
         status, expanded = self.route(
@@ -4423,7 +4524,7 @@ class ReadingByPurposeTests(GatewayTestCase):
         the whole context's bytes. Both still work, because the reference names the held
         copy -- which is why issue #239's reference route had to land first.
         """
-        _, compact = self.read({"all_clear": True, "read": ["today"]})
+        _, compact = self.read({"read": ["today"]})
 
         status, prepared = self.route(
             "decision_prepare",
@@ -4453,7 +4554,7 @@ class ReadingByPurposeTests(GatewayTestCase):
         preview against it would judge the change on evidence the read happened to
         carry. It is refused, and the refusal says what to send instead.
         """
-        _, compact = self.read({"all_clear": True, "read": ["today"]})
+        _, compact = self.read({"read": ["today"]})
 
         status, payload = self.route(
             "decision_prepare",
@@ -4471,12 +4572,12 @@ class ReadingByPurposeTests(GatewayTestCase):
         self.assertIn("context_id", payload["detail"])
 
     def test_an_expansion_past_the_snapshot_names_the_read_that_replaces_it(self):
-        _, compact = self.read({"all_clear": True, "read": ["today"]})
+        _, compact = self.read({"read": ["today"]})
         self.now = self.now + dt.timedelta(seconds=CONTEXT_RETENTION_SECONDS + 60)
 
         status, payload = self.route(
             "evidence_read",
-            body={"context_id": compact["context"]["context_id"], "read": ["history"]},
+            body={"context_id": compact["context"]["context_id"], "read": ["week"]},
             token=TOKEN_A,
         )
 
@@ -4484,8 +4585,14 @@ class ReadingByPurposeTests(GatewayTestCase):
         self.assertEqual("context_expired", payload["error"])
         self.assertIn("getCoachState", payload["detail"])
 
+        self.assertIn("requested groups", payload["detail"])
+        status, fresh = self.route("state", body={"read": ["week"]}, token=TOKEN_A)
+        self.assertEqual(200, status, fresh)
+        self.assertIn("cycle_sessions", fresh["context"])
+        self.assertNotEqual(compact["context"]["context_id"], fresh["context"]["context_id"])
+
     def test_one_athletes_snapshot_is_not_reachable_from_another_credential(self):
-        _, mine = self.read({"all_clear": True, "read": ["today"]})
+        _, mine = self.read({"read": ["today"]})
         self.seed_owner(TOKEN_B, athlete_id="i2", plan=load("plan-state-v1.json"))
 
         status, payload = self.route(
@@ -4504,11 +4611,11 @@ class ReadingByPurposeTests(GatewayTestCase):
         which is why it is in the response at all -- so what is left is not sending the
         same 9,000 characters to a conversation that already has them.
         """
-        _, first = self.read({"all_clear": True})
+        _, first = self.read({})
         judgment = first["coaching_guidance"]
 
         _, again = self.read({
-            "all_clear": True, "guidance_received": True,
+            "guidance_received": True,
             "guidance_digest": first["guidance_digest"],
         })
 
@@ -4521,14 +4628,182 @@ class ReadingByPurposeTests(GatewayTestCase):
         )
         self.assertIn("guidance_received", again["coaching_guidance"])
 
+    def test_a_plan_version_the_conversation_holds_is_named_not_resent(self):
+        """The PlanState rides on every training read; a second copy is the same bytes.
+
+        Issue #654: a client asking today, then recovery, then the week was handed the
+        whole plan three times. Named by version, it is sent once, and the identifiers
+        the decision calls take stay in the response.
+        """
+        _, first = self.read({"read": ["today"]})
+        version = first["plan_state"]["plan_version"]
+
+        status, again = self.read({"read": ["recovery"], "plan_version_held": version})
+
+        self.assertEqual(200, status, again)
+        held = again["plan_state"]
+        self.assertNotIn("current_plan", held)
+        self.assertIn(f"plan_version {version}", held["current_plan_held"])
+        self.assertIn("plan_version_held", held["current_plan_held"])
+        self.assertEqual(first["plan_state"]["plan_id"], held["plan_id"])
+        self.assertEqual(version, held["plan_version"])
+        self.assertLess(len(json.dumps(again)), len(json.dumps(first)))
+
+    def test_a_held_plan_that_has_moved_arrives_in_full(self):
+        _, first = self.read({"read": ["today"]})
+        stale = first["plan_state"]["plan_version"] - 1
+
+        _, again = self.read({"read": ["today"], "plan_version_held": stale})
+
+        self.assertEqual(first["plan_state"]["current_plan"], again["plan_state"]["current_plan"])
+        self.assertNotIn("current_plan_held", again["plan_state"])
+
+    def test_plan_version_held_is_the_integer_a_read_returned(self):
+        for value in ("1", True, 1.0):
+            with self.subTest(value=value):
+                status, refused = self.read({"read": ["today"], "plan_version_held": value})
+                self.assertEqual(400, status, refused)
+
+    def test_the_status_read_takes_the_same_held_fields(self):
+        """getCoachState returned the whole guidance on every call (issue #654)."""
+        _, first = self.route("state", body={"read": ["today"]}, token=TOKEN_A)
+        status, again = self.route(
+            "state",
+            body={
+                "read": ["week"],
+                "guidance_received": True,
+                "guidance_digest": first["guidance_digest"],
+                "plan_version_held": first["plan_state"]["plan_version"],
+            },
+            token=TOKEN_A,
+        )
+
+        self.assertEqual(200, status, again)
+        self.assertIn("Unchanged", again["coaching_guidance"])
+        self.assertIn("current_plan_held", again["plan_state"])
+        self.assertLess(len(json.dumps(again)) * 2, len(json.dumps(first)))
+
+    def test_unknowns_and_the_weeks_delivery_fields_are_sent_once(self):
+        _, carried = self.read({"read": ["today"]})
+        self.assertNotIn("unknowns", carried)
+        self.assertIsInstance(carried["context"]["unknowns"], list)
+        self.assertNotIn("sessions", carried["delivery"])
+        self.assertIn("max_delivery_state", carried["delivery"])
+
+        # A read that does not carry the plan still lists each session's delivery state:
+        # there it is the only place the week's delivery is stated.
+        _, correcting = self.read({"read": ["records"]})
+        self.assertNotIn("current_plan", correcting["plan_state"])
+        self.assertTrue(correcting["delivery"]["sessions"])
+
+    def note(self, **body: Any) -> dict[str, Any]:
+        status, recorded = self.route("athlete_note_record", body=body, token=TOKEN_A)
+        self.assertEqual(200, status, recorded)
+        return recorded
+
+    def test_a_note_unfit_today_reaches_every_later_read_after_a_restart(self):
+        """Issue #601, and the deploy it did not survive: the knee is stored, not held."""
+        self.note(statement="膝蓋外側很痛，今天不想跑", unfit_today=True)
+        self.gateway = CoachGateway(self.config, fetch=self.fake, now=lambda: self.now)
+
+        _, later = self.read({"read": ["today"]})
+
+        self.assertIs(True, later["context"]["constraints"]["unfit_today"])
+        note = later["context"]["athlete_notes"]["notes"][0]
+        self.assertEqual("膝蓋外側很痛，今天不想跑", note["statement"])
+        self.assertIs(True, note["unfit_today"])
+
+    def test_an_older_clients_all_clear_is_accepted_and_ignored(self):
+        """A denial is not stored, and it cannot erase a note said today."""
+        _, plain = self.read({"read": ["today"]})
+        status, cleared = self.read({"read": ["today"], "all_clear": True})
+        self.assertEqual(200, status, cleared)
+        self.assertIs(False, cleared["context"]["constraints"]["unfit_today"])
+        self.assertEqual(
+            plain["context"]["constraints"], cleared["context"]["constraints"]
+        )
+
+        self.note(statement="膝蓋外側很痛，今天不想跑", unfit_today=True)
+        _, later = self.read({"read": ["today"], "all_clear": True})
+        self.assertIs(True, later["context"]["constraints"]["unfit_today"])
+
+    def test_taking_back_the_note_lifts_todays_limit(self):
+        recorded = self.note(statement="膝蓋外側很痛，今天不想跑", unfit_today=True)
+        status, retracted = self.route(
+            "athlete_record_retract",
+            body={"kind": "athlete_note", "note_id": recorded["note"]["note_id"]},
+            token=TOKEN_A,
+        )
+        self.assertEqual(200, status, retracted)
+        self.assertEqual(recorded["note"], retracted["removed"])
+
+        _, after = self.read({"read": ["today"]})
+
+        self.assertIs(False, after["context"]["constraints"]["unfit_today"])
+        self.assertIsNone(after["context"]["athlete_notes"])
+
+    def test_a_note_from_another_day_is_context_not_a_limit(self):
+        """The false-positive control: yesterday's knee is not today's."""
+        today = self.now
+        self.now = today - dt.timedelta(days=1)
+        self.note(statement="膝蓋外側很痛，今天不想跑", unfit_today=True, review_on="2026-08-16")
+        self.now = today
+
+        _, later = self.read({"read": ["today"]})
+
+        self.assertIs(False, later["context"]["constraints"]["unfit_today"])
+        note = later["context"]["athlete_notes"]["notes"][0]
+        self.assertEqual("膝蓋外側很痛，今天不想跑", note["statement"])
+        self.assertNotIn("unfit_today", note)
+
+    def test_a_note_without_unfit_today_never_limits_a_day(self):
+        for statement in ("上個月做了半月板手術", "很累"):
+            self.note(statement=statement)
+
+        _, later = self.read({"read": ["today"]})
+
+        self.assertIs(False, later["context"]["constraints"]["unfit_today"])
+        notes = later["context"]["athlete_notes"]["notes"]
+        self.assertEqual(2, len(notes))
+        for note in notes:
+            self.assertNotIn("unfit_today", note)
+
+    def test_a_note_is_in_the_export_and_goes_with_a_deletion(self):
+        self.note(statement="膝蓋外側很痛，今天不想跑", unfit_today=True)
+
+        _, export = self.route("data_export", token=TOKEN_A)
+        [stored] = export["athlete_evidence"]["athlete_notes"]
+        self.assertEqual(
+            ("膝蓋外側很痛，今天不想跑", True), (stored["statement"], stored["unfit_today"])
+        )
+        removes = owner_data.deletion_preview(
+            self.state_dir, identity_db=self.identity_db, owner_id=self.owner_id
+        )["removes"]
+        self.assertEqual(1, removes["athlete_notes"])
+        self.assertNotIn("training_notes", removes)
+        self.assertNotIn("subjective_states", removes)
+
+    def test_red_flags_from_an_older_catalogue_are_refused_with_where_they_go(self):
+        """A stated symptom sent to a field that is gone is never silently dropped."""
+        status, refused = self.read({"read": ["today"], "red_flags": {"pain": True}})
+
+        self.assertEqual(400, status, refused)
+        self.assertIn("recordAthleteNote", refused["detail"])
+        self.assertIn("unfit_today", refused["detail"])
+        for stated in ({"pain": None}, {"pain": False, "illness": None}, {}):
+            with self.subTest(red_flags=stated):
+                status, payload = self.read({"read": ["today"], "red_flags": stated})
+                self.assertEqual(200, status, payload)
+                self.assertIs(False, payload["context"]["constraints"]["unfit_today"])
+
     def test_unnamed_held_guidance_is_unverified_even_after_the_text_changes(self):
         """A receipt flag alone cannot establish which release's text is held."""
-        _, first = self.read({"all_clear": True})
+        _, first = self.read({})
         changed = first["coaching_guidance"] + "\nA changed reference."
         for judgment in (first["coaching_guidance"], changed):
             for digest in (None, ""):
                 with self.subTest(changed=judgment == changed, digest=digest):
-                    body = {"all_clear": True, "guidance_received": True}
+                    body = {"guidance_received": True}
                     if digest is not None:
                         body["guidance_digest"] = digest
                     with mock.patch.object(orchestration, "training_judgment", return_value=judgment):
@@ -4545,7 +4820,7 @@ class ReadingByPurposeTests(GatewayTestCase):
 
     def test_a_conversation_that_says_nothing_still_receives_the_whole_judgment(self):
         """The default is the safe one: a client that never heard of the flag is unchanged."""
-        _, payload = self.read({"all_clear": True})
+        _, payload = self.read({})
 
         self.assertEqual(orchestration.training_judgment(), payload["coaching_guidance"])
 
@@ -4555,7 +4830,7 @@ class ReadingByPurposeTests(GatewayTestCase):
         from then -- and the two disagree exactly where it matters. `startCoachSession`
         cannot produce that pair; it reads both in one call.
         """
-        _, correction = self.read({"all_clear": True, "read": ["records"]})
+        _, correction = self.read({"read": ["records"]})
         context_id = correction["context"]["context_id"]
         status, prepared = self.route(
             "decision_prepare",
@@ -4593,7 +4868,7 @@ class ReadingByPurposeTests(GatewayTestCase):
         needs telling. Silence here leaves it worse off than before any of this existed:
         it holds a plan it believes, and nothing to check it against.
         """
-        _, correction = self.read({"all_clear": True, "read": ["records"]})
+        _, correction = self.read({"read": ["records"]})
         context_id = correction["context"]["context_id"]
         first = self.route(
             "evidence_read",
@@ -4631,7 +4906,7 @@ class ReadingByPurposeTests(GatewayTestCase):
 
     def test_the_plan_reaches_one_expansion_of_a_snapshot_and_not_the_next(self):
         """"Sent once" has to be true of the second expansion, not only the first."""
-        _, correction = self.read({"all_clear": True, "read": ["records"]})
+        _, correction = self.read({"read": ["records"]})
         context_id = correction["context"]["context_id"]
 
         first = self.route(
@@ -4667,7 +4942,7 @@ class ReadingByPurposeTests(GatewayTestCase):
         only way out was a second `startCoachSession`: another provider read, another
         reconciliation, for a question the first one already answered.
         """
-        _, correction = self.read({"all_clear": True, "read": ["records"]})
+        _, correction = self.read({"read": ["records"]})
         self.assertIsNone(correction["plan_state"].get("current_plan"))
 
         status, expanded = self.route(
@@ -4696,7 +4971,7 @@ class ReadingByPurposeTests(GatewayTestCase):
         and 12,000 characters of it arriving again is the repetition this whole
         mechanism exists to stop.
         """
-        _, today = self.read({"all_clear": True, "read": ["today"]})
+        _, today = self.read({"read": ["today"]})
         self.assertIsNotNone(today["plan_state"]["current_plan"])
 
         status, expanded = self.route(
@@ -4709,7 +4984,7 @@ class ReadingByPurposeTests(GatewayTestCase):
         self.assertNotIn("plan_state", expanded)
 
     def test_an_expansion_that_is_still_not_about_training_gets_no_plan(self):
-        _, correction = self.read({"all_clear": True, "read": ["records"]})
+        _, correction = self.read({"read": ["records"]})
 
         status, expanded = self.route(
             "evidence_read",
@@ -4723,8 +4998,8 @@ class ReadingByPurposeTests(GatewayTestCase):
     # -- one session, one day, one movement -------------------------------------------
 
     def test_one_session_comes_back_whole_and_says_what_it_left_out(self):
-        _, compact = self.read({"all_clear": True, "read": ["today"]})
-        _, whole = self.read({"all_clear": True, "read": "all"})
+        _, compact = self.read({"read": ["today"]})
+        _, whole = self.read({"read": "all"})
         session_id = whole["context"]["cycle_sessions"][0]["session_id"]
 
         status, focused = self.route(
@@ -4752,9 +5027,9 @@ class ReadingByPurposeTests(GatewayTestCase):
         self.assertEqual({"sessions": [session_id]}, focused["focused"]["focus"])
 
     def test_a_focused_expansion_costs_a_fraction_of_the_groups_it_narrows(self):
-        _, compact = self.read({"all_clear": True, "read": ["today"]})
+        _, compact = self.read({"read": ["today"]})
         context_id = compact["context"]["context_id"]
-        _, whole = self.read({"all_clear": True, "read": "all"})
+        _, whole = self.read({"read": "all"})
         session_id = whole["context"]["cycle_sessions"][0]["session_id"]
         groups = ["week", "cycle", "strength", "session_detail"]
 
@@ -4793,7 +5068,7 @@ class ReadingByPurposeTests(GatewayTestCase):
         )
 
     def test_a_focus_naming_nothing_this_context_holds_is_answered_not_guessed(self):
-        _, compact = self.read({"all_clear": True, "read": ["today"]})
+        _, compact = self.read({"read": ["today"]})
 
         status, focused = self.route(
             "evidence_read",
@@ -4809,7 +5084,7 @@ class ReadingByPurposeTests(GatewayTestCase):
         self.assertIn("matched_nothing", focused["focused"])
 
     def test_a_focus_that_is_not_a_focus_is_refused_by_name(self):
-        _, compact = self.read({"all_clear": True, "read": ["today"]})
+        _, compact = self.read({"read": ["today"]})
 
         status, payload = self.route(
             "evidence_read",
@@ -4833,7 +5108,7 @@ class ReadingByPurposeTests(GatewayTestCase):
         text -- so a conversation was asked to check a copy against a value it had never
         been given.
         """
-        _, first = self.read({"all_clear": True})
+        _, first = self.read({})
 
         self.assertEqual(
             sha256_text(first["coaching_guidance"])[:12], first["guidance_digest"]
@@ -4848,7 +5123,6 @@ class ReadingByPurposeTests(GatewayTestCase):
         """
         _, payload = self.read(
             {
-                "all_clear": True,
                 "guidance_received": True,
                 "guidance_digest": "0000deadbeef",
             }
@@ -4860,11 +5134,10 @@ class ReadingByPurposeTests(GatewayTestCase):
         self.assertEqual(sha256_text(judgment)[:12], payload["guidance_digest"])
 
     def test_a_digest_that_still_matches_is_answered_by_name(self):
-        _, first = self.read({"all_clear": True})
+        _, first = self.read({})
 
         _, again = self.read(
             {
-                "all_clear": True,
                 "guidance_received": True,
                 "guidance_digest": first["guidance_digest"],
             }
@@ -4875,7 +5148,7 @@ class ReadingByPurposeTests(GatewayTestCase):
 
     def test_a_digest_that_is_not_a_string_is_refused_rather_than_ignored(self):
         status, payload = self.read(
-            {"all_clear": True, "guidance_received": True, "guidance_digest": 7}
+            {"guidance_received": True, "guidance_digest": 7}
         )
 
         self.assertEqual(400, status, payload)
@@ -4981,7 +5254,7 @@ class FocusedSessionDetailBudgetTests(GatewayTestCase):
 
     def _open(self, read: list[str]) -> str:
         status, opened = self.route(
-            "session", body={"all_clear": True, "read": read}, token=TOKEN_A
+            "session", body={"read": read}, token=TOKEN_A
         )
         self.assertEqual(200, status, opened)
         return opened["context"]["context_id"]
@@ -5305,7 +5578,7 @@ class OversizedReadRefusalTests(GatewayTestCase):
 
     def test_the_default_today_week_read_is_not_refused(self):
         status, payload = self.route(
-            "session", body={"all_clear": True}, token=TOKEN_A
+            "session", body={}, token=TOKEN_A
         )
 
         self.assertEqual(200, status, payload)
@@ -5314,7 +5587,7 @@ class OversizedReadRefusalTests(GatewayTestCase):
 
     def test_an_ordinary_account_asking_for_all_is_still_answered(self):
         status, payload = self.route(
-            "session", body={"read": ["all"], "all_clear": True}, token=TOKEN_A
+            "session", body={"read": ["all"]}, token=TOKEN_A
         )
 
         self.assertEqual(200, status, payload)
@@ -5324,7 +5597,7 @@ class OversizedReadRefusalTests(GatewayTestCase):
 
     def test_startCoachSession_is_refused_on_the_same_serialized_ceiling(self):
         status, small = self.route(
-            "session", body={"all_clear": True}, token=TOKEN_A
+            "session", body={}, token=TOKEN_A
         )
         self.assertEqual(200, status, small)
         oversized = copy.deepcopy(small)
@@ -5334,7 +5607,7 @@ class OversizedReadRefusalTests(GatewayTestCase):
 
         with mock.patch.object(self.gateway, "start_session", return_value=oversized):
             status, payload = self.route(
-                "session", body={"read": ["all"], "all_clear": True}, token=TOKEN_A
+                "session", body={"read": ["all"]}, token=TOKEN_A
             )
 
         self.assertEqual(422, status, payload)
@@ -5394,7 +5667,7 @@ class GatewayDecisionTests(GatewayTestCase):
         # construction not what a second read produces. The fixture is still loaded
         # above, for the tests that deliberately hand in a context nothing would build.
         status, session = self.route(
-            "session", body={"read": "all", "all_clear": True}, token=TOKEN_A
+            "session", body={"read": "all"}, token=TOKEN_A
         )
         assert status == 200, session
         self.context = session["context"]
@@ -5499,7 +5772,7 @@ class GatewayDecisionTests(GatewayTestCase):
         athlete_evidence.record_long_term_goal(
             self.state_dir, metric=metric, target="50", now=NOW
         )
-        _, session = self.route("session", body={"read": "all", "all_clear": True}, token=TOKEN_A)
+        _, session = self.route("session", body={"read": "all"}, token=TOKEN_A)
         self.context = session["context"]
 
     def _prepare_and_apply(self, request: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -5515,7 +5788,7 @@ class GatewayDecisionTests(GatewayTestCase):
         return [warning for warning in prepared["warnings"] if "serves" in warning]
 
     def _goal_context_serves(self) -> Any:
-        _, session = self.route("session", body={"read": "all", "all_clear": True}, token=TOKEN_A)
+        _, session = self.route("session", body={"read": "all"}, token=TOKEN_A)
         return session["context"]["goal_context"]["serves"]
 
     def test_a_cycle_goal_naming_a_listed_goal_survives_prepare_apply_and_a_reopen(self):
@@ -5599,13 +5872,13 @@ class GatewayDecisionTests(GatewayTestCase):
 
     def test_explicit_cycle_scope_does_not_override_a_present_symptom(self):
         flagged = copy.deepcopy(self.context)
-        flagged["constraints"]["red_flags"]["chest_pain"] = True
+        flagged["constraints"]["unfit_today"] = True
         request = {**copy.deepcopy(WEEKLY_CHANGE), "decision_scope": "cycle",
                    "cycle": {"primary_adaptation": "aerobic_base"}}
         initial = self.snapshot(self.state_dir)
         status, refused = self.prepare(request, context=flagged)
         self.assertEqual(422, status, refused)
-        self.assertTrue(any("explicit red flag (chest_pain)" in error
+        self.assertTrue(any("not fit to train today (unfit_today)" in error
                             for error in refused["validation"]["errors"]))
         self.assertEqual(initial, self.snapshot(self.state_dir))
 
@@ -5658,14 +5931,14 @@ class GatewayDecisionTests(GatewayTestCase):
         athlete_evidence.record_long_term_goal(
             self.state_dir, metric="VO2max", target="50", now=NOW
         )
-        athlete_evidence.record_training_preference(
-            self.state_dir, topic="重訓頻率", statement="每週想重訓五次", now=NOW
+        athlete_evidence.record_athlete_note(
+            self.state_dir, statement="每週想重訓五次", now=NOW
         )
         before = athlete_evidence.load_evidence(self.state_dir)
         # Stated first, then read: the session context this change is reasoned from has
         # to be one that already carries them, or the confirmation is answering about an
         # athlete who had not said either thing yet (issue #358).
-        _, session = self.route("session", body={"read": "all", "all_clear": True}, token=TOKEN_A)
+        _, session = self.route("session", body={"read": "all"}, token=TOKEN_A)
         self.context = session["context"]
 
         status, prepared = self.prepare()
@@ -5762,13 +6035,11 @@ class GatewayDecisionTests(GatewayTestCase):
         self.assertEqual(refusal["current_plan_version"], prepared["base_version"])
 
     def test_a_change_stating_no_symptom_at_all_is_read_as_stating_nothing(self):
-        """`red_flags: null` is a declared optional property left unused, not a symptom.
+        """`red_flags: null` from an older client is a property left unused, not a symptom.
 
         A structured-output client emits every property its schema declares, so it sends
         the key with a null rather than dropping it. Reading the key instead of the value
-        refused the athlete's entire week over a field they never filled in -- while
-        `_red_flag_overrides` two functions away already reads the same null as the empty
-        object it is.
+        refused the athlete's entire week over a field they never filled in.
         """
         status, prepared = self.prepare(red_flags=None)
         self.assertEqual(200, status, prepared)
@@ -5790,7 +6061,6 @@ class GatewayDecisionTests(GatewayTestCase):
         status, session = self.route(
             "session",
             body={
-                "all_clear": True,
                 "read": "all",
                 "recovery_signals": recovery_signals_upload(),
             },
@@ -6194,7 +6464,6 @@ class GatewayDecisionTests(GatewayTestCase):
         _, session = self.route(
             "session",
             body={
-                "all_clear": True,
                 "read": "all",
                 "recovery_signals": recovery_signals_upload(),
             },
@@ -6251,7 +6520,7 @@ class GatewayDecisionTests(GatewayTestCase):
                 "restingHR": 55,
             },
         ]
-        _, session = self.route("session", body={"read": "all", "all_clear": True}, token=TOKEN_A)
+        _, session = self.route("session", body={"read": "all"}, token=TOKEN_A)
         self.context = session["context"]
         # The provider's own rows, in the container an upload would otherwise fill.
         self.assertTrue(self.context["recovery_signals"]["days"])
@@ -6285,7 +6554,6 @@ class GatewayDecisionTests(GatewayTestCase):
         _, session = self.route(
             "session",
             body={
-                "all_clear": True,
                 "read": "all",
                 "recovery_signals": recovery_signals_upload(),
             },
@@ -6512,7 +6780,7 @@ class GatewayDecisionTests(GatewayTestCase):
                 current = read_current_plan(self.state_dir)["current_version"]
                 # The previous round moved the plan, so this one reads the session again
                 # the way a second conversation would.
-                _, session = self.route("session", body={"read": "all", "all_clear": True}, token=TOKEN_A)
+                _, session = self.route("session", body={"read": "all"}, token=TOKEN_A)
                 self.context = session["context"]
                 self.gateway.config = prepared_under
                 _, prepared = self.prepare(
@@ -6648,7 +6916,7 @@ class GatewayDecisionTests(GatewayTestCase):
         returned 200 with a warning and wrote the change on confirmation.
         """
         flagged = copy.deepcopy(self.context)
-        flagged["constraints"]["red_flags"]["chest_pain"] = True
+        flagged["constraints"]["unfit_today"] = True
         before_files = self.snapshot(self.state_dir)
 
         status, payload = self.prepare(context=flagged)
@@ -6657,22 +6925,79 @@ class GatewayDecisionTests(GatewayTestCase):
         self.assertEqual("validation_failed", payload["error"])
         self.assertTrue(
             any(
-                "explicit red flag (chest_pain)" in error and "run-quality-01" in error
+                "not fit to train today (unfit_today)" in error and "run-quality-01" in error
                 for error in payload["validation"]["errors"]
             ),
             payload["validation"]["errors"],
         )
         self.assertEqual(before_files, self.snapshot(self.state_dir))
 
+    def record_unfit_note(self) -> dict[str, Any]:
+        status, recorded = self.route(
+            "athlete_note_record",
+            body={"statement": "今天胸口有點悶", "unfit_today": True},
+            token=TOKEN_A,
+        )
+        self.assertEqual(200, status, recorded)
+        return recorded["note"]
+
+    def test_a_note_unfit_today_blocks_a_change_read_after_a_restart(self):
+        """The real path: the note is stored, a new process reads it into the context."""
+        self.record_unfit_note()
+        self.gateway = CoachGateway(self.config, fetch=self.fake, now=lambda: self.now)
+        _, session = self.route("session", body={"read": "all"}, token=TOKEN_A)
+        self.assertIs(True, session["context"]["constraints"]["unfit_today"])
+        before_files = self.snapshot(self.state_dir)
+
+        status, payload = self.prepare(context=session["context"])
+
+        self.assertEqual(422, status, payload)
+        self.assertTrue(
+            any(
+                "not fit to train today (unfit_today)" in error and "run-quality-01" in error
+                for error in payload["validation"]["errors"]
+            ),
+            payload["validation"]["errors"],
+        )
+        self.assertEqual(before_files, self.snapshot(self.state_dir))
+
+    def test_a_note_said_between_preview_and_confirmation_refuses_the_write(self):
+        """The confirmation reads the store again before it commits."""
+        status, prepared = self.prepare()
+        self.assertEqual(200, status, prepared)
+        self.record_unfit_note()
+        before_files = self.snapshot(self.state_dir / "commits")
+
+        status, refused = self.apply(prepared["proposal"])
+
+        self.assertEqual(422, status, refused)
+        self.assertEqual(before_files, self.snapshot(self.state_dir / "commits"))
+
+    def test_yesterdays_unfit_note_does_not_limit_todays_change(self):
+        today = self.now
+        self.now = today - dt.timedelta(days=1)
+        self.record_unfit_note()
+        self.now = today
+        _, session = self.route("session", body={"read": "all"}, token=TOKEN_A)
+        self.assertIs(False, session["context"]["constraints"]["unfit_today"])
+
+        status, prepared = self.prepare(context=session["context"])
+
+        self.assertEqual(200, status, prepared)
+
     def test_an_explicit_red_flag_leaves_a_load_reducing_week_open(self):
         """The false-positive control: a symptom must not freeze the athlete's week.
 
         Same symptom, same route. This change rests today and trims Sunday's long run,
         which is what responding to a reported symptom actually looks like -- and it goes
-        through, previews the lower numbers, and commits on one confirmation.
+        through, previews the lower numbers, and commits on one confirmation. The note is
+        recorded the way a coach records it, so the confirmation's own read of the store
+        finds the same limit the preview was judged against.
         """
-        flagged = copy.deepcopy(self.context)
-        flagged["constraints"]["red_flags"]["chest_pain"] = True
+        self.record_unfit_note()
+        _, session = self.route("session", body={"read": "all"}, token=TOKEN_A)
+        flagged = session["context"]
+        self.assertIs(True, flagged["constraints"]["unfit_today"])
         request = coaching_request(
             summary="胸悶：今天完全休息，週日長跑縮短",
             reason_codes=["pain_or_illness_flag"],
@@ -6718,10 +7043,7 @@ class GatewayDecisionTests(GatewayTestCase):
         minutes = prepared["preview"]["weekly_planned_minutes"]
         self.assertLess(minutes["after"], minutes["before"])
         self.assertEqual(0, prepared["preview"]["hard_sessions"]["after"])
-        self.assertTrue(
-            any("chest_pain" in warning for warning in prepared["warnings"]),
-            prepared["warnings"],
-        )
+        self.assertEqual("passed", prepared["status"])
 
         status, applied = self.apply(prepared["proposal"])
         self.assertEqual(200, status, applied)
@@ -7150,7 +7472,7 @@ class ContextReferenceTests(GatewayTestCase):
                 self.assertEqual(400, status, payload)
                 self.assertEqual("invalid_request", payload["error"])
                 self.assertIn('{"context_id": ...}', payload["detail"])
-                self.assertIn("fresh coaching read", payload["detail"])
+                self.assertIn("call getCoachState with read first", payload["detail"])
 
     def test_a_context_id_nobody_was_issued_resolves_nothing(self):
         session = self.session()
@@ -7174,6 +7496,21 @@ class ContextReferenceTests(GatewayTestCase):
         self.assertEqual(409, status, payload)
         self.assertEqual("context_expired", payload["error"])
         self.assertEqual(untouched, self.snapshot(self.owner_dir(other)))
+
+    def test_expired_preview_recovers_with_a_fresh_state_read(self):
+        old = self.session()
+        self.now = NOW + dt.timedelta(seconds=CONTEXT_RETENTION_SECONDS + 1)
+        for _ in range(2):
+            status, error = self.prepare(old)
+            self.assertEqual(409, status)
+            self.assertEqual("context_expired", error["error"])
+            self.assertIn("new context_id", error["detail"])
+            self.assertIn("plan_version", error["detail"])
+        status, fresh = self.route("state", body={"read": ["today", "week"]}, token=TOKEN_A)
+        self.assertEqual(200, status, fresh)
+        status, prepared = self.prepare(fresh)
+        self.assertEqual(200, status, prepared)
+        self.assertEqual(1, read_current_plan(self.state_dir)["current_version"])
 
     def test_a_context_is_forgotten_after_its_window_but_the_whole_one_is_not(self):
         session = self.session()
@@ -7317,7 +7654,7 @@ class GatewayWriterContractTests(GatewayTestCase):
         # confirmation is checked against evidence read again, and only a context this
         # gateway built is one a second read can reproduce.
         status, session = self.route(
-            "session", body={"read": "all", "all_clear": True}, token=TOKEN_A
+            "session", body={"read": "all"}, token=TOKEN_A
         )
         assert status == 200, session
         self.context = session["context"]
@@ -10105,7 +10442,7 @@ class GatewayWithdrawalTests(GatewayDeliveryTests):
         self.assertEqual(200, status, payload)
         session = next(
             item
-            for item in payload["delivery"]["sessions"]
+            for item in delivery_rows(payload)
             if item["session_id"] == "run-quality-01"
         )
         self.assertEqual("not_published", session["delivery_state"])
@@ -10444,11 +10781,19 @@ class AthleteEvidenceRouteTests(GatewayTestCase):
     def long_term_goal(self, body: dict[str, Any], *, token: str | None = TOKEN_A):
         return self.route("long_term_goal_record", body=body, token=token)
 
-    def training_preference(self, body: dict[str, Any], *, token: str | None = TOKEN_A):
-        return self.route("training_preference_record", body=body, token=token)
+    def athlete_note(self, body: dict[str, Any], *, token: str | None = TOKEN_A):
+        return self.route("athlete_note_record", body=body, token=token)
 
-    def subjective_state(self, body: dict[str, Any], *, token: str | None = TOKEN_A):
-        return self.route("subjective_state_record", body=body, token=token)
+    def note_said_on(self, day: str, body: dict[str, Any]) -> dict[str, Any]:
+        """Record a note as said on ``day`` in the athlete's timezone, then return to now."""
+        today = self.now
+        self.now = dt.datetime.fromisoformat(f"{day}T09:00:00+08:00")
+        try:
+            status, payload = self.athlete_note(body)
+        finally:
+            self.now = today
+        self.assertEqual(200, status, payload)
+        return payload["note"]
 
     def session(self, *, token: str | None = TOKEN_A, body: dict[str, Any] | None = None):
         """The whole build, because these tests are about what the builder produces.
@@ -10713,7 +11058,7 @@ class AthleteEvidenceRouteTests(GatewayTestCase):
         constraints = session["context"]["constraints"]
         self.assertEqual(["tue", "thu", "sat"], constraints["available_days"])
         self.assertEqual("athlete_evidence", constraints["availability_source"])
-        self.assertNotIn("available_days_not_confirmed", session["unknowns"])
+        self.assertNotIn("available_days_not_confirmed", session["context"]["unknowns"])
 
     def test_a_single_week_statement_stops_answering_once_that_week_is_over(self):
         self.availability({"recurring": {"basis": "athlete_stated", "available_days": ["mon", "wed", "fri"]}})
@@ -10843,25 +11188,28 @@ class AthleteEvidenceRouteTests(GatewayTestCase):
                          [(g["metric"], g["target"], g["target_date"]) for g in goals])
 
     def test_a_stated_note_answers_a_later_conversation_and_constrains_nothing(self):
-        status, payload = self.training_preference(
-            {"topic": "減量", "statement": "這陣子少練一點", "review_on": "2026-02-01"}
+        status, payload = self.athlete_note(
+            {"statement": "這陣子少練一點", "review_on": "2026-09-01"}
         )
         self.assertEqual(200, status, payload)
-        self.assertEqual("2026-02-01", payload["note"]["review_on"])
-        # Today in the athlete's timezone when no start is given.
-        self.assertIsNotNone(payload["note"]["starts_on"])
+        self.assertEqual("2026-09-01", payload["note"]["review_on"])
+        # Today in the athlete's timezone when no date is given.
+        self.assertEqual("2026-08-13", payload["note"]["date"])
+        self.assertIs(False, payload["idempotent_replay"])
 
         _, session = self.session()
 
         context = session["context"]
-        [note] = context["training_notes"]["notes"]
+        [note] = context["athlete_notes"]["notes"]
         self.assertEqual(
-            ("這陣子少練一點", "2026-02-01"), (note["statement"], note["review_on"])
+            ("這陣子少練一點", "2026-09-01", False),
+            (note["statement"], note["review_on"], note["review_due"]),
         )
-        # A note is not availability and not a red flag: it reaches the coach as
+        # A note is not availability and does not limit today: it reaches the coach as
         # something to plan around, and nothing in constraints moved because of it.
         self.assertEqual([], context["constraints"]["week_constraints"])
         self.assertIsNone(context["constraints"]["availability_source"])
+        self.assertIs(False, context["constraints"]["unfit_today"])
 
     def test_habit_slots_answer_a_later_conversation_one_slot_at_a_time(self):
         status, payload = self.availability(
@@ -10883,7 +11231,7 @@ class AthleteEvidenceRouteTests(GatewayTestCase):
         self.assertEqual("athlete_stated", habits["days"]["basis"])
 
     def test_a_travel_week_constrains_this_week_and_leaves_the_habit_standing(self):
-        self.training_preference({"topic": "長跑日", "statement": "習慣週日長跑"})
+        self.athlete_note({"statement": "習慣週日長跑"})
         self.availability({"recurring": {"basis": "athlete_stated", "available_days": ["mon", "wed", "fri", "sun"]}})
 
         status, payload = self.availability(
@@ -10901,19 +11249,27 @@ class AthleteEvidenceRouteTests(GatewayTestCase):
         self.assertNotIn("fri", context["constraints"]["available_days"])
         # The week that could not honour the note did not edit the note.
         self.assertEqual(
-            "習慣週日長跑", context["training_notes"]["notes"][0]["statement"]
+            "習慣週日長跑", context["athlete_notes"]["notes"][0]["statement"]
         )
 
-    def test_restating_either_replaces_it_and_names_what_it_displaced(self):
+    def test_restating_a_goal_replaces_it_and_a_new_note_stands_beside_the_last(self):
         self.long_term_goal({"metric": "體重", "target": "80 kg"})
         _, goal = self.long_term_goal({"metric": "體重", "target": "78 kg"})
         self.assertEqual("80 kg", goal["replaced"]["target"])
         self.assertEqual(1, len(goal["long_term_goals"]))
 
-        self.training_preference({"topic": "長跑日", "statement": "習慣週日長跑"})
-        _, preference = self.training_preference({"topic": "長跑日", "statement": "改週六"})
-        self.assertEqual("習慣週日長跑", preference["replaced"]["statement"])
-        self.assertEqual(1, len(preference["training_notes"]["notes"]))
+        _, first = self.athlete_note({"statement": "習慣週日長跑"})
+        _, again = self.athlete_note({"statement": "習慣週日長跑"})
+        self.assertIs(True, again["idempotent_replay"])
+        self.assertEqual(first["note"], again["note"])
+        self.assertEqual(1, len(again["athlete_notes"]["notes"]))
+
+        _, changed = self.athlete_note({"statement": "改週六"})
+        self.assertIs(False, changed["idempotent_replay"])
+        self.assertEqual(
+            ["改週六", "習慣週日長跑"],
+            sorted(row["statement"] for row in changed["athlete_notes"]["notes"]),
+        )
 
     def test_correcting_a_goal_through_the_route_keeps_what_the_correction_left_out(self):
         """Issue #383, end to end: the next conversation reads one corrected goal.
@@ -10989,7 +11345,7 @@ class AthleteEvidenceRouteTests(GatewayTestCase):
 
     def test_either_is_taken_back_through_the_one_retraction_route(self):
         self.long_term_goal({"metric": "VO2max", "target": "50"})
-        self.training_preference({"topic": "重訓頻率", "statement": "每週想重訓五次"})
+        _, recorded = self.athlete_note({"statement": "每週想重訓五次"})
 
         status, dropped_goal = self.retract({"kind": "long_term_goal", "metric": "VO2max"})
         self.assertEqual(200, status, dropped_goal)
@@ -10997,15 +11353,28 @@ class AthleteEvidenceRouteTests(GatewayTestCase):
         self.assertEqual(0, dropped_goal["record_count"])
         self.assertIsNone(dropped_goal["on_record_that_day"])
 
-        status, dropped_habit = self.retract(
-            {"kind": "training_preference", "topic": "重訓頻率"}
+        status, dropped_note = self.retract(
+            {"kind": "athlete_note", "note_id": recorded["note"]["note_id"]}
         )
-        self.assertEqual(200, status, dropped_habit)
-        self.assertEqual("每週想重訓五次", dropped_habit["removed"]["statement"])
+        self.assertEqual(200, status, dropped_note)
+        self.assertEqual("每週想重訓五次", dropped_note["removed"]["statement"])
+        self.assertEqual(0, dropped_note["record_count"])
+        self.assertIsNone(dropped_note["on_record_that_day"])
 
         _, session = self.session()
         self.assertIsNone(session["context"]["long_term_goals"])
-        self.assertIsNone(session["context"]["training_notes"])
+        self.assertIsNone(session["context"]["athlete_notes"])
+
+    def test_retracting_a_note_by_an_old_topic_is_refused(self):
+        """The topic is gone: a note is removed by the note_id a read carries."""
+        for body in (
+            {"kind": "training_preference", "topic": "重訓頻率"},
+            {"kind": "subjective_state", "date": "2026-08-13"},
+            {"kind": "athlete_note", "topic": "重訓頻率"},
+        ):
+            with self.subTest(body=body):
+                status, payload = self.retract(body)
+                self.assertEqual(400, status, payload)
 
     def test_retracting_one_that_is_not_there_says_so_and_names_what_is(self):
         self.long_term_goal({"metric": "VO2max", "target": "50"})
@@ -11020,7 +11389,7 @@ class AthleteEvidenceRouteTests(GatewayTestCase):
     def test_neither_route_touches_the_plan(self):
         _, before = self.session()
         self.long_term_goal({"metric": "VO2max", "target": "50"})
-        self.training_preference({"topic": "重訓頻率", "statement": "每週想重訓五次"})
+        self.athlete_note({"statement": "每週想重訓五次"})
 
         _, after = self.session()
 
@@ -11043,17 +11412,16 @@ class AthleteEvidenceRouteTests(GatewayTestCase):
                 "long_term_goal_record",
                 {"metric": "VO2max", "target": "50", "current": "46"},
             ),
-            ("training_preference_record", {}),
-            ("training_preference_record", {"topic": "重訓頻率"}),
-            ("training_preference_record", {"statement": "每週想重訓五次"}),
-            (
-                "training_preference_record",
-                {"topic": "重訓頻率", "statement": "五次", "sessions_per_week": 5},
-            ),
-            (
-                "training_preference_record",
-                {"topic": "減量", "statement": "少練一點", "review_on": "in two weeks"},
-            ),
+            ("athlete_note_record", {}),
+            ("athlete_note_record", {"statement": "   "}),
+            ("athlete_note_record", {"statement": "很" * 601}),
+            # The topic and the day's note field are gone with the tools that had them.
+            ("athlete_note_record", {"topic": "重訓頻率", "statement": "每週想重訓五次"}),
+            ("athlete_note_record", {"note": "很累"}),
+            ("athlete_note_record", {"statement": "五次", "sessions_per_week": 5}),
+            ("athlete_note_record", {"statement": "少練一點", "review_on": "in two weeks"}),
+            ("athlete_note_record", {"statement": "很累", "date": "yesterday"}),
+            ("athlete_note_record", {"statement": "很累", "unfit_today": "yes"}),
         )
         for kind, body in cases:
             with self.subTest(kind=kind, body=body):
@@ -11061,7 +11429,7 @@ class AthleteEvidenceRouteTests(GatewayTestCase):
                 self.assertEqual(400, status, payload)
         evidence = athlete_evidence.load_evidence(self.state_dir)
         self.assertEqual([], evidence["long_term_goals"])
-        self.assertEqual([], evidence["training_preferences"])
+        self.assertEqual([], evidence["athlete_notes"])
 
     def test_a_retraction_of_a_goal_cannot_also_restate_one(self):
         status, payload = self.retract(
@@ -11135,64 +11503,68 @@ class AthleteEvidenceRouteTests(GatewayTestCase):
         them is the coach's -- nothing here counts a streak or scores a day.
         """
         for day, note in (
-            ("2026-08-13", "還是很累"),
-            ("2026-08-06", "這週也很累"),
             ("2026-08-01", "累了一整週"),
+            ("2026-08-06", "這週也很累"),
+            ("2026-08-13", "還是很累"),
         ):
-            status, _ = self.subjective_state({"date": day, "note": note})
-            self.assertEqual(200, status)
+            self.note_said_on(day, {"statement": note})
 
         context = self.session()[1]["context"]
 
-        states = context["subjective_states"]
-        self.assertEqual("athlete_reported", states["source"])
+        notes = context["athlete_notes"]
+        self.assertEqual("athlete_reported", notes["source"])
         self.assertEqual(
             ["2026-08-13", "2026-08-06", "2026-08-01"],
-            [row["date"] for row in states["states"]],
+            [row["date"] for row in notes["notes"]],
         )
-        self.assertEqual("累了一整週", states["states"][-1]["note"])
+        self.assertEqual("累了一整週", notes["notes"][-1]["statement"])
         # Rows and dates, and nothing derived from them: no streak, no severity, no
         # comparison against the recovery evidence sitting beside them in this context.
-        self.assertEqual({"date", "note", "recorded_at"}, set(states["states"][0]))
-
-    def test_the_group_carries_the_fortnight_it_was_actually_read_over(self):
-        """A shorter window than the rest of this file, stated rather than assumed.
-
-        A group that named the 42-day span while holding only fourteen days of rows would
-        tell the coach nothing was said in a month nobody looked at.
-        """
-        self.subjective_state({"date": "2026-08-13", "note": "很累"})
-        self.subjective_state({"date": "2026-07-31", "note": "邊界內"})
-        self.subjective_state({"date": "2026-07-30", "note": "太舊了"})
-
-        states = self.session()[1]["context"]["subjective_states"]
-
-        self.assertEqual("2026-07-31", states["window_start"])
-        self.assertEqual("2026-08-13", states["window_end"])
         self.assertEqual(
-            ["2026-08-13", "2026-07-31"], [row["date"] for row in states["states"]]
+            {"note_id", "statement", "date"},
+            set(notes["notes"][0]),
         )
+
+    def test_a_note_without_a_review_day_is_read_for_a_fortnight(self):
+        """The read window, stated by its edges, and the review day that outlasts it."""
+        self.note_said_on("2026-07-30", {"statement": "太舊了"})
+        self.note_said_on("2026-07-31", {"statement": "邊界內"})
+        self.note_said_on("2026-08-13", {"statement": "很累"})
+        self.note_said_on(
+            "2026-07-01", {"statement": "重訓只記部位，不記重量", "review_on": "2026-10-01"}
+        )
+
+        notes = self.session()[1]["context"]["athlete_notes"]["notes"]
+
+        self.assertEqual(
+            ["很累", "邊界內", "重訓只記部位，不記重量"],
+            [row["statement"] for row in notes],
+        )
+        self.assertFalse(notes[-1]["review_due"])
+        # Out of the read is not out of the store.
+        stored = athlete_evidence.load_evidence(self.state_dir)["athlete_notes"]
+        self.assertIn("太舊了", [row["statement"] for row in stored])
 
     def test_an_athlete_who_has_said_nothing_has_a_null_group_rather_than_an_empty_one(self):
         """The ordinary starting state, and the one the coach may ask about."""
-        self.assertIsNone(self.session()[1]["context"]["subjective_states"])
+        self.assertIsNone(self.session()[1]["context"]["athlete_notes"])
 
     def test_a_stored_note_changes_nothing_else_about_the_context(self):
         """It is evidence, not a trigger: no rule fires, no session moves, nothing scores.
 
         Checked the way a reported session is -- against a second account in the same
         state -- so the claim is that the *whole* context is byte-identical apart from the
-        group the note lives in.
+        group the note lives in. Even exhaustion, recorded without unfit_today.
         """
         self.seed_owner(TOKEN_B, athlete_id="i2", plan=publishable_plan())
-        self.subjective_state({"note": "累到不行，完全爬不起來"})
+        self.athlete_note({"statement": "累到不行，完全爬不起來"})
 
         _, stated = self.session()
         _, plain = self.session(token=TOKEN_B)
 
         self.assertEqual(plain["reconciliation"], stated["reconciliation"])
         self.assertEqual(
-            {"subjective_states"},
+            {"athlete_notes"},
             {
                 key
                 for key in plain["context"]
@@ -11200,27 +11572,40 @@ class AthleteEvidenceRouteTests(GatewayTestCase):
             },
         )
 
-    def test_a_subjective_state_retracts_by_the_day_it_was_made_against(self):
-        self.subjective_state({"date": "2026-08-12", "note": "前一天"})
-        self.subjective_state({"note": "今天"})
+    def test_a_note_retracts_by_its_note_id(self):
+        yesterday = self.note_said_on("2026-08-12", {"statement": "前一天"})
+        self.athlete_note({"statement": "今天"})
 
-        status, payload = self.retract({"kind": "subjective_state", "date": "2026-08-12"})
+        status, payload = self.retract({"kind": "athlete_note", "note_id": yesterday["note_id"]})
 
         self.assertEqual(200, status, payload)
         self.assertTrue(payload["retracted"])
-        self.assertEqual("前一天", payload["removed"]["note"])
+        self.assertEqual("前一天", payload["removed"]["statement"])
         self.assertEqual(1, payload["record_count"])
-        states = self.session()[1]["context"]["subjective_states"]
-        self.assertEqual(["2026-08-13"], [row["date"] for row in states["states"]])
+        notes = self.session()[1]["context"]["athlete_notes"]
+        self.assertEqual(["今天"], [row["statement"] for row in notes["notes"]])
+
+        # Repeating it is safe: a miss is not an error.
+        status, again = self.retract({"kind": "athlete_note", "note_id": yesterday["note_id"]})
+        self.assertEqual(200, status, again)
+        self.assertIsNone(again["removed"])
+
+    def test_a_note_may_be_about_a_past_or_future_day(self):
+        """昨天很累 is about yesterday, 下週出差 about next week; both are said today."""
+        _, past = self.athlete_note({"statement": "昨天很累", "date": "2026-08-12"})
+        _, ahead = self.athlete_note(
+            {"statement": "下週出差", "date": "2026-08-17", "review_on": "2026-08-21"}
+        )
+        self.assertEqual("2026-08-12", past["note"]["date"])
+        self.assertEqual("2026-08-17", ahead["note"]["date"])
 
     def test_the_route_refuses_a_statement_the_athlete_cannot_have_made(self):
         for body in (
-            {"note": ""},
-            {"note": "很累", "date": "2026-08-20"},
-            {"note": "很累", "mood": 2},
+            {"statement": ""},
+            {"statement": "很累", "mood": 2},
         ):
             with self.subTest(body=body):
-                status, payload = self.subjective_state(body)
+                status, payload = self.athlete_note(body)
                 self.assertEqual(400, status, payload)
                 self.assertEqual("invalid_request", payload["error"])
 
@@ -12009,10 +12394,7 @@ class PrePlanObservationTests(GatewayTestCase):
         """
         for kind, body in (
             ("long_term_goal_record", {"metric": "體重", "target": "80 kg"}),
-            (
-                "training_preference_record",
-                {"topic": "重訓頻率", "statement": "每週想重訓五次"},
-            ),
+            ("athlete_note_record", {"statement": "每週想重訓五次"}),
         ):
             self.route(kind, body=body, token=TOKEN_A)
 
@@ -12021,10 +12403,10 @@ class PrePlanObservationTests(GatewayTestCase):
         self.assertEqual("no_plan_state", payload["status"])
         evidence = payload["pre_plan_observations"]["athlete_evidence"]
         self.assertEqual("80 kg", evidence["long_term_goals"][0]["target"])
-        [note] = evidence["training_notes"]["notes"]
+        [note] = evidence["athlete_notes"]["notes"]
         self.assertEqual("每週想重訓五次", note["statement"])
         # No cycle exists yet, so a note with no review day is not due.
-        self.assertFalse(note["review_due"])
+        self.assertNotIn("review_due", note)
         self.assertEqual(
             {"days": None, "weekly_hours": None, "sports": None}, evidence["training_habits"]
         )
@@ -12114,6 +12496,31 @@ class PrePlanObservationTests(GatewayTestCase):
         }
         self.assertIs(True, rows["running"]["provider_actual_same_day"])
         self.assertIs(False, rows["swimming"]["provider_actual_same_day"])
+
+    def test_dense_first_conversation_fits_without_losing_imported_activities(self):
+        csv = "Activity ID,Activity Date,Activity Name,Activity Type,Elapsed Time,Distance\n"
+        for index in range(168):
+            day = NOW.date() - dt.timedelta(days=index // 4)
+            sport = ("Run", "Ride", "Swim", "WeightTraining")[index % 4]
+            csv += f"{9000 + index},{day} {index % 4:02}:00:00,Session,{sport},2700,8.1\n"
+        status, result = self.route(
+            "history_import", body={"format": "csv", "content": csv}, token=TOKEN_A
+        )
+        self.assertEqual(200, status, result)
+        for kind in ("session", "state"):
+            status, answer = self.route(kind, body={"read": ["week"]}, token=TOKEN_A)
+            self.assertEqual(200, status, answer)
+            self.assertEqual("no_plan_state", answer["status"])
+            rows = answer["pre_plan_observations"]["athlete_evidence"]["reported_activities"]
+            self.assertEqual(168, len(rows))
+            public = model_facing_read_payload(kind, answer)
+            self.assertLessEqual(client_result_characters(public), MAX_CLIENT_RESULT_CHARACTERS)
+            table = public["pre_plan_observations"]["athlete_evidence"]["reported_activities"]
+            if isinstance(table, dict):
+                table = [dict(zip(table["row_fields"], values)) for values in table["rows"]]
+            self.assertEqual([(r["date"], r["duration_minutes"]) for r in rows],
+                             [(r["date"], r["duration_minutes"]) for r in table])
+            self.assertTrue(all("dedup_keys" not in r and "summary_id" not in r for r in table))
 
     def test_a_year_of_uploaded_history_still_fits_in_the_first_answer(self):
         """The upload route out of an empty Intervals account, at the size it invites.
@@ -12281,7 +12688,7 @@ class EndToEndLoopTests(GatewayTestCase):
     def delivery_view(self, session_id: str) -> dict[str, Any]:
         return next(
             item
-            for item in self.session()["delivery"]["sessions"]
+            for item in delivery_rows(self.session())
             if item["session_id"] == session_id
         )
 
@@ -12715,7 +13122,7 @@ class InterruptedDeliveryRecoveryTests(GatewayTestCase):
         # reconciled is still reported exactly as the plan holds it.
         quality = next(
             item
-            for item in payload["delivery"]["sessions"]
+            for item in delivery_rows(payload)
             if item["session_id"] == "run-quality-01"
         )
         self.assertEqual("planned", quality["match_status"])
@@ -12760,7 +13167,7 @@ class InterruptedDeliveryRecoveryTests(GatewayTestCase):
         outstanding = self.session()["delivery"]["unresolved_delivery"]
         landed = next(
             item["session_id"]
-            for item in self.session()["delivery"]["sessions"]
+            for item in delivery_rows(self.session())
             if item["session_id"] in outstanding["session_ids"]
             and item["delivery_state"] == "intervals_accepted"
         )
@@ -13669,7 +14076,7 @@ class TwoAthleteJourneyTests(GatewayTestCase):
         self.assertEqual(3, reopened_b["plan_state"]["plan_version"])
         delivered_view = next(
             item
-            for item in reopened_b["delivery"]["sessions"]
+            for item in delivery_rows(reopened_b)
             if item["session_id"] == b_session_id
         )
         self.assertEqual("intervals_accepted", delivered_view["delivery_state"])
@@ -14000,7 +14407,7 @@ class CarriedRecoverySignalsTests(unittest.TestCase):
             as_of_raw="2026-08-13T09:00:00+08:00",
             available_days=[],
             session_minutes=None,
-            red_flags={},
+            unfit_today=False,
             leg_fatigue=None,
             soreness=None,
             schedule_changed=None,

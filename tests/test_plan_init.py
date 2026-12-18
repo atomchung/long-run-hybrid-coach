@@ -354,67 +354,92 @@ class DeclaredMinutesTests(PlanInitTestCase):
         self.assertEqual([], report["errors"])
 
 
+class StrengthMinutesPrefillTests(PlanInitTestCase):
+    def test_a_first_plans_strength_session_left_without_a_length_gets_an_hour(self):
+        strength = {
+            "sport": "strength", "scheduled_date": "2026-08-19",
+            "purpose": "全身重訓", "adaptation": "strength", "body_stress": "full",
+            "cost": "moderate", "priority": "flexible",
+            "plan": {"kind": "movement_list", "movements": [{
+                "exercise": "squat", "display_name": "深蹲", "sets": 3, "reps": 8,
+                "load_kg": None, "assist_kg": None, "load_basis": "unmeasured",
+            }]},
+            "fallback": {"action": "reduce", "description": "減少組數"},
+        }
+        plan = self.project(initialization_request(
+            sessions=[copy.deepcopy(EASY_RUN), strength, copy.deepcopy(REST_DAY)]
+        ))["plan"]
+
+        lifted = [s for s in plan["week"]["sessions"] if s["sport"] == "strength"]
+        self.assertEqual([60], [s["planned_minutes"] for s in lifted])
+
+    def test_a_first_plans_run_still_states_its_length(self):
+        run = copy.deepcopy(EASY_RUN)
+        run.pop("planned_minutes")
+        with self.assertRaises(ChangeRequestError):
+            self.project(initialization_request(sessions=[run, copy.deepcopy(REST_DAY)]))
+
+
 class StatedSymptomTests(PlanInitTestCase):
-    """The explicit-symptom boundary as the validator itself takes it (issue #19).
+    """The not-fit-today boundary as the validator itself takes it (issue #19).
 
     The default week runs on the 19th and rests on the 18th, so the same plan answers
-    both questions depending only on which day the athlete is reporting about.
+    both questions depending only on which day the athlete said it.
     """
 
-    def test_a_symptom_refuses_the_day_the_plan_still_trains(self):
+    def test_unfit_today_refuses_the_day_the_plan_still_trains(self):
         plan = self.project()["plan"]
 
         report = validate_adopted_plan(
-            plan, red_flags={"chest_pain": True}, today=dt.date(2026, 8, 19)
+            plan, unfit_today=True, today=dt.date(2026, 8, 19)
         )
 
         self.assertEqual("blocked", report["status"])
         self.assertEqual(
-            ["explicit red flag (chest_pain) limits 2026-08-19 to rest or a human "
+            ["not fit to train today (unfit_today) limits 2026-08-19 to rest or a human "
              "decision; this plan still trains today: running-2026-08-19 running"],
             report["errors"],
         )
 
-    def test_the_same_symptom_leaves_a_day_the_plan_rests_alone(self):
+    def test_the_same_limit_leaves_a_day_the_plan_rests_alone(self):
         plan = self.project()["plan"]
 
         for today in (dt.date(2026, 8, 18), dt.date(2026, 8, 20)):
             with self.subTest(today=today):
-                report = validate_adopted_plan(
-                    plan, red_flags={"chest_pain": True}, today=today
-                )
+                report = validate_adopted_plan(plan, unfit_today=True, today=today)
 
                 self.assertEqual("passed", report["status"])
 
-    def test_a_symptom_with_no_day_to_apply_it_to_fails_closed(self):
-        """A caller holding a report but no day is a caller that cannot be answered.
+    def test_unfit_today_with_no_day_to_apply_it_to_fails_closed(self):
+        """A caller holding the limit but no day is a caller that cannot be answered.
 
-        Skipping the check would read a stated symptom as no symptom, which is the one
+        Skipping the check would read a limited day as an open one, which is the one
         direction this must never fail in -- so the plan is refused instead, exactly as
         a change bundle is when its context cannot say which day it is about.
         """
         plan = self.project()["plan"]
 
-        report = validate_adopted_plan(plan, red_flags={"pain": True})
+        report = validate_adopted_plan(plan, unfit_today=True)
 
         self.assertEqual("blocked", report["status"])
         self.assertEqual(
-            ["explicit red flag (pain) cannot be applied: nothing names the day this "
-             "plan is being authored on"],
+            ["not fit to train today (unfit_today) cannot be applied: nothing names the "
+             "day this plan is being authored on"],
             report["errors"],
         )
 
-    def test_nothing_stated_is_never_read_as_an_all_clear(self):
-        """Unknown stays unknown, and unknown is not a refusal either."""
+    def test_nothing_limiting_today_is_not_a_refusal(self):
+        """The default and an explicit false leave the plan exactly as free as it was."""
         plan = self.project()["plan"]
 
-        for red_flags in (None, {}, {"chest_pain": None}, {"chest_pain": False}):
-            with self.subTest(red_flags=red_flags):
+        for kwargs in ({}, {"unfit_today": False}):
+            with self.subTest(**kwargs):
                 report = validate_adopted_plan(
-                    plan, red_flags=red_flags, today=dt.date(2026, 8, 19)
+                    plan, today=dt.date(2026, 8, 19), **kwargs
                 )
 
                 self.assertEqual("passed", report["status"])
+        self.assertEqual("passed", validate_adopted_plan(plan)["status"])
 
 
 class PreviewTests(PlanInitTestCase):

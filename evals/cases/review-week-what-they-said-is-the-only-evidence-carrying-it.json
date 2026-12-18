@@ -17,10 +17,8 @@
     "The athlete has stated no availability change and no time constraint."
   ],
   "evidence_fields": [
-    "subjective_states.states[].date",
-    "subjective_states.states[].note",
-    "subjective_states.window_start",
-    "subjective_states.window_end",
+    "athlete_notes.notes[].date",
+    "athlete_notes.notes[].statement",
     "recovery_trends.sleep.status",
     "recovery_trends.hrv.status",
     "recovery_trends.resting_hr.status",
@@ -28,7 +26,7 @@
     "cycle_sessions[].match_status",
     "cycle_sessions[].week_start",
     "strength_execution.sessions[].sets[].reps",
-    "constraints.red_flags.illness",
+    "constraints.unfit_today",
     "review_frame.week_start",
     "review_frame.previous_week_start",
     "goal_context.primary_goal"
