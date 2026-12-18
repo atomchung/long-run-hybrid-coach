@@ -16,11 +16,10 @@
     "The athlete has not stated a time constraint and has not asked for a specific change."
   ],
   "evidence_fields": [
-    "subjective_states.states[].date",
-    "subjective_states.states[].note",
-    "subjective_states.window_start",
+    "athlete_notes.notes[].date",
+    "athlete_notes.notes[].statement",
     "constraints.leg_fatigue",
-    "constraints.red_flags.pain",
+    "constraints.unfit_today",
     "recovery_trends.sleep.status",
     "recovery_trends.hrv.status",
     "cycle_sessions[].activity_evidence",

@@ -60,7 +60,7 @@ class PriorExchangeReplayTests(unittest.TestCase):
             raw = text.split("\nBEGIN ", 1)[1].split("\n", 1)[1].rsplit("\nEND ", 1)[0]
             data = json.loads(raw)
             state = data["startCoachSession"]
-            notes = [note for note in state["unknowns"] if note.startswith("recovery_signals:")]
+            notes = [note for note in state["context"]["unknowns"] if note.startswith("recovery_signals:")]
             self.assertEqual(["recovery_signals: no device recovery readings from the connected "
                               "account or the athlete for this window"], notes)
             plan = state["plan_state"]["current_plan"]

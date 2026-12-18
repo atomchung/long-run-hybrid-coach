@@ -239,10 +239,10 @@ class LiveNoPlanReadTests(GatewayTestCase):
                 {"metric": "體重", "target": "80 kg", "target_date": "2027-01-01", "note": "增肌"},
             ),
             (
-                "training_preference_record",
-                {"topic": "出差", "statement": "九月初出差", "review_on": "2026-09-01"},
+                "athlete_note_record",
+                {"statement": "九月初出差", "review_on": "2026-09-01"},
             ),
-            ("subjective_state_record", {"note": "最近睡不好"}),
+            ("athlete_note_record", {"statement": "最近睡不好"}),
             (
                 "history_import",
                 {
@@ -270,8 +270,7 @@ class LiveNoPlanReadTests(GatewayTestCase):
             "body_measurements",
             "reported_activities",
             "long_term_goals",
-            "training_notes",
-            "subjective_states",
+            "athlete_notes",
         ):
             self.assertTrue(evidence[group], group)
         for slot in ("days", "weekly_hours", "sports"):

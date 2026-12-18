@@ -9,7 +9,6 @@
     "unknowns": [
       "available_days_not_confirmed",
       "session_minutes_not_confirmed",
-      "red_flags_not_confirmed",
       "sleep_data_unavailable",
       "hrv_data_unavailable",
       "resting_hr_unavailable",

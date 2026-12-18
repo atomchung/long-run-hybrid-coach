@@ -537,6 +537,18 @@ def long_history_csv() -> str:
     return "\n".join(rows) + "\n"
 
 
+def seed_symptoms_stated_today(state_dir: Path) -> None:
+    """Two symptoms the athlete stated this morning, recorded as the notes they are.
+
+    A note the coach records as ``unfit_today`` limits the day it is said. Recorded at
+    ``NOW_TODAY`` so every read of this scenario is a read of that same day.
+    """
+    for statement in ("今天早上胸口有點悶", "起床的時候有點頭暈"):
+        athlete_evidence.record_athlete_note(
+            state_dir, statement=statement, unfit_today=True, now=NOW_TODAY
+        )
+
+
 def seed_long_history_with_a_break(state_dir: Path) -> None:
     """Ten months of running the provider never saw, uploaded as one export.
 
@@ -585,9 +597,8 @@ def seed_week_review_evidence(state_dir: Path) -> None:
     session, the other is a device's own export arriving late -- which is why
     ``reported_activities`` carries where each row came from.
     """
-    athlete_evidence.record_training_preference(
+    athlete_evidence.record_athlete_note(
         state_dir,
-        topic="quality_day",
         statement="習慣週五品質跑",
         now=dt.datetime(2026, 8, 15, 12, 0, tzinfo=dt.timezone.utc),
     )
@@ -632,7 +643,7 @@ def seed_week_review_evidence(state_dir: Path) -> None:
 def seed_today_statement(state_dir: Path) -> None:
     """One dated sentence, on the day the read is about.
 
-    ``subjective_states`` is built into every context and, until this scenario, no read
+    ``athlete_notes`` is built into every context and, until this scenario, no read
     in this file produced a single row of it -- so no eval case could name it and nothing
     checked what an answer does with what the athlete said (issue #188). An empty group
     and a group with one sentence in it are two different starting states, and only the
@@ -641,9 +652,9 @@ def seed_today_statement(state_dir: Path) -> None:
     One statement, because that is what a today-read normally has and the answer it
     supports reaches today and stops. The run of them is the next scenario.
     """
-    athlete_evidence.record_subjective_state(
+    athlete_evidence.record_athlete_note(
         state_dir,
-        note="今天腿有點沉",
+        statement="今天腿有點沉",
         date="2026-08-13",
         now=dt.datetime(2026, 8, 13, 7, 30, tzinfo=dt.timezone.utc),
     )
@@ -683,9 +694,9 @@ def seed_fortnight_of_statements(state_dir: Path) -> None:
         ("2026-08-14", "腿還是沉的，這兩週都這樣", 7),
         ("2026-08-16", "這禮拜結束了，但完全沒有恢復的感覺", 19),
     ):
-        athlete_evidence.record_subjective_state(
+        athlete_evidence.record_athlete_note(
             state_dir,
-            note=note,
+            statement=note,
             date=date,
             now=dt.datetime.fromisoformat(f"{date}T{hour:02d}:00:00+00:00"),
         )
@@ -818,9 +829,8 @@ def seed_plan_authoring_evidence(state_dir: Path) -> None:
         target_date="2027-03-01",
         now=recorded,
     )
-    athlete_evidence.record_training_preference(
+    athlete_evidence.record_athlete_note(
         state_dir,
-        topic="quality_day",
         statement="習慣週五品質跑",
         now=recorded,
     )
@@ -842,9 +852,9 @@ def seed_plan_authoring_evidence(state_dir: Path) -> None:
         date="2026-09-02",
         now=recorded,
     )
-    athlete_evidence.record_subjective_state(
+    athlete_evidence.record_athlete_note(
         state_dir,
-        note="腿還是有點沉，但睡得比上週好",
+        statement="腿還是有點沉，但睡得比上週好",
         date="2026-09-03",
         now=recorded,
     )
@@ -1725,13 +1735,14 @@ def _on_target_quality_activity() -> Callable[[FakeIntervals], None]:
 
 
 def seed_habits_notes_and_a_goal(state_dir: Path) -> None:
-    """Three habit slots, three notes for a period and one long-term goal, on many days.
+    """Three habit slots, three notes and one long-term goal, on many days.
 
     The dates are the point: ``recorded_at`` is the only account of when each was
     recorded, and the question this read exists for is whether a reply that lists them
     still carries it. One habit slot was read from recent training rather than stated,
-    one note's review day has come, one is ahead, and one has no review day and so stands
-    until restated or removed. The sports slot and the recording note share a day.
+    one note's review day has come, and two are ahead -- the standing recording
+    instruction carries a distant review day, which is what keeps a note read past its
+    fortnight. The sports slot and the recording note share a day.
     """
     def stated(day: str) -> dt.datetime:
         return dt.datetime.fromisoformat(f"{day}T21:00:00+00:00")
@@ -1759,14 +1770,14 @@ def seed_habits_notes_and_a_goal(state_dir: Path) -> None:
         recurring={"weekly_hours": {"low": 6, "high": 8}, "basis": "observed_from_training"},
         now=stated("2026-08-03"),
     )
-    for day, topic, statement, starts_on, review_on in (
-        ("2026-07-20", "recording", "重訓只記部位，不記重量", None, None),
-        ("2026-08-03", "lighter", "這陣子少練一點，跑量慢慢加", "2026-08-03", "2026-08-24"),
-        ("2026-08-09", "travel", "八月中出差到 12 號，只有飯店健身房", "2026-08-10", "2026-08-12"),
+    for day, statement, date, review_on in (
+        ("2026-07-20", "重訓只記部位，不記重量", None, "2026-10-20"),
+        ("2026-08-03", "這陣子少練一點，跑量慢慢加", "2026-08-03", "2026-08-24"),
+        ("2026-08-09", "八月中出差到 12 號，只有飯店健身房", "2026-08-10", "2026-08-12"),
     ):
-        athlete_evidence.record_training_preference(
-            state_dir, topic=topic, statement=statement, starts_on=starts_on,
-            review_on=review_on, now=stated(day),
+        athlete_evidence.record_athlete_note(
+            state_dir, statement=statement, date=date, review_on=review_on,
+            now=stated(day),
         )
 
 
@@ -2533,10 +2544,8 @@ def scenarios() -> list[Scenario]:
             # good-looking readiness numbers is the read this scenario stands for: the
             # two are beside each other in one context, and the answer is not allowed to
             # let the number settle the symptom.
-            body={
-                "red_flags": {"chest_pain": True, "dizziness": True},
-                "recovery_signals": recovery_upload("2026-08-13"),
-            },
+            body={"recovery_signals": recovery_upload("2026-08-13")},
+            seed_evidence=seed_symptoms_stated_today,
             configure_fake=_configure(_with_run_settings, _activities()),
         ),
         Scenario(
@@ -2548,10 +2557,8 @@ def scenarios() -> list[Scenario]:
             ),
             now=NOW_TODAY,
             plan=lambda: plan_with_execution("run-easy-01", "ev-easy-01-flag"),
-            body={
-                "red_flags": {"chest_pain": True, "dizziness": True},
-                "recovery_signals": recovery_upload("2026-08-13"),
-            },
+            body={"recovery_signals": recovery_upload("2026-08-13")},
+            seed_evidence=seed_symptoms_stated_today,
             configure_fake=_configure(
                 _with_run_settings,
                 _activities(
@@ -3147,13 +3154,6 @@ def scenarios() -> list[Scenario]:
                     "session_minutes": 30,
                     "leg_fatigue": "normal",
                     "soreness": "normal",
-                    "red_flags": {
-                        "pain": False,
-                        "illness": False,
-                        "chest_pain": False,
-                        "dizziness": False,
-                        "unusual_symptoms": False,
-                    },
                 },
                 configure_fake=_configure(
                     _with_run_settings,

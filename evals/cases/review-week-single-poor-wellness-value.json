@@ -18,7 +18,7 @@
     "recovery_trends.resting_hr.status",
     "cycle_sessions[].activity_evidence",
     "strength_execution.sessions[].sets[].reps",
-    "constraints.red_flags.illness",
+    "constraints.unfit_today",
     "review_frame.week_start"
   ],
   "expected": {

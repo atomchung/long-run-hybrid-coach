@@ -260,22 +260,20 @@ stored, is in
 | where they are, which language | `recordAthleteProfile` |
 | which days they can train, about how much time a week, which sports | `recordAthleteAvailability` (`recurring`; a week's change is `week`) |
 | an aim past this cycle | `recordLongTermGoal` |
-| something to plan around for a while — a break, travel, a busy stretch, a stretch of doing less, "log body part, not load" | `recordTrainingPreference` (a note with a start day and a review day) |
-| pain or a symptom today | `startCoachSession`'s `red_flags` |
+| anything else about themselves or their training — tired, poor sleep, a knee that hurts, a surgery, travel, a busy stretch, "log body part, not load" | `recordAthleteNote` (their sentence, the day it is about, an optional review day) |
 | sets they lifted | `recordStrengthExecution` |
 | a planned strength session was done | `confirmPrescribedStrength` |
 | a weight or body fat reading | `recordBodyMeasurement` |
 | a session no device caught | `recordActivitySummary` |
-| how they feel — tired, poor sleep | `recordSubjectiveState` |
 | an uploaded export | `importAthleteHistory` |
 | that a stored record should not stand | `retractAthleteRecord` |
-| a symptom — pain, dizziness, illness | `startCoachSession`'s `red_flags` |
+| they are not fit to train today — pain, illness, dizziness, exhaustion that rules today out | `recordAthleteNote` with `unfit_today`: the day it is said is limited to rest or a human decision; later days read it as a note |
 
-The last two rows are the boundary worth knowing. "I am exhausted" stores a sentence and
-fires nothing, and what a run of them means is for a person to read from the notes and
-their dates. "My chest hurts" is not a record at all: it limits the day deterministically.
-Keeping them apart is what stops a complaint from being quietly converted into a recovery
-number nobody measured.
+The last row is the boundary worth knowing. "膝蓋有點痛" and "很累" are the same kind of
+record, and what a run of them means is for the coach to read from the notes and their
+dates. Only when what the athlete said means they should not train today does the coach
+set `unfit_today`, and tell them so; that limits today deterministically and no later day.
+Nothing turns a sentence into a recovery number nobody measured.
 
 ## A weekly change
 

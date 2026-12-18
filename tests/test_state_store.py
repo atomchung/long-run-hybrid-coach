@@ -524,7 +524,7 @@ class CoachLoopStateStoreTests(unittest.TestCase):
             state_dir = Path(temporary) / "coach-state"
             init_store(state_dir, self.before)
             flagged_context = copy.deepcopy(self.context)
-            flagged_context["constraints"]["red_flags"]["chest_pain"] = True
+            flagged_context["constraints"]["unfit_today"] = True
             with self.assertRaisesRegex(StateStoreError, "failed validation"):
                 apply_decision(
                     state_dir,
