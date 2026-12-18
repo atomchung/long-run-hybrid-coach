@@ -25,7 +25,7 @@ class PlanningEvidenceTests(unittest.TestCase):
             self.assertEqual(before, source)
             self.assertEqual(public, model_facing_read_payload("session", source))
             self.assertEqual(source["plan_state"], public["plan_state"])
-            self.assertEqual(source["unknowns"], public["unknowns"])
+            self.assertEqual(source["context"]["unknowns"], public["context"]["unknowns"])
             context = public["context"]
             rhythm = context["weekly_training"]["recorded_rhythm"]
             maxima = rhythm["weekly_longest_recorded_runs"]["rows"]

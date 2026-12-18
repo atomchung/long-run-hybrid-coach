@@ -54,28 +54,29 @@ _RECONCILIATION = {"status": "read_only", "applied": [], "ambiguous": [], "unmat
 # standing one: 1,271 on this fixture), where a day's note used to ride only `today` and
 # `recovery`. So those two reads and the default read are a little smaller than before
 # and the other groups a little larger. The default first read measures
-# 63,310.
+# 64,907 including dated weekly maxima and partial weeks (+1,597).
+# Keep the default below the client limit; single-group reads retain about 2% margin.
 FIRST_READ_CEILINGS: dict[tuple[str, ...], int] = {
     ("today",): 47_500,
-    ("week",): 47_800,
-    ("cycle",): 52_300,
+    ("week",): 49_300,
+    ("cycle",): 53_800,
     ("strength",): 37_600,
     ("session_detail",): 33_300,
     ("recovery",): 32_500,
     ("history",): 37_700,
     ("records",): 29_500,
-    context_view.DEFAULT_READ: 64_800,
+    context_view.DEFAULT_READ: 65_600,
 }
 HELD_READ_CEILINGS: dict[tuple[str, ...], int] = {
     ("today",): 28_600,
-    ("week",): 29_000,
-    ("cycle",): 33_500,
+    ("week",): 30_500,
+    ("cycle",): 35_000,
     ("strength",): 18_700,
     ("session_detail",): 14_500,
     ("recovery",): 13_600,
     ("history",): 26_200,
     ("records",): 17_900,
-    context_view.DEFAULT_READ: 45_900,
+    context_view.DEFAULT_READ: 47_500,
 }
 # 87,984 measured (88,465 after issue #654).
 JOURNEY_CEILING = 90_000

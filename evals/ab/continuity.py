@@ -136,7 +136,11 @@ def planning_view(response: dict, window: list[dict] | None, target: date) -> di
     delivery = response.get("delivery") or {}
     index = response.get("evidence_index") or {}
     available = [group["group"] for group in index.get("not_loaded", [])]
-    if response.get("unknowns") != ctx.get("unknowns"):
+    if "sessions" in delivery:
+        delivery = {**delivery, "sessions": _compact([
+            s for s in delivery["sessions"] if s["scheduled_date"] >= today.isoformat()
+        ])}
+    if "unknowns" in response and response["unknowns"] != ctx.get("unknowns"):
         focus["read_unknowns"] = response.get("unknowns")
     return {
         "context": focus,
@@ -147,11 +151,10 @@ def planning_view(response: dict, window: list[dict] | None, target: date) -> di
             },
         },
         **{k: v for k, v in response.items()
-           if k not in ("context", "plan_state", "delivery", "unknowns", "evidence_index")},
+           if k not in ("context", "plan_state", "delivery", "unknowns", "evidence_index")
+           and not (k == "context_id" and v == focus.get("context_id"))},
         "additional_evidence_groups": available,
-        "delivery": {**delivery, "sessions": _compact([
-            s for s in delivery.get("sessions", []) if s["scheduled_date"] >= today.isoformat()
-        ])},
+        "delivery": delivery,
     }
 
 
