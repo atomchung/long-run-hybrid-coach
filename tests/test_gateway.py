@@ -2900,8 +2900,24 @@ class GatewayInitializationTests(GatewayTestCase):
 
         cycle = _COACH_CHANGE_REQUEST["properties"]["cycle"]["description"]
         required = plan_init._CYCLE_REQUIRED
-        self.assertIn("send " + ", ".join(required[:-1]) + " and " + required[-1], cycle)
+        self.assertIn("needs " + ", ".join(required[1:-1]) + " and " + required[-1], cycle)
         self.assertIn("A first plan leaves start out", _COACH_CHANGE_REQUEST["properties"]["week"]["description"])
+
+    def test_default_first_week_ends_sunday_and_keeps_three_monday_outlooks(self):
+        request = onboarding_starting_today()
+        del request["cycle"]["start"]
+        starts = ["2026-08-17", "2026-08-24", "2026-08-31"]
+        for week, start in zip(request["cycle"]["outlook"], starts):
+            week["week_start"] = start
+        status, prepared = self.prepare(request)
+        self.assertEqual(200, status, prepared)
+        status, applied = self.initialize(prepared["proposal"])
+        self.assertEqual(200, status, applied)
+        plan = read_current_plan(self.state_dir)["current_plan"]
+        self.assertEqual("2026-08-10", plan["week"]["start"])
+        self.assertEqual("2026-09-06", plan["cycle"]["end"])
+        self.assertEqual(starts, [w["week_start"] for w in plan["cycle"]["outlook"]])
+        self.assertEqual(["2026-08-13"], [s["scheduled_date"] for s in plan["week"]["sessions"]])
 
     def test_a_cycle_starts_on_any_day_and_its_weeks_count_from_that_day(self):
         """The rule the schema states, held against the first-plan validator: a cycle that

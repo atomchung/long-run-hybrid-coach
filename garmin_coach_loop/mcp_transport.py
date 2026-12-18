@@ -258,7 +258,7 @@ _OUTLOOK_WEEK: dict[str, Any] = {
             "description": (
                 "ISO date: the current week's start plus 7, 14 and 21 days, in order, for "
                 "the weeks left before the cycle's end. A first plan's current week starts "
-                "on the cycle's start, whatever weekday that is."
+                "on the cycle's start (default Monday)."
             ),
         },
         "intent": {"type": "string", "description": "What this week is for."},
@@ -671,7 +671,7 @@ _COACH_CHANGE_REQUEST: dict[str, Any] = {
         },
         "next_review_condition": {
             "type": "string",
-            "description": "What should trigger the next look at this plan.",
+            "description": "Required for plan changes. State what triggers the next review.",
         },
         "unknowns": {
             "type": "array",
@@ -715,10 +715,11 @@ _COACH_CHANGE_REQUEST: dict[str, Any] = {
             "type": "object",
             "description": (
                 "Send only the cycle fields that change; everything else is kept. A first "
-                "plan has nothing to keep: send start, primary_adaptation, planned_evidence, "
+                "plan needs primary_adaptation, planned_evidence, "
                 "adjust_conditions, stop_conditions and outlook. A cycle runs 28 days from "
-                "any start day: end is start plus 27 days. A first plan's cycle usually "
-                "starts today."
+                "its start: end is start plus 27 days. For a first plan omit start for "
+                "this Monday. Schedule only today through Sunday, then outline the next "
+                "three Mondays. Send start for a deliberately different block."
             ),
             "properties": {
                 "start": {"type": "string"},
@@ -2963,13 +2964,13 @@ TOOLS: tuple[Tool, ...] = (
                     "type": "string",
                     "description": (
                         "The note_id a read carries. Required when kind is athlete_note, "
-                        "which removes one note."
+                        "which takes only kind and note_id. Omit date."
                     ),
                 },
                 "date": {
                     "type": "string",
                     "description": (
-                        "The day the record was made against, ISO date; defaults to "
+                        "Omit for athlete_note. The record day, ISO date; defaults to "
                         "today in the athlete's timezone, never their future."
                     ),
                 },
@@ -3091,7 +3092,8 @@ TOOLS: tuple[Tool, ...] = (
         description=(
             "Call with one change_request to save a coaching assessment or change the plan. "
             "An assessment-only proposal can be applied without asking in chat. "
-            "A plan change returns the exact before/after "
+            "For an existing plan change include summary, reason_codes, evidence, goal_effect "
+            "and next_review_condition in change_request. A plan change returns the exact before/after "
             "values to show the athlete before asking for one confirmation, and writes "
             "nothing. "
             "The preview includes new, undelivered sessions unless publish_new_workouts is "
@@ -3102,7 +3104,7 @@ TOOLS: tuple[Tool, ...] = (
             "First plan after no_plan_state: omit plan_id and context. "
             "Use this change_request shape:\n"
             "{decision_scope: cycle, summary, evidence: [{field, observation}], "
-            "goal: {outcome, measurement_protocol}, cycle: {start, primary_adaptation, "
+            "goal: {outcome, measurement_protocol}, cycle: {primary_adaptation, "
             "planned_evidence, adjust_conditions, stop_conditions, outlook: "
             "three [{week_start, intent, key_sessions, relation_to_primary}]}, week: {intent}, "
             "sessions: [{operation: add, sport, scheduled_date, purpose, adaptation, "
