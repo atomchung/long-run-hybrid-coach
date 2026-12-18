@@ -1105,10 +1105,9 @@ _CONTEXT_REQUIRED = (
     f"returned resolvable that way for {CONTEXT_RETENTION_SECONDS // 60} minutes"
 )
 _CONTEXT_NOT_HELD = (
-    "no CoachContext with that context_id is held for this athlete -- it was returned "
-    f"more than {CONTEXT_RETENTION_SECONDS // 60} minutes ago, by an earlier deployment, "
-    "or not at all; call getCoachState with read and prepare the change against the "
-    "CoachContext it returns"
+    "This context_id is unavailable. Call getCoachState with read for the relevant "
+    "groups, reassess the change against the fresh data and prepare it with the "
+    "new context_id and current plan_version."
 )
 
 
@@ -5921,7 +5920,7 @@ class CoachGateway:
         second session.
 
         Once the snapshot is gone -- an hour, or a deploy -- this says so and names
-        ``startCoachSession``, because evidence read an hour ago is not what the next
+        ``getCoachState`` with read, because evidence read an hour ago is not what the next
         answer should be built on anyway.
         """
         _only_fields(body, ("context_id", "read", "focus"))
@@ -5939,7 +5938,12 @@ class CoachGateway:
             raise _invalid(str(exc)) from exc
         context = self._retained_context(owner_id, context_id=context_id)
         if context is None:
-            raise GatewayError(HTTPStatus.CONFLICT, "context_expired", _CONTEXT_NOT_HELD)
+            raise GatewayError(
+                HTTPStatus.CONFLICT,
+                "context_expired",
+                "This context_id is unavailable. Call getCoachState with read set to "
+                "the requested groups. Use that fresh result instead of expanding the old snapshot.",
+            )
         shown = product_scope.visible_context(self.config.health_data, context)
         evidence, holds = context_view.group_slice(shown, groups)
         focused: dict[str, Any] | None = None
