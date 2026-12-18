@@ -4577,13 +4577,19 @@ class ReadingByPurposeTests(GatewayTestCase):
 
         status, payload = self.route(
             "evidence_read",
-            body={"context_id": compact["context"]["context_id"], "read": ["history"]},
+            body={"context_id": compact["context"]["context_id"], "read": ["week"]},
             token=TOKEN_A,
         )
 
         self.assertEqual(409, status, payload)
         self.assertEqual("context_expired", payload["error"])
         self.assertIn("getCoachState", payload["detail"])
+
+        self.assertIn("requested groups", payload["detail"])
+        status, fresh = self.route("state", body={"read": ["week"]}, token=TOKEN_A)
+        self.assertEqual(200, status, fresh)
+        self.assertIn("cycle_sessions", fresh["context"])
+        self.assertNotEqual(compact["context"]["context_id"], fresh["context"]["context_id"])
 
     def test_one_athletes_snapshot_is_not_reachable_from_another_credential(self):
         _, mine = self.read({"read": ["today"]})
@@ -7490,6 +7496,21 @@ class ContextReferenceTests(GatewayTestCase):
         self.assertEqual(409, status, payload)
         self.assertEqual("context_expired", payload["error"])
         self.assertEqual(untouched, self.snapshot(self.owner_dir(other)))
+
+    def test_expired_preview_recovers_with_a_fresh_state_read(self):
+        old = self.session()
+        self.now = NOW + dt.timedelta(seconds=CONTEXT_RETENTION_SECONDS + 1)
+        for _ in range(2):
+            status, error = self.prepare(old)
+            self.assertEqual(409, status)
+            self.assertEqual("context_expired", error["error"])
+            self.assertIn("new context_id", error["detail"])
+            self.assertIn("plan_version", error["detail"])
+        status, fresh = self.route("state", body={"read": ["today", "week"]}, token=TOKEN_A)
+        self.assertEqual(200, status, fresh)
+        status, prepared = self.prepare(fresh)
+        self.assertEqual(200, status, prepared)
+        self.assertEqual(1, read_current_plan(self.state_dir)["current_version"])
 
     def test_a_context_is_forgotten_after_its_window_but_the_whole_one_is_not(self):
         session = self.session()
