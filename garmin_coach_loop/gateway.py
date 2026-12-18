@@ -7262,6 +7262,12 @@ class CoachGateway:
             athlete_evidence.load_evidence(state_dir)
         )
         issued_at = self._instant()
+        # Resolve before hashing so confirmation retains the same local calendar dates.
+        cycle = request.get("cycle")
+        if isinstance(cycle, dict) and "start" not in cycle:
+            today = self._local_date(owner_id, issued_at)
+            monday = today - dt.timedelta(days=today.weekday())
+            request = {**request, "cycle": {**cycle, "start": monday.isoformat()}}
         unfit_today = self._unfit_today(
             owner_id, day=self._local_date(owner_id, issued_at).isoformat()
         )

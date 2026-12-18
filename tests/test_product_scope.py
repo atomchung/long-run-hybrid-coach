@@ -81,6 +81,19 @@ class TrainingSurfaceTests(unittest.TestCase):
         self.assertEqual(orchestration.training_judgment(), FULL.training_judgment())
         self.assertIs(orchestration.PROMPTS, FULL.prompts)
 
+    def test_both_products_explain_calendar_and_record_keys(self):
+        for surface in (FULL, NO_HEALTH):
+            tools = surface.tools_by_name
+            prepare = tools["prepareCoachDecision"]
+            self.assertIn("next_review_condition", prepare.description)
+            change = prepare.input_schema["properties"]["change_request"]["properties"]
+            self.assertIn("Required for plan changes", change["next_review_condition"]["description"])
+            self.assertIn("today through Sunday", change["cycle"]["description"])
+            self.assertIn("week after", change["week"]["properties"]["intent"]["description"])
+            retract = tools["retractAthleteRecord"].input_schema["properties"]
+            self.assertIn("only kind and note_id", retract["note_id"]["description"])
+            self.assertIn("Omit for athlete_note", retract["date"]["description"])
+
     def test_training_catalogue_drops_the_excluded_tool_fields_and_codes(self):
         tools = NO_HEALTH.tools_by_name
         self.assertNotIn("recordBodyMeasurement", tools)
