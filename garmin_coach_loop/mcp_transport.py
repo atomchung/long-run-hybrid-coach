@@ -48,6 +48,7 @@ from .athlete_evidence import (
     IMPORT_RESOLUTIONS,
     REPORTABLE_SPORTS,
 )
+from .context_view import compact_first_read
 from .context_view import ALL as READ_ALL, ALL_GROUPS, DEFAULT_READ, FOCUS_AXES, is_planning_read, planning_read
 from .decision_scope import DECISION_SCOPE_SCHEMA
 from .evidence_import import IMPORT_FORMATS
@@ -1065,7 +1066,12 @@ class Tool:
     def project(self, payload: dict[str, Any]) -> dict[str, Any]:
         """One projection for the size check and both SDK result channels."""
         public = _redact(payload, self.redactions)
-        return planning_read(public) if self.kind in ("state", "session") else public
+        if self.kind not in ("state", "session"):
+            return public
+        if (public.get("status") == "no_plan_state"
+                and client_result_characters(public) > MAX_CLIENT_RESULT_CHARACTERS):
+            return compact_first_read(public)
+        return planning_read(public)
 
     def descriptor(self) -> dict[str, Any]:
         return {

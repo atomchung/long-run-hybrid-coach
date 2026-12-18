@@ -12497,6 +12497,31 @@ class PrePlanObservationTests(GatewayTestCase):
         self.assertIs(True, rows["running"]["provider_actual_same_day"])
         self.assertIs(False, rows["swimming"]["provider_actual_same_day"])
 
+    def test_dense_first_conversation_fits_without_losing_imported_activities(self):
+        csv = "Activity ID,Activity Date,Activity Name,Activity Type,Elapsed Time,Distance\n"
+        for index in range(168):
+            day = NOW.date() - dt.timedelta(days=index // 4)
+            sport = ("Run", "Ride", "Swim", "WeightTraining")[index % 4]
+            csv += f"{9000 + index},{day} {index % 4:02}:00:00,Session,{sport},2700,8.1\n"
+        status, result = self.route(
+            "history_import", body={"format": "csv", "content": csv}, token=TOKEN_A
+        )
+        self.assertEqual(200, status, result)
+        for kind in ("session", "state"):
+            status, answer = self.route(kind, body={"read": ["week"]}, token=TOKEN_A)
+            self.assertEqual(200, status, answer)
+            self.assertEqual("no_plan_state", answer["status"])
+            rows = answer["pre_plan_observations"]["athlete_evidence"]["reported_activities"]
+            self.assertEqual(168, len(rows))
+            public = model_facing_read_payload(kind, answer)
+            self.assertLessEqual(client_result_characters(public), MAX_CLIENT_RESULT_CHARACTERS)
+            table = public["pre_plan_observations"]["athlete_evidence"]["reported_activities"]
+            if isinstance(table, dict):
+                table = [dict(zip(table["row_fields"], values)) for values in table["rows"]]
+            self.assertEqual([(r["date"], r["duration_minutes"]) for r in rows],
+                             [(r["date"], r["duration_minutes"]) for r in table])
+            self.assertTrue(all("dedup_keys" not in r and "summary_id" not in r for r in table))
+
     def test_a_year_of_uploaded_history_still_fits_in_the_first_answer(self):
         """The upload route out of an empty Intervals account, at the size it invites.
 

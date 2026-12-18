@@ -773,6 +773,20 @@ def _column_rows(records: list[dict[str, Any]]) -> Any:
     return table if len(json.dumps(table)) < len(json.dumps(records)) else records
 
 
+def compact_first_read(payload: dict[str, Any]) -> dict[str, Any]:
+    """Compress only after redaction. Before a plan there is no narrower read to retry."""
+    observations = payload.get("pre_plan_observations") or {}
+    evidence = observations.get("athlete_evidence")
+    if not evidence:
+        return payload
+    compact = dict(evidence)
+    for key in ("reported_activities", "strength_reports", "body_measurements"):
+        rows = evidence.get(key)
+        if isinstance(rows, list) and all(isinstance(row, dict) for row in rows):
+            compact[key] = _column_rows(rows)
+    return {**payload, "pre_plan_observations": {**observations, "athlete_evidence": compact}}
+
+
 def _rhythm_facts(context: dict[str, Any], today: dt.date) -> list[str]:
     # Put observed dates ahead of the editable prescription. Same-day
     # matches in that prescription do not establish the intent of a run.
