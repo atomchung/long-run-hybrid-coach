@@ -121,15 +121,10 @@ class TrainingSurfaceTests(unittest.TestCase):
         served = "\n".join(
             (_served_text(NO_HEALTH), NO_HEALTH.instructions(), NO_HEALTH.training_judgment())
         )
-        # The instructions name the categories once, to say they are not stored; the
-        # catalogue and the guidance name none of them.
         instructions = NO_HEALTH.instructions()
-        boundary = (
-            "Sleep, HRV, resting heart rate, body measurements and symptoms are not\n"
-            "  stored here."
-        )
-        self.assertEqual(1, instructions.count(boundary))
-        served = served.replace(boundary, "")
+        self.assertIn("Use what the athlete shares in conversation", instructions)
+        self.assertIn("send only training information to tools", instructions)
+        self.assertNotIn("anything else they say", instructions)
         for name in EXCLUDED_NAMES:
             if name == "sleep":
                 # One sentence lists sleep among the many causes of a missed session.
@@ -267,7 +262,7 @@ class RefusalTests(unittest.TestCase):
         apply = NO_HEALTH.tools_by_name["applyCoachDecision"].description
         self.assertNotIn("symptom", apply)
         note = NO_HEALTH.tools_by_name["recordAthleteNote"].description
-        self.assertIn("Symptoms are not stored here.", note)
+        self.assertIn("Keep health details in the conversation.", note)
         for guidance in ("human decision", "lower-risk", "adjust the plan", "rest"):
             self.assertNotIn(guidance, note)
         self.assertNotIn("never ask for or record", NO_HEALTH.instructions())
@@ -277,7 +272,7 @@ class RefusalTests(unittest.TestCase):
 
         The Plugin entry's served text for recordAthleteNote -- its description and every
         field description -- names no symptom, injury or other health category beyond the
-        one sentence saying symptoms are not stored, and has no unfit_today field. The
+        boundary between conversation and storage, and has no unfit_today field. The
         full product's note is also the body record, so it names the body and the
         unfit_today field the Plugin entry lacks.
         """
@@ -287,8 +282,10 @@ class RefusalTests(unittest.TestCase):
             "red_flags", "膝", "傷", "術",
         )
         served = NO_HEALTH.tools_by_name["recordAthleteNote"]
-        boundary = "Symptoms are not stored here."
+        boundary = "Keep health details in the conversation."
         self.assertEqual(1, served.description.count(boundary))
+        self.assertIn("Save only the training detail", served.description)
+        self.assertIn("週六長跑", served.input_schema["properties"]["statement"]["description"])
         text = (
             served.description.replace(boundary, "")
             + " "
@@ -403,6 +400,26 @@ class TrainingGatewayTests(unittest.TestCase):
         self.assertFalse(evidence["body_measurements"])
         self.assertFalse(evidence["reported_recovery"])
         self.assertFalse(evidence["athlete_notes"])
+
+    def test_plugin_preference_survives_a_restart_and_retracts_without_crossing_products(self):
+        plugin, owner = self._with_first_plan("training"), self.owners["training"]
+        full = self._with_first_plan("hybrid")
+        preference = {"statement": "週六長跑"}
+        saved = plugin.route("athlete_note_record", owner, TOKEN_A, preference)
+        reopened = CoachGateway(plugin.config, fetch=plugin.fetch, now=lambda: NOW)
+        reopened.route("athlete_note_record", owner, TOKEN_A, preference)
+
+        def notes(gateway, account):
+            read = gateway.route("state", account, TOKEN_A, {"read": ["week"]})
+            records = read["context"]["athlete_notes"]
+            return [] if records is None else [row["statement"] for row in records["notes"]]
+
+        self.assertEqual(["週六長跑"], notes(reopened, owner))
+        self.assertEqual([], notes(full, self.owners["hybrid"]))
+        reopened.route("athlete_record_retract", owner, TOKEN_A,
+                       {"kind": "athlete_note", "note_id": saved["note"]["note_id"]})
+        self.assertEqual([], notes(reopened, owner))
+        self.assertEqual([], self._wellness_requests("training"))
 
     def test_how_the_athlete_feels_is_still_heard(self):
         gateway, owner = self._with_first_plan("training"), self.owners["training"]

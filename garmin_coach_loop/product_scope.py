@@ -345,24 +345,24 @@ def _long_term_goal(tool: mcp_transport.Tool) -> mcp_transport.Tool:
 
 
 def _athlete_note(tool: mcp_transport.Tool) -> mcp_transport.Tool:
-    # No body and no day limit here: a note is what the athlete plans around and how
-    # they feel, never a symptom.
-    text = _once(
-        tool.description,
-        "how they feel (很累, 睡不好), their body (膝蓋外側痛, 感冒, 開過刀), travel,",
-        "how they feel (很累), travel,",
-    )
-    text = _once(
-        text,
-        "Set unfit_today when what they said means they should not train today -- pain, "
-        "illness, chest pain, dizziness, an unusual symptom, or exhaustion that rules "
-        "today out -- then, unless they decide to train, propose the change that makes "
-        "today rest, which also takes today's session off their watch. It limits only "
-        "the day it is said; from the next day the note is context. ",
-        "Symptoms are not stored here. ",
+    # A mixed message can inform the answer while only its training detail persists.
+    text = (
+        "Remember training preferences, goals, routines, scheduling constraints and "
+        "travel for future coaching. Save only the training detail from a mixed message. "
+        "Keep health details in the conversation. A note is read for 14 days unless "
+        "it has a review day. On that day check whether it still holds. Remove outdated "
+        "notes with retractAthleteRecord. Use recordAthleteAvailability for training "
+        "days, weekly time and sports."
     )
     schema = copy.deepcopy(tool.input_schema)
     _drop(schema["properties"], *_DROPPED_FIELDS["athlete_note_record"])
+    schema["properties"]["statement"]["description"] = (
+        "Just the training preference or constraint in the athlete's words, "
+        "e.g. '週六長跑' or '下週出差'."
+    )
+    schema["properties"]["date"]["description"] = (
+        "ISO date the training note concerns. Defaults to today."
+    )
     return dataclasses.replace(tool, description=text, input_schema=schema)
 
 
@@ -410,8 +410,10 @@ def instructions_without_health(text: str) -> str:
     )
     text = _once(
         text,
-        "how they feel, their body, travel -- is",
-        "how they feel, travel -- is",
+        "anything else they say about\n"
+        "  themselves -- how they feel, their body, travel -- is `recordAthleteNote`.",
+        "save training preferences, routines\n"
+        "  and scheduling constraints with `recordAthleteNote`.",
     )
     text = _once(
         text,
@@ -422,9 +424,8 @@ def instructions_without_health(text: str) -> str:
         text,
         "- Use volunteered execution details in the assessment. A note is recorded before\n"
         "  apply.",
-        "- Use volunteered execution details in the assessment. A note is recorded before\n"
-        "  apply. Sleep, HRV, resting heart rate, body measurements and symptoms are not\n"
-        "  stored here.",
+        "- Use what the athlete shares in conversation to inform coaching. Keep health\n"
+        "  details in the conversation and send only training information to tools.",
     )
 
 

@@ -38,9 +38,9 @@ SKILL = ROOT / ".agents" / "skills" / "garmin-coach-loop"
 # The release candidate this repository currently carries.
 FULL_PROFILE = product_profiles.get_profile("hybrid")
 TRAINING_PROFILE = product_profiles.get_profile("training")
-RELEASE_CANDIDATE_VERSION = "1.4.21"
+RELEASE_CANDIDATE_VERSION = "1.4.22"
 # The Plugin entry's candidate, numbered on its own (AGENTS.md "Version numbers").
-PLUGIN_RELEASE_CANDIDATE_VERSION = "1.4.22"
+PLUGIN_RELEASE_CANDIDATE_VERSION = "1.4.23"
 
 # What the catalogue is, at that version.
 RELEASE_CANDIDATE_TOOL_COUNT = FULL_PROFILE.tool_count
