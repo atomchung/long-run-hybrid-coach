@@ -231,8 +231,9 @@ module Face {
     // each at most ROW_WIDTH wide, which leaves 7 units between every number and a rule. Time
     // has the widest cell, because h:mm:ss is the longest value the row shows.
     const ROW_RULES = [147, 307];
-    // Nothing is smaller than the smallest system font, and in Chinese its h:mm:ss needs more room.
-    const ROW_RULES_SYSTEM = [143, 311];
+    // Nothing is smaller than the smallest system font, whose h:mm:ss in Chinese needs more room.
+    // Pace and distance at their full ROW_WIDTH still keep 4 units off these.
+    const ROW_RULES_SYSTEM = [144, 310];
     const ROW_X = [80, 227, 374];
     const ROW_WIDTH = [120, 146, 120];
     const ROW_Y = 259;
