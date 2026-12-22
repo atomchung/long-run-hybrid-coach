@@ -77,7 +77,7 @@ class VerdictTest(unittest.TestCase):
         early = "DEMO s=139 used=50000 total=127424"
         self.assertIn("stopped", check.demo_problem(early))
         self.assertIsNone(check.demo_problem(early + "\n" + _demo(check.DEMO_LAST)))
-        self.assertIn("skipped 170", check.demo_problem("\n".join(
+        self.assertIn("skipped 169", check.demo_problem("\n".join(
             f"DEMO s={second} used=50000 total=127424" for second in (0, check.DEMO_LAST))))
 
     def test_a_nearly_full_heap_fails(self):
@@ -101,7 +101,7 @@ class VerdictTest(unittest.TestCase):
 
 
 class OpenSimulatorTest(unittest.TestCase):
-    """The unit tests get a new simulator and the demo uses it again. The tests here count the new ones."""
+    """The open simulator is used again. The tests here count the new ones."""
 
     WATCH = "006-B4426-00"
     TESTS = f"WATCH {WATCH}\nPASSED (passed=51, failed=0, errors=0)\n"
@@ -124,19 +124,19 @@ class OpenSimulatorTest(unittest.TestCase):
         return problem, sum(call.kwargs["restart"] for call in simulator.open_simulator.call_args_list)
 
     def test_a_simulator_that_answers_is_never_replaced(self):
-        self.assertEqual(self._check([self.TESTS, self.DEMO]), (None, 1))
+        self.assertEqual(self._check([self.TESTS, self.DEMO]), (None, 0))
 
     def test_a_silent_one_or_another_watch_is_replaced_once(self):
-        self.assertEqual(self._check(["", self.TESTS, self.DEMO]), (None, 2))
-        self.assertEqual(self._check(["WATCH 006-B3992-00\n", self.TESTS, self.DEMO]), (None, 2))
+        self.assertEqual(self._check(["", self.TESTS, self.DEMO]), (None, 1))
+        self.assertEqual(self._check(["WATCH 006-B3992-00\n", self.TESTS, self.DEMO]), (None, 1))
         problem, replaced = self._check(["", "", self.DEMO])
         self.assertIn("did not finish", problem)
-        self.assertEqual(replaced, 2)
+        self.assertEqual(replaced, 1)
 
     def test_a_crash_is_reported_and_not_retried(self):
         problem, replaced = self._check(["Encountered an app crash.\n", self.DEMO])
         self.assertIn("crashed", problem)
-        self.assertEqual(replaced, 1)
+        self.assertEqual(replaced, 0)
 
     def test_a_watch_without_its_pictures_does_not_pass(self):
         problem, _ = self._check([self.TESTS, self.DEMO, self.DEMO], photographed=False)

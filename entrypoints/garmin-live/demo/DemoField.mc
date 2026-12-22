@@ -62,6 +62,7 @@ class DemoField extends LiveCoachField {
     private var second = 0;
     private var played = 0;
     private var held = 0;
+    private var steps = 1;
     private var metres = 4700.0;
     private var demoPairing = null;
 
@@ -154,13 +155,9 @@ class DemoField extends LiveCoachField {
     function compute(info as Activity.Info) as Void {
         if (held > 0) {
             held -= 1;
-            return;
+        } else {
+            steps = STOPS.size() > 0 ? STRIDE : 1;
         }
-        play();
-        for (var i = 1; i < STRIDE && STOPS.size() > 0 && !stopHere(); i += 1) {
-            play();
-        }
-        held = stopHere() ? HOLD : 0;
     }
 
     private function stopHere() {
@@ -236,7 +233,26 @@ class DemoField extends LiveCoachField {
     }
 
     // check_devices.py reads these lines: the script's second, and the memory after drawing it.
+    // Hurrying draws every second too, several in one update. More than that take longer than a
+    // watch allows, so a larger stride draws only the last.
     function onUpdate(dc) {
+        if (steps == 0) {
+            draw(dc);
+        }
+        while (steps > 0) {
+            play();
+            steps -= 1;
+            if (stopHere()) {
+                steps = 0;
+                held = HOLD;
+            }
+            if (steps == 0 || STRIDE <= 4) {
+                draw(dc);
+            }
+        }
+    }
+
+    private function draw(dc) as Void {
         LiveCoachField.onUpdate(dc);
         var stats = System.getSystemStats();
         System.println("DEMO s=" + ((second + LENGTH - 1) % LENGTH) + " used=" + stats.usedMemory + " total=" + stats.totalMemory

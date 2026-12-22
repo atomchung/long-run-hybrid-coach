@@ -12,8 +12,7 @@ A full passing run writes the record that ``build.py --package`` and ``--beta`` 
 Screenshots of the demo go to the output directory, for a look at every screen size.
 
 The simulator is shared by every session on this Mac: ciq-sim waits in line for it and opens it
-behind the window in use. Each watch's unit tests get a new one and its demo keeps it; one that
-stays silent or runs another watch is replaced, once per binary.
+behind the window in use. One that stays silent or runs another watch is replaced, once per binary.
 It is held for one watch at a time, and not while the screen is locked: no picture can be taken then.
 
 --device NAME --shots 146,154 only photographs those seconds of the demo, to look at a screen.
@@ -46,7 +45,7 @@ CIQ_SIM = Path.home() / ".local" / "bin" / "ciq-sim"
 SILENT = 30  # seconds without any output after which a simulator is stuck
 MIN_LEFT = 4096
 DEMO_LAST = 170  # the last recap page is complete here
-STRIDE = 4  # the most seconds of the script the demo may play without drawing (DemoField.mc)
+STRIDE = 4  # the most seconds of the script the demo plays and draws in one update (DemoField.mc)
 LOOK_STRIDE = 20  # the same, when only photographing
 SHOTS = (3, 8, 25, 60, 80, 122, 146, 154, 162, 170)
 # Preferred representatives: the watch tested for real, and the common model of its class.
@@ -116,8 +115,8 @@ def demo_problem(output: str) -> str | None:
         return f"the demo stopped at second {reached} of {DEMO_LAST}"
     drawn = [-1, *sorted(set(seconds))]
     skipped = max(after - before for before, after in zip(drawn, drawn[1:]))
-    if skipped > STRIDE:
-        return f"the demo skipped {skipped} seconds without drawing"
+    if skipped > 1:
+        return f"the demo skipped {skipped - 1} seconds without drawing"
     left = min(total - used for _, used, total in samples)
     return f"only {left} bytes of memory left, under {MIN_LEFT}" if left < MIN_LEFT else None
 
@@ -146,15 +145,8 @@ def wait_for_screen() -> None:
 
 
 def window_id() -> str | None:
-    """The simulator window's id for screencapture, or None where it cannot be read."""
-    script = ("import CoreGraphics; let l = CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) "
-              "as! [[String: Any]]; for w in l { if let o = w[\"kCGWindowOwnerName\"] as? String, "
-              "o.lowercased().contains(\"simulator\"), let n = w[\"kCGWindowName\"] as? String, "
-              "n.hasPrefix(\"CIQ Simulator\") { print(w[\"kCGWindowNumber\"]!) } }")
-    with contextlib.suppress(OSError, subprocess.TimeoutExpired):
-        found = subprocess.run(["swift", "-e", script], capture_output=True, text=True, timeout=60).stdout.split()
-        return found[0] if found else None
-    return None
+    """The window of the simulator this check holds: another one can be open beside it."""
+    return shared_simulator().window_id()
 
 
 def run(monkeydo: str, prg: Path, device: str, log: Path, seconds: int, finished, tests=False, shots=None) -> str:
@@ -218,8 +210,7 @@ def check(monkeydo: str, simulator, device: str, output_dir: Path, devices_dir: 
                 or bool(set(WATCH.findall(text)) - expected)
 
         for renew in (False, True):
-            # Unit tests stay silent in a simulator whose last program, the demo, was ended while it ran.
-            simulator.open_simulator(restart=renew or "tests" in options)
+            simulator.open_simulator(restart=renew)
             printed = run(monkeydo, folder / f"{name}.prg", device, folder / f"{name}.log", seconds, enough, **options)
             if CRASH.search(printed) or (finished(printed) and not watch_problem(printed, expected)):
                 break
