@@ -37,7 +37,7 @@ The activity page shows running measurements and graphics. Before the timer star
     the run's median moving cadence (the `live_run.py` rule), stands when not moving, and
     sits while the timer is paused.
   - **Speed forms (`Ride`):** only in the fast parts of an interval workout
-    (`LiveCoachField.fastStep`), so an easy run never rewards speeding up. Faster than this
+    (`LiveCoachField.fastStep`), so other running never rewards speeding up. Faster than this
     run's own median for a while, the cyclops rides, one level at a time: 6% faster a kick
     scooter in a street, 12% a cardboard box car on a road, 20% rising with a cape among the
     stars. The level is decided from the average
