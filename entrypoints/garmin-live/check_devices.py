@@ -11,8 +11,12 @@ demo stops early, or less than MIN_LEFT bytes of memory stay free.
 A full passing run writes the record that ``build.py --package`` and ``--beta`` require.
 Screenshots of the demo go to the output directory, for a look at every screen size.
 
-The simulator is shared by every session on this Mac. This holds the same lock as the PacePal
-watch face's tools (~/Library/Caches/connectiq-sim.lock) and waits for its turn.
+The simulator is shared by every session on this Mac: ciq-sim waits in line for it and opens it
+behind the window in use. Each watch's unit tests get a new one and its demo keeps it; one that
+stays silent or runs another watch is replaced, once per binary.
+It is held for one watch at a time, and not while the screen is locked: no picture can be taken then.
+
+--device NAME --shots 146,154 only photographs those seconds of the demo, to look at a screen.
 """
 
 from __future__ import annotations
@@ -21,15 +25,14 @@ import argparse
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 import contextlib
-import fcntl
+import importlib.machinery
+import importlib.util
 import json
 import os
 from pathlib import Path
 import re
-import secrets
 import shutil
 import signal
-import socket
 import subprocess
 import sys
 import tempfile
@@ -39,11 +42,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build  # noqa: E402
 
 DEVICES_DIR = Path.home() / "Library" / "Application Support" / "Garmin" / "ConnectIQ" / "Devices"
-LOCK = Path.home() / "Library" / "Caches" / "connectiq-sim.lock"
-SIM_PID = Path.home() / "Library" / "Caches" / "journey-sim-build" / "simulator.pid"
+CIQ_SIM = Path.home() / ".local" / "bin" / "ciq-sim"
+SILENT = 30  # seconds without any output after which a simulator is stuck
 MIN_LEFT = 4096
 DEMO_LAST = 170  # the last recap page is complete here
-DEMO_DRAWN = 150  # of the seconds up to it, how many must have been drawn
+STRIDE = 4  # the most seconds of the script the demo may play without drawing (DemoField.mc)
+LOOK_STRIDE = 20  # the same, when only photographing
 SHOTS = (3, 8, 25, 60, 80, 122, 146, 154, 162, 170)
 # Preferred representatives: the watch tested for real, and the common model of its class.
 PREFERRED = ("fr57047mm", "fr57042mm", "fr255", "fr955", "fr265", "fenix8solar51mm", "vivoactive5")
@@ -110,81 +114,35 @@ def demo_problem(output: str) -> str | None:
         return f"the app crashed after second {reached} of the demo"
     if reached < DEMO_LAST:
         return f"the demo stopped at second {reached} of {DEMO_LAST}"
-    if len(set(seconds)) < DEMO_DRAWN:
-        return f"the demo drew only {len(set(seconds))} of its seconds"
+    drawn = [-1, *sorted(set(seconds))]
+    skipped = max(after - before for before, after in zip(drawn, drawn[1:]))
+    if skipped > STRIDE:
+        return f"the demo skipped {skipped} seconds without drawing"
     left = min(total - used for _, used, total in samples)
     return f"only {left} bytes of memory left, under {MIN_LEFT}" if left < MIN_LEFT else None
 
 
-@contextlib.contextmanager
-def simulator_lock(wait_minutes: int = 60):
-    """Hold the lock every simulator user on this Mac takes, waiting in line for it."""
-    LOCK.parent.mkdir(parents=True, exist_ok=True)
-    fd = os.open(LOCK, os.O_RDWR | os.O_CREAT, 0o644)
-    try:
-        deadline, said = time.monotonic() + wait_minutes * 60, False
-        while True:
-            try:
-                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                break
-            except BlockingIOError:
-                if not said:
-                    print(f"waiting for the simulator: {LOCK.read_text()}", flush=True)
-                    said = True
-                if time.monotonic() > deadline:
-                    raise SystemExit("The simulator is still in use; try again later.") from None
-                time.sleep(5)
-        holder = {"token": secrets.token_hex(8), "tool": "PacePal Run check_devices.py", "cwd": os.getcwd(),
-                  "pid": os.getpid(), "since": time.strftime("%Y-%m-%d %H:%M:%S")}
-        os.ftruncate(fd, 0)
-        os.pwrite(fd, json.dumps(holder).encode(), 0)
-        yield
-    finally:
-        os.close(fd)
+def shared_simulator():
+    """ciq-sim, the tool every project on this Mac uses the simulator through."""
+    if not CIQ_SIM.exists():
+        raise SystemExit(f"{CIQ_SIM} is missing; it lines up and opens the simulator (ai_harness/scripts/ciq_sim.py).")
+    loader = importlib.machinery.SourceFileLoader("ciq_sim", str(CIQ_SIM.resolve()))
+    module = importlib.util.module_from_spec(importlib.util.spec_from_loader("ciq_sim", loader))
+    loader.exec_module(module)
+    return module
 
 
-def simulator_listening() -> bool:
-    with contextlib.suppress(OSError), socket.create_connection(("127.0.0.1", 1234), timeout=1):
-        return True
-    return False
+def screen_locked() -> bool:
+    """macOS gives no picture of a window while the screen is locked."""
+    shown = subprocess.run(["ioreg", "-n", "Root", "-d1"], capture_output=True, text=True).stdout
+    return '"CGSSessionScreenIsLocked"=Yes' in shown
 
 
-def simulator_pids() -> list[int]:
-    """Every Connect IQ simulator process on this Mac."""
-    listed = subprocess.run(["ps", "-axo", "pid=,comm="], capture_output=True, text=True, check=True).stdout
-    return [int(line.split(None, 1)[0]) for line in listed.splitlines()
-            if line.rstrip().endswith("ConnectIQ.app/Contents/MacOS/simulator")]
-
-
-def stop_simulator() -> bool:
-    """End the simulator if it is the one these tools started; False leaves someone else's alone."""
-    with contextlib.suppress(OSError, ValueError):
-        pid = int(SIM_PID.read_text())
-        # Only the recorded simulator, and only while no other one runs beside it.
-        if simulator_pids() == [pid]:
-            os.kill(pid, signal.SIGTERM)
-            deadline = time.monotonic() + 10
-            while simulator_pids() and time.monotonic() < deadline:
-                time.sleep(0.5)
-            return not simulator_pids()
-    return False
-
-
-def start_simulator(sdk_bin: Path) -> None:
-    """Start the simulator unless one runs. Launched directly, it keeps drawing off-screen."""
-    if simulator_listening():
-        return
-    binary = sdk_bin / "ConnectIQ.app" / "Contents" / "MacOS" / "simulator"
-    process = subprocess.Popen([str(binary), "-NSAppSleepDisabled", "YES"], start_new_session=True,
-                               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    SIM_PID.parent.mkdir(parents=True, exist_ok=True)
-    SIM_PID.write_text(f"{process.pid}\n")
-    deadline = time.monotonic() + 30
-    while not simulator_listening():
-        if time.monotonic() > deadline:
-            raise SystemExit("The simulator did not start.")
-        time.sleep(0.5)
-    time.sleep(3)
+def wait_for_screen() -> None:
+    if screen_locked():
+        print("the screen is locked; waiting until it is unlocked", flush=True)
+        while screen_locked():
+            time.sleep(10)
 
 
 def window_id() -> str | None:
@@ -200,25 +158,41 @@ def window_id() -> str | None:
 
 
 def run(monkeydo: str, prg: Path, device: str, log: Path, seconds: int, finished, tests=False, shots=None) -> str:
-    """Load a binary and return what it printed, until finished(output) or the time is up."""
-    window, pending = None, list(shots[1]) if shots else []
+    """Load a binary and return what it printed, until finished(output) or the time is up.
+
+    shots is a folder and the list of the demo's seconds still to photograph. A second leaves the
+    list once its picture was taken while the demo held it; one missed is taken on the next lap."""
+    folder, pending = shots or (None, [])
+    window = None
     with log.open("w", encoding="utf-8") as sink:
         process = subprocess.Popen([monkeydo, str(prg), device] + (["-t"] if tests else []), stdout=sink,
                                    stderr=subprocess.STDOUT, start_new_session=True)
-        deadline = time.monotonic() + seconds
+        started = time.monotonic()
         output = ""
+
+        def read() -> str:
+            # Whole lines only: half of a watch's number reads as another watch.
+            return "".join(log.read_text(encoding="utf-8", errors="replace").rpartition("\n")[:2])
+
+        def held(second: int) -> bool:
+            return demo_seconds(read())[-1:] == [second]
+
         try:
-            while time.monotonic() < deadline and not finished(output):
-                time.sleep(0.5)
-                output = log.read_text(encoding="utf-8", errors="replace")
-                reached = max(demo_seconds(output), default=-1)
-                if pending and reached >= pending[0]:
-                    second = pending.pop(0)
-                    window = window or window_id()
-                    if window:
-                        subprocess.run(["screencapture", "-x", "-o", "-l", window,
-                                        str(shots[0] / f"{device}-{second:03d}.png")], check=False)
+            while time.monotonic() - started < seconds and not finished(output):
+                time.sleep(0.2)
+                output = read()
+                window = window or (window_id() if pending and output else None)
+                for second in [second for second in pending if window and held(second)]:
+                    picture = folder / f"{device}-{second:03d}.png"
+                    taken = subprocess.run(["screencapture", "-x", "-o", "-l", window, str(picture)], check=False)
+                    if taken.returncode == 0 and picture.is_file() and held(second):
+                        pending.remove(second)
+                    else:
+                        window = None  # the window was replaced, or the demo moved on
+                        picture.unlink(missing_ok=True)
                 if process.poll() is not None and tests:
+                    break
+                if not output.strip() and time.monotonic() - started > SILENT:
                     break
         finally:
             # Also when this is interrupted: a monkeydo left behind would disturb the next user's run.
@@ -231,31 +205,45 @@ def run(monkeydo: str, prg: Path, device: str, log: Path, seconds: int, finished
     return log.read_text(encoding="utf-8", errors="replace")
 
 
-def check(monkeydo: str, sdk_bin: Path, device: str, output_dir: Path, devices_dir: Path) -> str | None:
-    """Run one watch's tests and demo, each in a fresh simulator. A run that stalls or ran another
-    watch gets one more; one that crashed does not."""
+def check(monkeydo: str, simulator, device: str, output_dir: Path, devices_dir: Path,
+          shots: tuple = SHOTS, look: bool = False) -> str | None:
+    """Run one watch's tests and demo in the open simulator, or with look only photograph the demo.
+    A run that stalls or ran another watch gets one more in a new simulator; one that crashed does not."""
     folder, expected = output_dir / device, part_numbers(devices_dir, device)
+    pending = list(shots)
 
     def attempt(name: str, seconds: int, finished, **options) -> str:
-        for _ in range(2):
-            if (simulator_listening() or simulator_pids()) and not stop_simulator():
-                raise SystemExit("A simulator these tools did not start is open; quit it and run this again.")
-            start_simulator(sdk_bin)
-            printed = run(monkeydo, folder / f"{name}.prg", device, folder / f"{name}.log", seconds, finished, **options)
+        def enough(text: str) -> bool:
+            return bool(CRASH.search(text)) and not options.get("tests") or finished(text) \
+                or bool(set(WATCH.findall(text)) - expected)
+
+        for renew in (False, True):
+            # Unit tests stay silent in a simulator whose last program, the demo, was ended while it ran.
+            simulator.open_simulator(restart=renew or "tests" in options)
+            printed = run(monkeydo, folder / f"{name}.prg", device, folder / f"{name}.log", seconds, enough, **options)
             if CRASH.search(printed) or (finished(printed) and not watch_problem(printed, expected)):
                 break
+            if not renew:
+                print(f"{device} {name}: {'did not finish' if printed.strip() else 'no output'}; "
+                      "opening a new simulator", flush=True)
         return printed
 
     def played_through(text: str) -> bool:
-        return bool(CRASH.search(text)) or max(demo_seconds(text), default=-1) >= DEMO_LAST
+        return not pending and (look or max(demo_seconds(text), default=-1) >= DEMO_LAST)
 
-    tested = attempt("CoachTest", 120, lambda text: bool(re.search(r"^(PASSED|FAILED) \(", text, re.MULTILINE)),
-                     tests=True)
-    played = attempt("CoachDemo", 240, played_through, shots=(folder, SHOTS))
+    problems = []
+    if not look:
+        tested = attempt("CoachTest", 120, lambda text: bool(re.search(r"^(PASSED|FAILED) \(", text, re.MULTILINE)),
+                         tests=True)
+        problems.append(test_problem(tested) or watch_problem(tested, expected))
+    played = attempt("CoachDemo", 240, played_through, shots=(folder, pending))
+    problems.append((CRASH.search(played) and "the app crashed" if look else demo_problem(played))
+                    or watch_problem(played, expected))
+    if pending:
+        problems.append(f"no screenshot of second {', '.join(map(str, pending))}; the screen has to be unlocked")
+    problems = [problem for problem in problems if problem]
     samples = [int(used) for _, used, _ in SAMPLE.findall(played)]
     total = next((int(value) for _, _, value in SAMPLE.findall(played)), 0)
-    problems = [problem for problem in (test_problem(tested) or watch_problem(tested, expected),
-                                   demo_problem(played) or watch_problem(played, expected)) if problem]
     print(f"{'FAILED' if problems else 'ok    '} {device}: memory {max(samples, default=0)}/{total}"
           + "".join(f"; {problem}" for problem in problems), flush=True)
     return "; ".join(problems) or None
@@ -268,6 +256,8 @@ def main() -> int:
     parser.add_argument("--devices-dir", type=Path, default=DEVICES_DIR)
     parser.add_argument("--developer-key", type=Path, default=os.environ.get("CIQ_SIGNING_KEY"))
     parser.add_argument("--jobs", type=int, default=4, help="watches compiled at the same time")
+    parser.add_argument("--shots", type=lambda text: tuple(map(int, text.split(","))),
+                        help="with --device: only photograph these seconds of the demo, such as 146,170")
     parser.add_argument("--list", action="store_true", help="print the classes and exit")
     args = parser.parse_args()
 
@@ -277,6 +267,8 @@ def main() -> int:
         for device, members in groups.items():
             print(f"{device}: {', '.join(members)}")
         return 0
+    if args.shots and not args.device:
+        parser.error("--shots looks at the watches named with --device")
     if not args.developer_key:
         parser.error("Set --developer-key or CIQ_SIGNING_KEY")
     monkeydo, monkeyc = shutil.which("monkeydo"), shutil.which("monkeyc")
@@ -296,24 +288,31 @@ def main() -> int:
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
 
     def compile_for(device: str) -> str | None:
-        for mode in ("--test", "--demo"):
-            done = subprocess.run([sys.executable, "-B", str(source / "build.py"), mode, "--device", device,
+        demo = ("--demo", "--stops", ",".join(map(str, args.shots or SHOTS)),
+                "--stride", str(LOOK_STRIDE if args.shots else STRIDE),
+                *(["--no-type-check"] if args.shots else []))
+        for mode in [demo] if args.shots else [("--test",), demo]:
+            done = subprocess.run([sys.executable, "-B", str(source / "build.py"), *mode, "--device", device,
                                    "--developer-key", str(args.developer_key), "--output-dir", str(output)],
                                   capture_output=True, text=True)
             if done.returncode:
                 errors = [line for line in (done.stdout + done.stderr).splitlines() if "ERROR" in line]
-                return f"{mode} build failed: {(errors or ['see build.py'])[0]}"
+                return f"{mode[0]} build failed: {(errors or ['see build.py'])[0]}"
         return None
 
     with ThreadPoolExecutor(args.jobs) as pool:
         problems = dict(zip(chosen, pool.map(compile_for, chosen)))
-    with simulator_lock():
-        sdk_bin = Path(monkeyc).resolve().parent
-        for device in chosen:
-            if problems[device]:
-                print(f"FAILED {device}: {problems[device]}", flush=True)
-            else:
-                problems[device] = check(monkeydo, sdk_bin, device, output, args.devices_dir)
+    simulator = shared_simulator()
+    # Keeps the display on while this runs, so that the screen does not lock by itself.
+    subprocess.Popen(["caffeinate", "-d", "-i", "-w", str(os.getpid())])
+    for device in chosen:
+        if problems[device]:
+            print(f"FAILED {device}: {problems[device]}", flush=True)
+            continue
+        wait_for_screen()
+        with simulator.lock(f"PacePal Run check_devices.py {device}"):
+            problems[device] = check(monkeydo, simulator, device, output, args.devices_dir,
+                                     args.shots or SHOTS, look=bool(args.shots))
     failed = [device for device, problem in problems.items() if problem]
     print(f"{len(chosen) - len(failed)} of {len(chosen)} watches passed")
     if failed:

@@ -36,7 +36,10 @@ function theMiddleRowSharesOneSizeThatKeepsClearOfTheRules(logger) {
         for (var j = 0; j < rows[i].size(); j += 1) {
             var width = p.dc.getTextWidthInPixels(rows[i][j], font);
             line += " " + rows[i][j] + " " + width + "/" + (w[j] * p.k).toNumber();
-            Test.assert(width <= w[j] * p.k);
+            // Without vector fonts there is nothing below the smallest system font, which is wider
+            // in Chinese: it may use the margin, and still stays 2 units off the rules.
+            var margin = (Graphics has :getVectorFont) ? 0 : 10;
+            Test.assert(width <= (w[j] + margin) * p.k);
         }
         logger.debug(line);
     }

@@ -265,8 +265,13 @@ class LiveCoachField extends WatchUi.DataField {
         return upload;
     }
 
+    // Milliseconds that everything on the page is timed by. The demo runs it faster.
+    function clock() {
+        return System.getTimer();
+    }
+
     function compute(info as Activity.Info) as Void {
-        var ticks = System.getTimer();
+        var ticks = clock();
         hr = info.currentHeartRate;
         speed = info.currentSpeed;
         timerMs = (info.timerTime == null) ? 0 : info.timerTime;
@@ -504,7 +509,7 @@ class LiveCoachField extends WatchUi.DataField {
 
     private function full(dc as Graphics.Dc, size) as Void {
         var p = new Painter(dc, size);
-        var ticks = System.getTimer();
+        var ticks = clock();
         if (stopped != null) {
             RecapPage.draw(p, recap, stopped, ((ticks - stoppedAt) / 1000).toNumber(), method(:bitmap));
             return;
@@ -611,7 +616,7 @@ class LiveCoachField extends WatchUi.DataField {
     // uploads have failed for 30 seconds during the run. Nothing while the code is switched off.
     private function drawLink(p as Painter) as Void {
         if (link == LINK_CONNECTING) {
-            Face.waiting(p, 316, 352, (System.getTimer() / 1000).toNumber());
+            Face.waiting(p, 316, 352, (clock() / 1000).toNumber());
         } else if (link == LINK_READY && timer == Activity.TIMER_STATE_OFF) {
             if (pairing.account() == null) {
                 Face.link(p, 227, 430, false);
@@ -631,7 +636,7 @@ class LiveCoachField extends WatchUi.DataField {
         var spriteH = (spriteW * 136 / 159).toNumber();
         var left = 0;
         if (h >= spriteH && w >= spriteW * 2) {
-            var ticks = System.getTimer();
+            var ticks = clock();
             dc.drawBitmap(w / 2 - spriteW - 4, (h - spriteH) / 2, bitmap(spriteFor(ticks)));
             left = w / 2;
         }
@@ -734,7 +739,7 @@ class LiveCoachField extends WatchUi.DataField {
     function onWorkoutStepComplete() as Void {
         completedSteps += 1;
         recap.lap();
-        var ticks = System.getTimer();
+        var ticks = clock();
         // Exactly the planned count: a longer workout that is not today's Coach run would
         // otherwise show the check again on every later step.
         if (plannedSteps != null && completedSteps == plannedSteps) {
@@ -767,7 +772,7 @@ class LiveCoachField extends WatchUi.DataField {
 
     function show(result) as Void {
         stopped = result;
-        stoppedAt = System.getTimer();
+        stoppedAt = clock();
     }
 
     function onTimerPause() as Void { pause(); }
