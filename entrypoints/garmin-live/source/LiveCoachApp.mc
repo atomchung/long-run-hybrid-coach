@@ -113,9 +113,10 @@ function pastedCodeLines() {
 
 // The Coach running field. A full data page: the heart-rate zone on the top arc, heart rate
 // large, pace, time and distance under icons, and the mascot running a scene that scrolls
-// past at the runner's real speed. Faster than this run's own median for a while, it takes a
-// speed form (Ride) with a scene of its own. There are no words on it; the pairing code and
-// the account it sends to are the only text, and only before the run.
+// past at the runner's real speed. In an interval session's fast parts it takes a speed form
+// (Ride) with a scene of its own. There are no words on it while running; before the run it
+// shows the pairing code or the account it sends to, and after the stop button the run's recap
+// (RunRecap, RecapPage).
 //
 // Underneath: unpaired, it shows nothing about pairing unless the athlete turned on "Show
 // pairing code on the watch" (CodeSetting) or pasted a code in its settings; paired, it sends
@@ -172,10 +173,16 @@ class LiveCoachField extends WatchUi.DataField {
     private var code = null;
     private var retrySince = null;
     private var sprites as Lang.Dictionary = {};
-    // The empty eye of the sprite spriteFor last chose ([x, y] from SpriteEyes), or null when
-    // that sprite has its own pupil; and where its pupil rests when nothing is happening.
-    private var eye = null;
-    private var rest = :scenery;
+    private var recap as RunRecap;
+    // What the page after the stop button shows (RunRecap.result) and since when, or null.
+    private var stopped = null;
+    private var stoppedAt = 0;
+    // Whether this watch lets a data field read the workout step; unknown until it is asked.
+    private var stepReadable = true;
+    private var step = null;
+    private var nextStep = null;
+    // Speed evened out over a few seconds, for the target arc's mark.
+    private var smoothSpeed = null;
 
     function initialize() {
         DataField.initialize();
@@ -185,6 +192,7 @@ class LiveCoachField extends WatchUi.DataField {
         var settings = System.getDeviceSettings();
         unit = (settings.distanceUnits == System.UNIT_STATUTE) ? 1609.344 : 1000.0;
         paceUnit = (settings.paceUnits == System.UNIT_STATUTE) ? 1609.344 : 1000.0;
+        recap = new RunRecap(paceUnit);
         readZones();
         var origin = COACH_SERVER;
         if (origin.find("https://") == 0 && origin.length() > 8
@@ -274,9 +282,15 @@ class LiveCoachField extends WatchUi.DataField {
             frame += 1;
         }
         walking = moving && cadence.walking(info.currentCadence);
+        readSteps();
+        smoothSpeed = !moving ? null : (smoothSpeed == null ? speed : smoothSpeed * 0.7 + speed * 0.3);
+        if (timer == Activity.TIMER_STATE_ON) {
+            recap.add(1, speed, hr, info.currentCadence, walking, info.totalAscent);
+        }
         // Walking or a pause ends a form at once; a second or two without a speed does not,
         // three do.
         if (moving && !walking) {
+            ride.allowed = fastStep();
             ride.add(speed);
             still = 0;
         } else {
@@ -297,6 +311,63 @@ class LiveCoachField extends WatchUi.DataField {
             }
         }
         send(info, ticks);
+    }
+
+    // The workout's current and next step, or nulls outside a workout. Garmin documents them as
+    // closed to data fields, yet published fields read them; a watch that refuses is not asked
+    // again.
+    function readSteps() as Void {
+        step = null;
+        nextStep = null;
+        if (!stepReadable) {
+            return;
+        }
+        if (!(Activity has :getCurrentWorkoutStep)) {
+            stepReadable = false;
+            return;
+        }
+        try {
+            step = Activity.getCurrentWorkoutStep();
+            nextStep = (step == null) ? null : Activity.getNextWorkoutStep();
+        } catch (error) {
+            stepReadable = false;
+        }
+    }
+
+    // Whether the run is in the fast part of a workout's repeat. On a watch that keeps the
+    // steps to itself, any step after the first of a workout counts.
+    function fastStep() {
+        if (!stepReadable) {
+            return completedSteps > 0;
+        }
+        if (step == null) {
+            return false;
+        }
+        if (step.intensity == Activity.WORKOUT_INTENSITY_REST || step.intensity == Activity.WORKOUT_INTENSITY_RECOVERY) {
+            return false;
+        }
+        return step.step instanceof Activity.WorkoutIntervalStep || step.intensity == Activity.WORKOUT_INTENSITY_INTERVAL
+            || (step.intensity == Activity.WORKOUT_INTENSITY_ACTIVE && nextStep != null
+                && (nextStep.intensity == Activity.WORKOUT_INTENSITY_REST || nextStep.intensity == Activity.WORKOUT_INTENSITY_RECOVERY));
+    }
+
+    // The range the current step asks for (StepTarget.read), or null.
+    function stepTarget() {
+        return StepTarget.read(step, zones);
+    }
+
+    // The top arc: the step's target when there is one, else the heart-rate zones.
+    private function arc(p as Painter) as Void {
+        var target = stepTarget();
+        if (target == null) {
+            Face.arc(p, RunMath.zoneFor(hr, zones));
+            return;
+        }
+        var pulse = target[0] == StepTarget.HEART_RATE;
+        var value = pulse ? hr : (moving ? smoothSpeed : null);
+        Face.target(p, value == null ? null : StepTarget.place(target, value),
+            pulse ? target[1].format("%.0f") : RunMath.pace(target[1], paceUnit),
+            pulse ? target[2].format("%.0f") : RunMath.pace(target[2], paceUnit));
     }
 
     private function send(info as Activity.Info, ticks) as Void {
@@ -434,8 +505,11 @@ class LiveCoachField extends WatchUi.DataField {
     private function full(dc as Graphics.Dc, size) as Void {
         var p = new Painter(dc, size);
         var ticks = System.getTimer();
-        var zone = RunMath.zoneFor(hr, zones);
-        Face.arc(p, zone);
+        if (stopped != null) {
+            RecapPage.draw(p, recap, stopped, ((ticks - stoppedAt) / 1000).toNumber(), method(:bitmap));
+            return;
+        }
+        arc(p);
         var lines = bannerLines();
         if (lines == null) {
             Face.numbers(p, hr, RunMath.pace(moving ? speed : null, paceUnit), RunMath.clock(timerMs),
@@ -484,12 +558,8 @@ class LiveCoachField extends WatchUi.DataField {
             var sprite = spriteFor(ticks);
             var surge = (moving && !walking && frame % 2 == 1) ? 3 : (moving && !walking ? -3 : 0);
             dc.drawBitmap(p.x(Face.SPRITE_X + surge), p.y(Face.SPRITE_Y), bitmap(sprite));
-            if (eye != null) {
-                Face.pupil(dc, p.x(Face.SPRITE_X + surge), p.y(Face.SPRITE_Y), p.k, eye, look(ticks));
-            }
         } else {
-            eye = null;
-            dc.drawBitmap(p.x(SpriteEyes.RIDE_X), p.y(SpriteEyes.RIDE_Y), bitmap(rideSprite(form)));
+            dc.drawBitmap(p.x(Face.RIDE_X), p.y(Face.RIDE_Y), bitmap(rideSprite(form)));
         }
         if (ticks < doneUntil) {
             Face.done(p);
@@ -557,15 +627,12 @@ class LiveCoachField extends WatchUi.DataField {
         var h = dc.getHeight();
         var zone = RunMath.zoneFor(hr, zones);
         var screen = System.getDeviceSettings().screenWidth;
-        var spriteW = (screen * 0.3502).toNumber();
+        var spriteW = (screen * 0.2521).toNumber();
         var spriteH = (spriteW * 136 / 159).toNumber();
         var left = 0;
         if (h >= spriteH && w >= spriteW * 2) {
             var ticks = System.getTimer();
             dc.drawBitmap(w / 2 - spriteW - 4, (h - spriteH) / 2, bitmap(spriteFor(ticks)));
-            if (eye != null) {
-                Face.pupil(dc, w / 2 - spriteW - 4, (h - spriteH) / 2, screen / 454.0, eye, look(ticks));
-            }
             left = w / 2;
         }
         var value = (hr == null) ? "--" : hr.format("%d");
@@ -595,7 +662,6 @@ class LiveCoachField extends WatchUi.DataField {
     // The cyclops itself, one look whatever the heart rate: sitting through a pause, cheering
     // a km or the last workout step, standing still, walking or running.
     private function spriteFor(ticks) {
-        eye = null;
         if (timer == Activity.TIMER_STATE_PAUSED || timer == Activity.TIMER_STATE_STOPPED) {
             return Rez.Drawables.Sit;
         }
@@ -606,12 +672,8 @@ class LiveCoachField extends WatchUi.DataField {
             return Rez.Drawables.Stand;
         }
         if (walking) {
-            eye = SpriteEyes.WALK[frame % 2];
-            rest = :scenery;
             return (frame % 2 == 0) ? Rez.Drawables.Walk0 : Rez.Drawables.Walk1;
         }
-        eye = SpriteEyes.RUN[frame % 4];
-        rest = :level;
         return [Rez.Drawables.RunP0, Rez.Drawables.RunP1, Rez.Drawables.RunP2, Rez.Drawables.RunP3][frame % 4];
     }
 
@@ -627,27 +689,16 @@ class LiveCoachField extends WatchUi.DataField {
         if (level == 1) {
             Scene.street(p, g);
         } else if (level == 2) {
-            Scene.road(p, g, bitmap(Rez.Drawables.Pines));
+            Scene.road(p, g);
         } else if (level == 3) {
             Scene.space(p, g);
         } else {
-            Scene.trail(p, g, bitmap(Rez.Drawables.Pines));
+            Scene.trail(p, g);
         }
-    }
-
-    // Where the drawn pupil looks this second (RunMath.gaze), with :rest resolved.
-    private function look(ticks) {
-        var ahead = null;
-        if (timer != Activity.TIMER_STATE_OFF) {
-            ahead = ((passed + 1) * unit - metres) * Face.PX_PER_M;
-        }
-        var cheerEnd = (cheerUntil > doneUntil) ? cheerUntil : doneUntil;
-        var g = RunMath.gaze(ticks, cheerEnd, stampUntil, ahead);
-        return (g == :rest) ? rest : g;
     }
 
     // Bitmaps load into the graphics pool on first use and stay referenced here.
-    private function bitmap(id) {
+    function bitmap(id) {
         var found = sprites[id];
         if (found == null) {
             found = WatchUi.loadResource(id);
@@ -662,6 +713,7 @@ class LiveCoachField extends WatchUi.DataField {
     function linkState() { return link; }
     function setPlannedSteps(value) as Void { plannedSteps = value; }
     function rideLevel() { return ride.level; }
+    function stoppedResult() { return stopped; }
 
     // "done" while the check for the last planned step shows, "stamp" for any other
     // completed step, or null.
@@ -681,6 +733,7 @@ class LiveCoachField extends WatchUi.DataField {
 
     function onWorkoutStepComplete() as Void {
         completedSteps += 1;
+        recap.lap();
         var ticks = System.getTimer();
         // Exactly the planned count: a longer workout that is not today's Coach run would
         // otherwise show the check again on every later step.
@@ -691,13 +744,32 @@ class LiveCoachField extends WatchUi.DataField {
         }
     }
 
+    function onTimerLap() as Void {
+        recap.lap();
+    }
+
     function onTimerStart() as Void {
+        stopped = null;
         observedStart = Time.now().value();
         allowRunning = true;
         readZones();
     }
-    function onTimerResume() as Void { allowRunning = true; }
-    function onTimerStop() as Void { pause(); }
+    function onTimerResume() as Void {
+        stopped = null;
+        allowRunning = true;
+    }
+    // The stop button, not Auto Pause: the run may be over, so the page turns to its recap. It
+    // stays through saving, until the timer starts again.
+    function onTimerStop() as Void {
+        pause();
+        show(recap.result());
+    }
+
+    function show(result) as Void {
+        stopped = result;
+        stoppedAt = System.getTimer();
+    }
+
     function onTimerPause() as Void { pause(); }
     function onTimerReset() as Void { finish(); }
 
@@ -709,6 +781,11 @@ class LiveCoachField extends WatchUi.DataField {
     }
 
     function finish() as Void {
+        var result = recap.result();
+        if (result != null) {
+            RunLog.save(result, Time.now().value());
+        }
+        recap.reset();
         observedStart = null;
         activeRun = false;
         switchedDuringRun = false;

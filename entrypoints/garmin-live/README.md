@@ -8,11 +8,17 @@ kept: [docs/ops/watch-run-recap.md](../../docs/ops/watch-run-recap.md).
 
 ## What the field shows
 
-The activity page shows running measurements and graphics. Before the timer starts, its banner identifies the paired coach or shows pairing progress.
+The activity page shows running measurements and graphics. Before the timer starts, its banner identifies the paired coach or shows pairing progress. After the stop button it shows what the run looked like and, where the readings support it, one thing to do next time.
 
 - **Top arc:** the heart-rate zone, in five colours from the athlete's own Garmin zones
   (`UserProfile.getHeartRateZones`, which is why the manifest asks for the `UserProfile`
   permission). Only the current zone is lit.
+  In a workout step with a heart-rate or pace range, the arc shows that range instead
+  (`StepTarget`): the target in the middle in green, too easy on the left in blue, too hard on
+  the right in red, a cream mark at the reading and the range's two ends as numbers. The step
+  comes from `Activity.getCurrentWorkoutStep`, which Garmin documents as closed to data fields
+  although published fields read it; a watch that refuses, and a step with another or no
+  target, keeps the zones. **Not yet confirmed on a real watch.**
 - **Numbers:** heart rate the largest, then pace, timer time and distance under a grey shoe,
   stopwatch and map pin; the heart is the only coral mark. Units follow the watch's
   settings. The three share one size, the largest in which each fits its cell
@@ -26,14 +32,15 @@ The activity page shows running measurements and graphics. Before the timer star
   pixels per metre run, so the scene keeps the runner's real speed and stops when they stop;
   farther layers move a fraction of that. The cyclops has one look whatever the heart rate
   (the zone is on the arc).
-  - **Running:** a trail in the PacePal watch face's style: far hills with a shoulder and a
-    dip, hatched on the shaded side, its hatched pines at
-    half the ground's speed, stones and grass at the ground's. The mascot walks below 80% of
+  - **Running:** a trail in the PacePal watch face's style: one ground line, far hills
+    and pines as flat dark silhouettes, stones and grass passing at the ground's speed. The mascot walks below 80% of
     the run's median moving cadence (the `live_run.py` rule), stands when not moving, and
     sits while the timer is paused.
-  - **Speed forms (`Ride`):** faster than this run's own median for a while, the cyclops
-    rides, one level at a time: 6% faster a kick scooter in a street, 12% a cardboard box car
-    on a road, 20% rising with a cape among the stars. The level is decided from the average
+  - **Speed forms (`Ride`):** only in the fast parts of an interval workout
+    (`LiveCoachField.fastStep`), so an easy run never rewards speeding up. Faster than this
+    run's own median for a while, the cyclops rides, one level at a time: 6% faster a kick
+    scooter in a street, 12% a cardboard box car on a road, 20% rising with a cape among the
+    stars. The level is decided from the average
     speed of the last 15 running seconds against the median of every running second so far,
     once a minute of running has set that median; a second above 1.5 times the median counts
     as 1.5 times it, so a GPS spike does not start a form. Each level plays at least 20
@@ -43,16 +50,29 @@ The activity page shows running measurements and graphics. Before the timer star
   - **Changes:** the next scene comes in from ahead over two seconds, the way the watch face
     brings in its next place, and the form changes as its edge passes the cyclops. Rising
     into the stars, the road falls away below; coming down, it rises back.
-  - **Eye:** running and walking, the field draws the pupil itself, so it moves only when
-    something happens. It rests looking straight ahead (up at the scenery while walking),
-    turns to the next km flag once the flag is on screen and lower as it nears, and looks at
-    the athlete during a step stamp and for two seconds after a cheer.
   - **Kilometre flags:** on the trail, a flag for each whole kilometre (mile on an imperial
     watch) scrolls in and turns gold as it passes, and the mascot cheers for five seconds. A
     field that starts mid-run counts the distance already run as passed, so it does not
     cheer for it.
   - **Workout steps:** each completed step shows a cream stamp. When the step count reaches
     the `planned_steps` an upload receipt reported, a gold check with confetti shows instead.
+- **After the stop button:** the recap page (`RunRecap` decides, `RecapPage` draws), in the
+  watch's language (Traditional Chinese or English). It uses this run's readings only: no
+  phone, account, history or AI. Auto Pause does not open it, and starting the timer closes it.
+  - The first line is what the readings show, the second one thing to do next time. A verdict
+    whose next step does not follow from the same numbers has no second line.
+  - **Reps** (three or more laps or workout steps at least 15% faster than both neighbours):
+    each rep's pace; the first too fast, a fade at the end, faster as they went, even, or
+    uneven.
+  - **Walking** (35% of the time or more): running and walking time, no advice.
+  - **Steady runs** (eight minutes of running or more after the first five): the two halves'
+    pace and heart rate, with walking and stops left out. A second half 3.5% slower with a
+    heart rate that did not come down is a fast start, unless the halves' climb differs by
+    more than 10 m per kilometre; the same pace with a heart rate 7 bpm higher got harder.
+    These thresholds are first settings and are not validated.
+  - A shorter run shows no recap.
+  - Each finished run leaves one short record in the watch's storage (`RunLog`, the last 30),
+    for a later version to compare with. It is not sent anywhere.
 - **Unreadable heart rate:** "--" and a dark arc.
 - **Smaller slots:** heart rate with a zone bar, and the mascot where it fits.
 - **Before the run:** pace, time and distance all read zero, so that row can show something
@@ -65,11 +85,10 @@ The activity page shows running measurements and graphics. Before the timer star
 
 The data field redraws once a second (`View.onUpdate`); `WatchUi.animate`, layers and timers
 are not available to data fields, so every animation runs at one frame a second. The
-mascot sprites in `resources/drawables/sprites/` are drawn for a 454-pixel screen and scaled
-per device by the resource compiler (`scaleRelativeTo="screen"`). `source/SpriteEyes.mc`, where
-each sprite with a drawn pupil has its eye and where the speed forms' own box starts, comes
-from the same generator. The scenes are drawn in code (`source/Scene.mc`); the pines are the
-watch face's own strip, scaled to the field's cyclops.
+mascot sprites in `resources/drawables/sprites/` are drawn by `render_sprites.cjs` from the
+PacePal watch face's own cyclops code (`tools/cyclops` in its repository), on a 454-pixel
+screen, and scaled per device by the resource compiler (`scaleRelativeTo="screen"`). The scenes
+are drawn in code (`source/Scene.mc`).
 
 ## Pairing
 
@@ -272,10 +291,10 @@ a day with two Coach runs, shows stamps only.
 python3 -B build.py --test --output-dir "$HOME/Library/Caches/CoachFieldBuilds"
 connectiq
 monkeydo "$HOME/Library/Caches/CoachFieldBuilds/fr57042mm/CoachTest.prg" fr57042mm -t
-# A scripted 140-second run that loops: the code (shown whatever the setting says), the
+# A scripted 172-second run that loops: the code (shown whatever the setting says), the
 # paired account, the timer passing the hour, every speed form up and back down (on a short
 # clock, with the median fixed), zones 2 and 5, a km flag, a stamp, the gold check, walking,
-# a pause and no heart rate. It never uses the network, so it is also the way to take store
+# a pause, no heart rate and the recap page for four made-up runs. It never uses the network, so it is also the way to take store
 # screenshots.
 python3 -B build.py --demo --device fr57047mm --output-dir "$HOME/Library/Caches/CoachFieldBuilds"
 monkeydo "$HOME/Library/Caches/CoachFieldBuilds/fr57047mm/CoachDemo.prg" fr57047mm

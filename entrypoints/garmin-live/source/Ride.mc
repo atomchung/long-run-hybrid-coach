@@ -27,6 +27,10 @@ class Ride {
     var from = 0;
     var since = 0;
 
+    // Only the fast part of an interval session takes a form: on an easy run a form would reward
+    // speeding up. The median is counted either way.
+    var allowed = true;
+
     private var window;
     private var minSamples;
     private var hold;
@@ -88,7 +92,7 @@ class Ride {
         if (filled < window || total < minSamples || since < hold || m == null || m <= 0) {
             return;
         }
-        var want = levelFor((sum / filled) / m);
+        var want = allowed ? levelFor((sum / filled) / m) : 0;
         if (want != level) {
             from = level;
             level += (want > level) ? 1 : -1;

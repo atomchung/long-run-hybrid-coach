@@ -8,6 +8,7 @@ class RideField extends PairedField {
         PairedField.initialize();
     }
     function newRide() { return new FixedRide(1, 5, 6); }
+    function fastStep() { return true; }
 }
 
 function second(field as LiveCoachField, state, speed, cadence) as Void {

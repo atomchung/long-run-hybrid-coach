@@ -2,11 +2,12 @@ import Toybox.Activity;
 import Toybox.Lang;
 import Toybox.System;
 
-// A scripted 140-second run for the simulator and store screenshots, built with
+// A scripted 172-second run for the simulator and store screenshots, built with
 // `build.py --demo`. It feeds the field made-up readings and never touches the network.
 // The timer passes the hour twenty seconds in, so both widths of the middle row show. The run
 // speeds up through every speed form and back down, with the median fixed and the windows
-// short (DemoRide) so all of it fits in the loop.
+// short (DemoRide) so all of it fits in the loop. It ends on the recap page after the stop
+// button, eight seconds for each of four made-up runs.
 (:demo)
 function newCoachField() {
     return new DemoField();
@@ -51,6 +52,7 @@ class DemoRide extends Ride {
 }
 
 class DemoField extends LiveCoachField {
+    static const LENGTH = 172;
     private var second = 0;
     private var metres = 4700.0;
     private var demoPairing = null;
@@ -72,6 +74,56 @@ class DemoField extends LiveCoachField {
         return new DemoRide();
     }
 
+    function fastStep() { return true; }
+
+    // A heart-rate target met while running easy, a pace target on the scooter, and, slowing
+    // down again, a heart rate above its target. The other scenes show the zones.
+    function stepTarget() {
+        var s = (second + LENGTH - 1) % LENGTH;
+        if (s >= 10 && s < 30) {
+            return [StepTarget.HEART_RATE, 118.0, 132.0];
+        }
+        if (s >= 30 && s < 50) {
+            return [StepTarget.SPEED, 2.6, 2.85];
+        }
+        return (s >= 90 && s < 110) ? [StepTarget.HEART_RATE, 105.0, 120.0] : null;
+    }
+
+    // Four finished runs, from nothing but repeated seconds: a fast start, a long run that got
+    // harder, four reps, and a run that turned into a walk.
+    function madeUpRun(which) as Lang.Dictionary {
+        var run = new RunRecap(1000.0);
+        run.add(300, 2.2, 120, 76, false, 0.0);
+        if (which == 0) {
+            for (var i = 0; i < 90; i += 1) {
+                var easy = i < 40;
+                run.add(20, (easy ? 2.42 : 2.17) + 0.05 * ((i * 7) % 5 - 2) / 2, (easy ? 135 : 139) + i % 3, 77, false, 0.0);
+            }
+        } else if (which == 1) {
+            for (var i = 0; i < 100; i += 1) {
+                run.add(30, 2.22 + 0.04 * ((i * 7) % 5 - 2) / 2, 137 + i * 16 / 100, 77, false, 0.0);
+            }
+        } else if (which == 2) {
+            run.add(300, 2.2, 130, 76, false, 0.0);
+            run.lap();
+            var fast = [3.17, 3.23, 3.23, 3.29];
+            for (var i = 0; i < 4; i += 1) {
+                run.add(180, fast[i], 158, 82, false, 0.0);
+                run.lap();
+                run.add(180, 1.9, 138, 68, false, 0.0);
+                run.lap();
+            }
+        } else {
+            for (var i = 0; i < 64; i += 1) {
+                run.add(10, 2.1, 130, 76, false, 0.0);
+            }
+            for (var i = 0; i < 114; i += 1) {
+                run.add(10, 1.5, 95, 56, false, 0.0);
+            }
+        }
+        return run.result();
+    }
+
     // The code shows in the demo whatever the setting says.
     function codeSwitchedOn() {
         return true;
@@ -88,13 +140,17 @@ class DemoField extends LiveCoachField {
     // percent faster (the scooter); 50-69 eighteen percent (the box car); 70-89 thirty percent
     // (the cape, heart rate in zone 5); 90-109 easy again, stepping back down; 110-123 the km
     // flag and two workout steps, the second the last; 124-129 walking; 130-134 paused; then
-    // running with no heart rate.
+    // running with no heart rate; 140-171 the recap pages.
     function compute(info as Activity.Info) as Void {
-        var s = second % 140;
+        var s = second % LENGTH;
         second += 1;
         if (s == 0) {
             metres = 4700.0;
+            show(null);
             finish();
+        }
+        if (s >= 140 && s % 8 == 4) {
+            show(madeUpRun((s - 140) / 8));
         }
         demoPairing.paired = s >= 5;
         var hr = 125 + s % 2;
@@ -131,9 +187,12 @@ class DemoField extends LiveCoachField {
             hr = 124;
             speed = 0.0;
             state = Activity.TIMER_STATE_PAUSED;
-        } else {
+        } else if (s < 140) {
             hr = null;
             speed = 2.60;
+        } else {
+            speed = 0.0;
+            state = Activity.TIMER_STATE_STOPPED;
         }
         if (state == Activity.TIMER_STATE_ON) {
             metres += speed;
@@ -152,7 +211,7 @@ class DemoField extends LiveCoachField {
     function onUpdate(dc) {
         LiveCoachField.onUpdate(dc);
         var stats = System.getSystemStats();
-        System.println("DEMO s=" + ((second + 139) % 140) + " used=" + stats.usedMemory + " total=" + stats.totalMemory
+        System.println("DEMO s=" + ((second + LENGTH - 1) % LENGTH) + " used=" + stats.usedMemory + " total=" + stats.totalMemory
             + " watch=" + System.getDeviceSettings().partNumber);
     }
 }
