@@ -77,7 +77,7 @@ class VerdictTest(unittest.TestCase):
         early = "DEMO s=139 used=50000 total=127424"
         self.assertIn("stopped", check.demo_problem(early))
         self.assertIsNone(check.demo_problem(early + "\n" + _demo(check.DEMO_LAST)))
-        self.assertIn("drew only", check.demo_problem("\n".join(
+        self.assertIn("skipped 169", check.demo_problem("\n".join(
             f"DEMO s={second} used=50000 total=127424" for second in (0, check.DEMO_LAST))))
 
     def test_a_nearly_full_heap_fails(self):
@@ -98,6 +98,110 @@ class VerdictTest(unittest.TestCase):
         self.assertIsNone(check.watch_problem("WATCH 006-B4426-00\n", expected))
         self.assertIn("006-B3992-00", check.watch_problem("DEMO s=1 used=1 total=9 watch=006-B3992-00", expected))
         self.assertIn("never named", check.watch_problem("PASSED (passed=51, failed=0, errors=0)", expected))
+
+
+class OpenSimulatorTest(unittest.TestCase):
+    """The open simulator is used again. The tests here count the new ones."""
+
+    WATCH = "006-B4426-00"
+    TESTS = f"WATCH {WATCH}\nPASSED (passed=51, failed=0, errors=0)\n"
+    DEMO = f"watch={WATCH}\n" + _demo(check.DEMO_LAST)
+
+    def _check(self, outputs, photographed=True, **options):
+        said = iter(outputs)
+
+        def run(_monkeydo, _prg, _device, _log, _seconds, enough, shots=None, **_options):
+            text = next(said)
+            if shots and photographed and text:
+                shots[1].clear()
+            if "crash" not in text and photographed:
+                self.assertEqual(enough(text), bool(text), "an answer, or another watch, ends the wait")
+            return text
+        simulator = unittest.mock.Mock()
+        with unittest.mock.patch.multiple(check, run=run, part_numbers=lambda *_: {self.WATCH}), \
+                unittest.mock.patch("builtins.print"):
+            problem = check.check("monkeydo", simulator, "fr57047mm", Path("/out"), Path("/devices"), **options)
+        return problem, sum(call.kwargs["restart"] for call in simulator.open_simulator.call_args_list)
+
+    def test_a_simulator_that_answers_is_never_replaced(self):
+        self.assertEqual(self._check([self.TESTS, self.DEMO]), (None, 0))
+
+    def test_a_silent_one_or_another_watch_is_replaced_once(self):
+        self.assertEqual(self._check(["", self.TESTS, self.DEMO]), (None, 1))
+        self.assertEqual(self._check(["WATCH 006-B3992-00\n", self.TESTS, self.DEMO]), (None, 1))
+        problem, replaced = self._check(["", "", self.DEMO])
+        self.assertIn("did not finish", problem)
+        self.assertEqual(replaced, 1)
+
+    def test_a_crash_is_reported_and_not_retried(self):
+        problem, replaced = self._check(["Encountered an app crash.\n", self.DEMO])
+        self.assertIn("crashed", problem)
+        self.assertEqual(replaced, 0)
+
+    def test_a_watch_without_its_pictures_does_not_pass(self):
+        problem, _ = self._check([self.TESTS, self.DEMO, self.DEMO], photographed=False)
+        self.assertIn("no screenshot of second 3", problem)
+
+    def test_looking_at_a_screen_runs_only_the_demo(self):
+        shown = f"DEMO s=146 used=50000 total=127424 watch={self.WATCH}\n"
+        self.assertEqual(self._check([shown], shots=(146,), look=True), (None, 0))
+
+
+class RunTest(unittest.TestCase):
+    def _run(self, script, enough=lambda _: False, seconds=8, **options):
+        with tempfile.TemporaryDirectory() as tmp:
+            monkeydo = Path(tmp) / "monkeydo"
+            monkeydo.write_text("#!/bin/sh\n" + script)
+            monkeydo.chmod(0o755)
+            began = check.time.monotonic()
+            check.run(str(monkeydo), Path("x.prg"), "fr57047mm", Path(tmp) / "log", seconds, enough, **options)
+            return check.time.monotonic() - began
+
+    def test_a_silent_run_ends_long_before_its_time_limit(self):
+        with unittest.mock.patch.object(check, "SILENT", 0.1):
+            self.assertLess(self._run("exec sleep 60\n"), 6)
+
+    def test_a_line_still_being_written_is_not_read(self):
+        """Half of a watch's number would look like another watch."""
+        seen = []
+        self._run("printf 'watch=006-B4570-00\\nwatch=006-B45'; exec sleep 60\n",
+                  lambda text: seen.append(text) or bool(text))
+        self.assertEqual(set(seen) - {""}, {"watch=006-B4570-00\n"})
+
+    def test_a_picture_counts_only_while_the_demo_holds_its_second(self):
+        lines = "echo 'DEMO s=2 used=1 total=9'; sleep 1; echo 'DEMO s=146 used=1 total=9'; exec sleep 60\n"
+        for moved_on in (False, True):
+            with self.subTest(moved_on=moved_on), tempfile.TemporaryDirectory() as shots:
+                real, taken = check.subprocess.run, []
+
+                def screencapture(command, **options):
+                    if command[0] != "screencapture":
+                        return real(command, **options)
+                    taken.append(command)
+                    Path(command[-1]).write_bytes(b"png")
+                    if moved_on:
+                        with next(Path(tempfile.gettempdir()).glob("*/log")).open("a") as log:
+                            log.write("DEMO s=150 used=1 total=9\n")
+                    return unittest.mock.Mock(returncode=0)
+                pending = [146]
+                with unittest.mock.patch.object(check, "window_id", return_value="7"), \
+                        unittest.mock.patch.object(check.subprocess, "run", screencapture):
+                    self._run(lines, lambda _: not pending, seconds=3, shots=(Path(shots), pending))
+                self.assertTrue(taken)
+                self.assertEqual((pending, len(list(Path(shots).iterdir()))), ([146], 0) if moved_on else ([], 1))
+
+    def test_the_demo_holds_the_seconds_it_is_told_to(self):
+        source = (ROOT / "demo" / "DemoField.mc").read_text(encoding="utf-8")
+        held = build.with_stops(source, [170, 146], 20)
+        self.assertIn("STOPS = [146, 170];", held)
+        self.assertIn("STRIDE = 20;", held)
+        self.assertEqual(build.with_stops(source, [], check.STRIDE), source, "real time and stride 4 are the defaults")
+
+    def test_nothing_is_photographed_until_the_screen_is_unlocked(self):
+        with unittest.mock.patch.object(check, "screen_locked", side_effect=[True, True, False]) as locked, \
+                unittest.mock.patch.object(check.time, "sleep"), unittest.mock.patch("builtins.print"):
+            check.wait_for_screen()
+        self.assertEqual(locked.call_count, 3)
 
 
 class UploadGateTest(unittest.TestCase):

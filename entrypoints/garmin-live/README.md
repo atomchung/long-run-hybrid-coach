@@ -223,7 +223,19 @@ screen type, vector fonts and data field memory, and on one watch per class runs
 tests and the demo run, through its last scene, in the simulator. A crash, a demo that stops early or too little
 free memory fails the class. `--list` prints the classes; `--device` checks only the named
 watches and records nothing. Look through the screenshots it leaves: it does not judge how a
-screen looks. It waits for the simulator lock the PacePal watch face's tools use.
+screen looks. It uses the simulator through `ciq-sim`, which every project on this Mac shares.
+
+The demo hurries between the seconds it photographs. A second without a picture fails the watch.
+While the screen is locked no picture can be taken: the check waits, and lets others use the
+simulator meanwhile. The watch is drawn in the simulator's language (Settings > Language): fonts
+and text widths differ between English and Chinese.
+
+To look at one screen while working on it, name the watch and the seconds of the demo
+(`demo/DemoField.mc` lists what happens when; the recap pages end at 146, 154, 162 and 170):
+
+```sh
+python3 -B check_devices.py --output-dir "$HOME/Library/Caches/CoachFieldBuilds/look" --device fr57047mm --shots 146,170
+```
 
 A watch that cannot pass comes out of `manifest.xml`. The simulator does not reproduce the
 Connect IQ Store's own compatibility check, so an install the Store refuses needs the

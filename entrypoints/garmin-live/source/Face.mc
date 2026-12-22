@@ -231,6 +231,8 @@ module Face {
     // each at most ROW_WIDTH wide, which leaves 7 units between every number and a rule. Time
     // has the widest cell, because h:mm:ss is the longest value the row shows.
     const ROW_RULES = [147, 307];
+    // Nothing is smaller than the smallest system font, and in Chinese its h:mm:ss needs more room.
+    const ROW_RULES_SYSTEM = [143, 311];
     const ROW_X = [80, 227, 374];
     const ROW_WIDTH = [120, 146, 120];
     const ROW_Y = 259;
@@ -304,11 +306,16 @@ module Face {
         return p.fitAll(values, ROW_FONTS, ROW_WIDTH);
     }
 
+    function rowRules() {
+        return (Graphics has :getVectorFont) ? ROW_RULES : ROW_RULES_SYSTEM;
+    }
+
     // Heart rate large on top, pace | time | distance under icons, the lane below.
     function numbers(p as Painter, hr, pace, time, dist) as Void {
         heartRate(p, hr);
-        p.line(ROW_RULES[0], RULE_TOP + 10, ROW_RULES[0], 288);
-        p.line(ROW_RULES[1], RULE_TOP + 10, ROW_RULES[1], 288);
+        var rules = rowRules();
+        p.line(rules[0], RULE_TOP + 10, rules[0], 288);
+        p.line(rules[1], RULE_TOP + 10, rules[1], 288);
         shoe(p, ROW_X[0], ICON_Y, ICON_SCALE);
         stopwatch(p, ROW_X[1], ICON_Y, ICON_SCALE);
         pin(p, ROW_X[2], ICON_Y, ICON_SCALE);

@@ -8,6 +8,9 @@ import Toybox.System;
 // speeds up through every speed form and back down, with the median fixed and the windows
 // short (DemoRide) so all of it fits in the loop. It ends on the recap page after the stop
 // button, eight seconds for each of four made-up runs.
+//
+// With STOPS filled in (`build.py --demo --stops`) it hurries from one of those seconds to the
+// next, STRIDE seconds of the script to each one on the clock, and holds each for a screenshot.
 (:demo)
 function newCoachField() {
     return new DemoField();
@@ -53,7 +56,13 @@ class DemoRide extends Ride {
 
 class DemoField extends LiveCoachField {
     static const LENGTH = 172;
+    static const STOPS = [];
+    static const STRIDE = 4;
+    static const HOLD = 2;
     private var second = 0;
+    private var played = 0;
+    private var held = 0;
+    private var steps = 1;
     private var metres = 4700.0;
     private var demoPairing = null;
 
@@ -75,6 +84,8 @@ class DemoField extends LiveCoachField {
     }
 
     function fastStep() { return true; }
+
+    function clock() { return played * 1000; }
 
     // A heart-rate target met while running easy, a pace target on the scooter, and, slowing
     // down again, a heart rate above its target. The other scenes show the zones.
@@ -142,8 +153,22 @@ class DemoField extends LiveCoachField {
     // flag and two workout steps, the second the last; 124-129 walking; 130-134 paused; then
     // running with no heart rate; 140-171 the recap pages.
     function compute(info as Activity.Info) as Void {
+        if (held > 0) {
+            held -= 1;
+        } else {
+            steps = STOPS.size() > 0 ? STRIDE : 1;
+        }
+    }
+
+    private function stopHere() {
+        return STOPS.indexOf((second + LENGTH - 1) % LENGTH) >= 0;
+    }
+
+    // One second of the script.
+    private function play() as Void {
         var s = second % LENGTH;
         second += 1;
+        played += 1;
         if (s == 0) {
             metres = 4700.0;
             show(null);
@@ -208,7 +233,26 @@ class DemoField extends LiveCoachField {
     }
 
     // check_devices.py reads these lines: the script's second, and the memory after drawing it.
+    // Hurrying draws every second too, several in one update. More than that take longer than a
+    // watch allows, so a larger stride draws only the last.
     function onUpdate(dc) {
+        if (steps == 0) {
+            draw(dc);
+        }
+        while (steps > 0) {
+            play();
+            steps -= 1;
+            if (stopHere()) {
+                steps = 0;
+                held = HOLD;
+            }
+            if (steps == 0 || STRIDE <= 4) {
+                draw(dc);
+            }
+        }
+    }
+
+    private function draw(dc) as Void {
         LiveCoachField.onUpdate(dc);
         var stats = System.getSystemStats();
         System.println("DEMO s=" + ((second + LENGTH - 1) % LENGTH) + " used=" + stats.usedMemory + " total=" + stats.totalMemory
