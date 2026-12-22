@@ -42,9 +42,9 @@ DEVICES_DIR = Path.home() / "Library" / "Application Support" / "Garmin" / "Conn
 LOCK = Path.home() / "Library" / "Caches" / "connectiq-sim.lock"
 SIM_PID = Path.home() / "Library" / "Caches" / "journey-sim-build" / "simulator.pid"
 MIN_LEFT = 4096
-DEMO_LAST = 135  # the last scene, running with no heart rate, starts here
-DEMO_DRAWN = 120  # of the seconds up to it, how many must have been drawn
-SHOTS = (3, 8, 25, 60, 122)
+DEMO_LAST = 170  # the last recap page is complete here
+DEMO_DRAWN = 150  # of the seconds up to it, how many must have been drawn
+SHOTS = (3, 8, 25, 60, 80, 122, 146, 154, 162, 170)
 # Preferred representatives: the watch tested for real, and the common model of its class.
 PREFERRED = ("fr57047mm", "fr57042mm", "fr255", "fr955", "fr265", "fenix8solar51mm", "vivoactive5")
 SAMPLE = re.compile(r"DEMO s=(\d+) used=(\d+) total=(\d+)")
@@ -251,7 +251,7 @@ def check(monkeydo: str, sdk_bin: Path, device: str, output_dir: Path, devices_d
 
     tested = attempt("CoachTest", 120, lambda text: bool(re.search(r"^(PASSED|FAILED) \(", text, re.MULTILINE)),
                      tests=True)
-    played = attempt("CoachDemo", 200, played_through, shots=(folder, SHOTS))
+    played = attempt("CoachDemo", 240, played_through, shots=(folder, SHOTS))
     samples = [int(used) for _, used, _ in SAMPLE.findall(played)]
     total = next((int(value) for _, _, value in SAMPLE.findall(played)), 0)
     problems = [problem for problem in (test_problem(tested) or watch_problem(tested, expected),
