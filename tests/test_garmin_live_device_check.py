@@ -153,8 +153,9 @@ class RunTest(unittest.TestCase):
             monkeydo = Path(tmp) / "monkeydo"
             monkeydo.write_text("#!/bin/sh\n" + script)
             monkeydo.chmod(0o755)
+            self.log = Path(tmp) / "log"
             began = check.time.monotonic()
-            check.run(str(monkeydo), Path("x.prg"), "fr57047mm", Path(tmp) / "log", seconds, enough, **options)
+            check.run(str(monkeydo), Path("x.prg"), "fr57047mm", self.log, seconds, enough, **options)
             return check.time.monotonic() - began
 
     def test_a_silent_run_ends_long_before_its_time_limit(self):
@@ -180,7 +181,7 @@ class RunTest(unittest.TestCase):
                     taken.append(command)
                     Path(command[-1]).write_bytes(b"png")
                     if moved_on:
-                        with next(Path(tempfile.gettempdir()).glob("*/log")).open("a") as log:
+                        with self.log.open("a") as log:
                             log.write("DEMO s=150 used=1 total=9\n")
                     return unittest.mock.Mock(returncode=0)
                 pending = [146]
