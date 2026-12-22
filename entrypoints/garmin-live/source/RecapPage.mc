@@ -89,8 +89,10 @@ module RecapPage {
     // Two labelled values side by side, the second in coral, and a line below them.
     function pair(p as Painter, labels as Lang.Array, values as Lang.Array, arrow, below) as Void {
         var small = lineFont(p, labels, [140, 140], 34);
-        p.text(150, 330, small, labels[0], Ink.DIM);
-        p.text(304, 330, small, labels[1], Ink.DIM);
+        // A watch whose smallest font is still too wide gets its labels further apart.
+        var out = p.fits(labels, small, [140, 140]) ? 0 : 26;
+        p.text(150 - out, 330, small, labels[0], Ink.DIM);
+        p.text(304 + out, 330, small, labels[1], Ink.DIM);
         p.text(150, 369, digits(p, values[0], 56), values[0], Ink.CREAM);
         p.text(304, 369, digits(p, values[1], 56), values[1], Ink.CORAL);
         if (arrow) {
@@ -201,6 +203,9 @@ module RecapPage {
         var left = 227 - step * n / 2;
         var bar = step * 0.82;
         var top = 0;
+        // A pace under every step where they fit side by side, else the first and the last.
+        var slowText = recap.pace(slowest);
+        var each = n <= 5 && p.fits([slowText], digits(p, slowText, 42), [step - 4]);
         for (var i = 0; i < n; i += 1) {
             var x = left + i * step + (step - bar) / 2;
             if (i >= shown) {
@@ -210,7 +215,7 @@ module RecapPage {
             var height = 52 + 40 * (all[i][1] - slowest) / range;
             top = 340 - height;
             p.box(x, top, bar, height, i == n - 1 ? Ink.CORAL : Ink.CREAM);
-            if (n <= 5) {
+            if (each) {
                 var pace = recap.pace(all[i][1]);
                 p.text(x + bar / 2, 364, digits(p, pace, 42), pace, i == n - 1 ? Ink.CORAL : Ink.CREAM);
             }
@@ -219,7 +224,7 @@ module RecapPage {
             mascot(p, sprites, shown == n ? Rez.Drawables.TinyCheer : (frame % 2 == 0 ? Rez.Drawables.TinyRun0 : Rez.Drawables.TinyRun1),
                 left + (shown - 0.5) * step, top);
         }
-        if (n > 5 && shown == n) {
+        if (!each && shown == n) {
             var ends = recap.pace(all[0][1]) + " > " + recap.pace(all[n - 1][1]);
             p.text(227, 374, digits(p, ends, 40), ends, Ink.CREAM);
         }

@@ -12,9 +12,9 @@
     <string id="FastStart">Started too fast</string>
     <string id="HarderLate">Got harder late</string>
     <string id="Steady">Steady all the way</string>
-    <string id="FasterLate">Faster second half</string>
-    <string id="SlowerLate">Slower second half</string>
-    <string id="WalkedLate">Walked the second half</string>
+    <string id="FasterLate">Faster 2nd half</string>
+    <string id="SlowerLate">Slower 2nd half</string>
+    <string id="WalkedLate">Walked 2nd half</string>
     <string id="RunWalk">Ran and walked</string>
     <string id="RepsFaster">Faster as you went</string>
     <string id="RepsFirstFast">First rep too fast</string>
@@ -23,16 +23,16 @@
     <string id="RepsUneven">Uneven reps</string>
     <string id="RepsMixed">All reps done</string>
     <string id="StartAt">Next: start at $1$</string>
-    <string id="StartSlower">Next: start $1$ s slower</string>
+    <string id="StartSlower">Start $1$ s slower</string>
     <string id="FirstRepAt">Next: first rep $1$</string>
     <string id="SameAgain">Do the same again</string>
     <string id="FirstHalf">1st half</string>
     <string id="SecondHalf">2nd half</string>
-    <string id="FirstHalfHr">1st half HR</string>
-    <string id="SecondHalfHr">2nd half HR</string>
+    <string id="FirstHalfHr">Early HR</string>
+    <string id="SecondHalfHr">Late HR</string>
     <string id="PaceLine">Pace $1$</string>
     <string id="HrLine">HR $1$</string>
     <string id="Ran">Ran</string>
     <string id="Walked">Walked</string>
-    <string id="RunPaceLine">Running pace $1$</string>
+    <string id="RunPaceLine">Run pace $1$</string>
 </resources>
