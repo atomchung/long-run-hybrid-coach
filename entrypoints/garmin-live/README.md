@@ -18,7 +18,7 @@ The activity page shows running measurements and graphics. Before the timer star
   the right in red, a cream mark at the reading and the range's two ends as numbers. The step
   comes from `Activity.getCurrentWorkoutStep`, which Garmin documents as closed to data fields
   although published fields read it; a watch that refuses, and a step with another or no
-  target, keeps the zones. **Not yet confirmed on a real watch.**
+  target, keeps the zones. Confirmed on a Forerunner 570 only.
 - **Numbers:** heart rate the largest, then pace, timer time and distance under a grey shoe,
   stopwatch and map pin; the heart is the only coral mark. Units follow the watch's
   settings. The three share one size, the largest in which each fits its cell
@@ -254,7 +254,9 @@ athlete's phone, screenshot and firmware version.
    the background (about 2.5 hours), into a directory of its own.
 5. **Upload it without the beta box.** Before Submit, read the result Garmin shows: the app id
    in `manifest.xml`, `Signature: Verified`, the version, and the list of watches. Compare the
-   list with the manifest: a watch that went missing loses its updates.
+   list with the manifest: a watch that went missing loses its updates. Validation takes up to
+   a minute; leaving the page cancels it. Judge the page by a screenshot: its text always holds a
+   hidden "maintenance mode" dialog.
 6. **Write What's New in both languages**, then read both fields back before Submit. It shows
    on the store page at once, before the new version does.
 7. **Read the state back.** The update form's "Latest app version" says Garmin has the upload.
