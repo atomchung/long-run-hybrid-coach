@@ -14,11 +14,12 @@ beta package validated on 2026-11-28.
 - **ANT+ profiles:** none. **Region restrictions:** none. **Requires payment:** no.
 - **Public support email:** the address on https://paceandstaystrong.com/support.html
 - **Website:** https://paceandstaystrong.com
-- **Cover image:** required, 500 × 500, JPG, GIF or PNG under 300 KB.
-- **Screenshots:** at least one, each under 150 KB. Use the running screen from the simulator
-  (`build.py --demo`). The November beta upload used the cover image as a placeholder.
-- **Optional media:** 1440 × 720 hero image under 2048 KB, 128 × 128 on-device store
-  icons with a reduced palette, and a YouTube or Vimeo preview video.
+- **Pictures:** in `store/`, drawn by `python3 entrypoints/garmin-live/store/pictures.py` from the
+  field's own screens. Cover `cover_500.png` (500 × 500, under 300 KB), hero `hero_1440x720.png`
+  and `hero_zht_1440x720.png` for Traditional Chinese (under 2048 KB), five screenshots `shot_1` to
+  `shot_5` in that order (each under 150 KB). The screens have to match the live version.
+- **Optional media:** 128 × 128 on-device store icons with a reduced palette, and a YouTube or
+  Vimeo preview video.
 - **Beta upload choices:** review notifications on, automatic support for new compatible
   devices off.
 
@@ -27,65 +28,64 @@ scales it for smaller launcher sizes).
 
 ## Description (English)
 
-Ask your AI coach about the run the moment you stop the watch.
+```text
+Your whole run on one screen, with a tiny monster running beside you.
 
-PacePal Run is a running data field. While you run it sends your run to Long Run Hybrid Coach, so the
-coach in your AI chat can recap it as soon as you stop, without waiting for the activity to sync.
+Big numbers you can read mid-stride, and a one-eyed monster that keeps your pace. Walk and it walks. Speed up and it hops on a scooter, then into a cardboard car, then flies off in a cape. Press stop, and the watch shows you how the run went.
 
-On the watch:
-- your heart-rate zone as an arc, from your own Garmin zones
-- heart rate, pace, time and distance
-- a one-eyed mascot that runs along a trail at your speed, walks when you walk, cheers at every
-  kilometre or mile, and shows a gold check when you finish today's Coach workout
+- Heart rate, pace, time and distance on one page
+- Your heart-rate zone as a colored arc, from your own Garmin zones
+- In a workout, the arc shows the heart-rate or pace range of the step
+- A flag and a cheer at every kilometer or mile
+- After you stop: a short recap, such as "Started too fast" or "Even reps", and one thing to try next time when the numbers support it
+- Works on its own. No account and no phone needed
+- Optional: let your own AI coach see the run as soon as you stop
+- English and Traditional Chinese
 
-What you need:
-- Long Run Hybrid Coach in your AI chat, either the full connector or the ChatGPT Plugin.
-  Sign in with your Intervals.icu account. Setup: paceandstaystrong.com.
-- The Garmin Connect app on your phone during the run. Without it nothing is sent, and the run
-  reaches the coach the usual way, through Intervals.icu.
+HOW TO ADD IT
+This is a data field, not a watch face. In the Run activity on your watch, add a data screen with one field and choose PacePal Run from the Connect IQ fields.
 
-Pairing: add PacePal Run as a data screen in Run. Tell the coach "connect my watch": it gives you a
-code to paste into PacePal Run's settings in the Connect IQ app. The watch sends runs to that
-coach. To switch coaches or accounts, paste a fresh code from the new coach and open Run before
-your next activity. A failed switch keeps your existing pairing. For the full connector you can also
-turn on "Show pairing code on the watch" in those settings, open Run and tell the coach the
-8-character code the field shows. Until you pair, the field shows no code, so it also works as a
-plain running screen.
+ASK YOUR AI COACH (OPTIONAL)
+Pair it with Long Run Hybrid Coach and you can ask about the run right after you stop, before it reaches Intervals.icu. You need an Intervals.icu account, and Garmin Connect on your phone during the run.
+1. In ChatGPT, install the Long Run Hybrid Coach Plugin. Or add the full connector to an AI chat app such as Claude or ChatGPT: https://mcp.paceandstaystrong.com/mcp
+2. Tell your coach "connect my watch" and paste the code it gives you into this field's settings in the Connect IQ app.
+Setup guide: https://paceandstaystrong.com
 
-What is sent: about every five seconds while the timer runs, heart rate, cadence, speed, time,
-distance, altitude, ascent, descent, power and completed workout steps. No location. The service
-keeps only your latest run, for 24 hours. Privacy: paceandstaystrong.com/privacy.html
+PRIVACY
+Without pairing, nothing is sent. When paired, the field sends heart rate, cadence, speed, time, distance, altitude, ascent, descent, power and completed workout steps about every five seconds while the timer runs. It never sends your location. The service keeps only your latest run, for up to 24 hours. https://paceandstaystrong.com/privacy.html#watch-field
 
-The original full Coach upload was tested on Forerunner 570. Not a medical device. Long Run Hybrid Coach is an independent project
-and is not affiliated with Garmin.
-
-Support: paceandstaystrong.com/support.html
+Free. Tested on a Forerunner 570. The recap needs a run long enough to compare its two halves. Not a medical device. Long Run Hybrid Coach is an independent project, not affiliated with Garmin.
+Support: https://paceandstaystrong.com/support.html
+```
 
 ## 說明（繁體中文）
 
-停錶那一刻，就能問 AI 教練這一趟跑得怎麼樣。
+```text
+一整趟跑步都在同一個畫面，旁邊還有一隻小怪陪你跑。
 
-PacePal Run 是跑步用的資料欄位。跑步時它把這一趟送到 Long Run Hybrid Coach，停錶後在 AI 對話裡就能請教練回顧，
-不用等活動同步。
+數字夠大，邊跑也看得清楚。獨眼小怪跟著你的配速：你走牠就走；你加速，牠先踩滑板車，再坐紙箱車，最後披上披風飛起來。按下停止，手錶直接告訴你這一趟跑得怎麼樣。
 
-手錶上會看到：
-- 心率區間圓弧，依你自己在 Garmin 設定的區間
-- 心率、配速、時間與距離
-- 一隻獨眼小怪照你的速度在山徑上跑：你走它就走，每公里（或每英里）為你歡呼，完成今天的 Coach 課表時亮出金色勾勾
+- 心率、配速、時間、距離都在同一頁
+- 上方彩色圓弧是你的心率區間，用你自己在 Garmin 設定的區間
+- 跑課表時，圓弧改成這一段要求的心率或配速範圍
+- 每公里（或每英里）有一面旗子，小怪為你歡呼
+- 停錶後有簡短復盤，例如「前半偏快」；數據足夠時，附一個下次可以做的調整
+- 單獨就能用，不用帳號，也不用帶手機
+- 選配：一停錶，你自己的 AI 教練就能看到這一趟
+- 支援繁體中文和英文
 
-需要準備：
-- 在 AI 對話裡使用 Long Run Hybrid Coach 完整版連接器或 ChatGPT Plugin，並用 Intervals.icu 帳號登入。
-  設定步驟：paceandstaystrong.com。
-- 跑步時手機上要有 Garmin Connect App。沒有手機就不會送出，這一趟照原本的方式經 Intervals.icu 到教練那裡。
+怎麼加進手錶
+這是跑步用的資料欄位，不是錶面。在手錶的「跑步」活動新增一個單欄的資料頁，從 Connect IQ 欄位選 PacePal Run。
 
-配對：在「跑步」加一頁 PacePal Run 資料欄位。在對話裡跟教練說「連接我的手錶」，教練會給你一組代碼，貼到 Connect IQ App 裡
-PacePal Run 的設定，跑步資料會送到發碼的教練。要換教練或帳號，貼上新教練給的代碼，在下一趟活動前開啟「跑步」。
-換碼失敗會保留原配對。完整版也可以在同一個設定打開「在錶上顯示配對代碼」，開啟跑步，把欄位顯示的 8 碼代碼告訴教練。
-沒配對時欄位不顯示代碼，單純當跑步畫面用也可以。
+問你的 AI 教練（選配）
+配對 Long Run Hybrid Coach 後，一停錶就能問教練這一趟，不用等活動同步到 Intervals.icu。需要 Intervals.icu 帳號，跑步時手機要連著手錶並使用 Garmin Connect。
+1. 在 ChatGPT 安裝 Long Run Hybrid Coach Plugin，或在 Claude、ChatGPT 等 AI 對話 App 加入完整版連接器：https://mcp.paceandstaystrong.com/mcp
+2. 跟教練說「連接我的手錶」，把拿到的代碼貼到 Connect IQ App 裡這個欄位的設定。
+設定教學：https://paceandstaystrong.com
 
-送出什麼：計時進行中約每五秒一筆，心率、步頻、速度、時間、距離、海拔、爬升、下降、功率與完成的課表步驟數。
-不送位置。服務只保留你最近的一趟，24 小時。隱私說明：paceandstaystrong.com/zh/privacy.html
+隱私
+沒有配對，就不會傳送任何資料。配對後，計時進行中約每五秒傳送心率、步頻、速度、時間、距離、海拔、爬升、下降、功率和完成的課表步驟數，不傳送位置。服務只保留最近一趟，最多 24 小時。https://paceandstaystrong.com/privacy.html#watch-field
 
-完整版原有的跑步上傳功能已在 Forerunner 570 實測。非醫療器材。Long Run Hybrid Coach 是獨立專案，與 Garmin 沒有隸屬關係。
-
-客服：paceandstaystrong.com/zh/support.html
+免費。已在 Forerunner 570 實測。復盤需要夠長的一趟，才能比較前後兩半。非醫療器材。Long Run Hybrid Coach 是獨立專案，與 Garmin 無關。
+客服：https://paceandstaystrong.com/zh/support.html
+```
