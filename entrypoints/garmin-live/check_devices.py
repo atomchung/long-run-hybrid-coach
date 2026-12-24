@@ -53,6 +53,20 @@ PREFERRED = ("fr57047mm", "fr57042mm", "fr255", "fr955", "fr265", "fenix8solar51
 SAMPLE = re.compile(r"DEMO s=(\d+) used=(\d+) total=(\d+)")
 WATCH = re.compile(r"(?:watch=|^WATCH )(\S+)", re.MULTILINE)
 CRASH = re.compile(r"app crash|^Error:|Out Of Memory", re.MULTILINE)
+# A simulator that has not had the field before prints this first, with no stack, after onAppInstall
+# has finished. Any field with an onAppInstall gets it, even an empty one.
+INSTALL_NOTICE = "Error: Symbol Not Found Error\nDetails: Failed invoking <symbol>\nStack:"
+
+
+def crashed(output: str) -> bool:
+    """Whether the program broke. The install notice alone does not count; with a stack under it, or
+    anywhere but at the start, it does."""
+    start = output.lstrip()
+    if start.startswith(INSTALL_NOTICE):
+        rest = start[len(INSTALL_NOTICE):]
+        if not re.match(r"\s*(- |at )", rest):
+            output = rest
+    return bool(CRASH.search(output))
 
 
 def device_class(devices_dir: Path, device: str) -> tuple:
@@ -89,7 +103,7 @@ def watch_problem(output: str, expected: set[str]) -> str | None:
 
 def test_problem(output: str) -> str | None:
     """Why a unit-test run did not pass, or None."""
-    if CRASH.search(output) and re.search(r"^PASSED \(", output, re.MULTILINE) or "app crash" in output:
+    if crashed(output) and re.search(r"^PASSED \(", output, re.MULTILINE) or "app crash" in output:
         return "the app crashed during the unit tests"
     if re.search(r"^PASSED \(", output, re.MULTILINE):
         return None
@@ -109,7 +123,7 @@ def demo_problem(output: str) -> str | None:
     samples = [tuple(map(int, found)) for found in SAMPLE.findall(output)]
     seconds = demo_seconds(output)
     reached = max(seconds, default=-1)
-    if CRASH.search(output):
+    if crashed(output):
         return f"the app crashed after second {reached} of the demo"
     if reached < DEMO_LAST:
         return f"the demo stopped at second {reached} of {DEMO_LAST}"
@@ -206,13 +220,15 @@ def check(monkeydo: str, simulator, device: str, output_dir: Path, devices_dir: 
 
     def attempt(name: str, seconds: int, finished, **options) -> str:
         def enough(text: str) -> bool:
-            return bool(CRASH.search(text)) and not options.get("tests") or finished(text) \
+            # The notice may be half written when this looks.
+            broke = crashed(text) and not INSTALL_NOTICE.startswith(text.strip())
+            return broke and not options.get("tests") or finished(text) \
                 or bool(set(WATCH.findall(text)) - expected)
 
         for renew in (False, True):
             simulator.open_simulator(restart=renew)
             printed = run(monkeydo, folder / f"{name}.prg", device, folder / f"{name}.log", seconds, enough, **options)
-            if CRASH.search(printed) or (finished(printed) and not watch_problem(printed, expected)):
+            if crashed(printed) or (finished(printed) and not watch_problem(printed, expected)):
                 break
             if not renew:
                 print(f"{device} {name}: {'did not finish' if printed.strip() else 'no output'}; "
@@ -228,7 +244,7 @@ def check(monkeydo: str, simulator, device: str, output_dir: Path, devices_dir: 
                          tests=True)
         problems.append(test_problem(tested) or watch_problem(tested, expected))
     played = attempt("CoachDemo", 240, played_through, shots=(folder, pending))
-    problems.append((CRASH.search(played) and "the app crashed" if look else demo_problem(played))
+    problems.append((crashed(played) and "the app crashed" if look else demo_problem(played))
                     or watch_problem(played, expected))
     if pending:
         problems.append(f"no screenshot of second {', '.join(map(str, pending))}; the screen has to be unlocked")
