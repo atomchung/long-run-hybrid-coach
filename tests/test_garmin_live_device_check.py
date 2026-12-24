@@ -69,6 +69,19 @@ class VerdictTest(unittest.TestCase):
         self.assertIn("crashed", check.demo_problem(_demo(check.DEMO_LAST) + "\nEncountered an app crash.\n"))
         self.assertIn("crashed", check.demo_problem("Error: Symbol Not Found Error\n"))
 
+    def test_the_notice_of_a_first_install_is_not_a_crash(self):
+        notice = "\n" + check.INSTALL_NOTICE + " \n"
+        passed = "PASSED (passed=51, failed=0, errors=0)"
+        self.assertIsNone(check.demo_problem(notice + _demo(check.DEMO_LAST)))
+        self.assertIsNone(check.test_problem(notice + passed))
+        self.assertIn("stopped", check.demo_problem(notice))
+        self.assertIn("stopped", check.demo_problem(notice + _demo(60)))
+        for real in (notice + "  - compute() at Field.mc:9\n", _demo(9) + notice, notice + notice,
+                     notice + "Error: Unhandled Exception\n", notice.replace("Symbol Not Found", "Unexpected Type")):
+            with self.subTest(real):
+                self.assertIn("crashed", check.demo_problem(real + _demo(check.DEMO_LAST)))
+                self.assertIn("crashed", check.test_problem(real + passed))
+
     def test_silence_and_an_early_stop_are_not_a_pass(self):
         self.assertIn("stopped", check.demo_problem(""))
         self.assertIn("stopped", check.demo_problem(_demo(60)))
@@ -132,6 +145,10 @@ class OpenSimulatorTest(unittest.TestCase):
         problem, replaced = self._check(["", "", self.DEMO])
         self.assertIn("did not finish", problem)
         self.assertEqual(replaced, 1)
+
+    def test_the_notice_of_a_first_install_neither_ends_nor_repeats_a_run(self):
+        notice = "\n" + check.INSTALL_NOTICE + " \n"
+        self.assertEqual(self._check([notice + self.TESTS, notice + self.DEMO]), (None, 0))
 
     def test_a_crash_is_reported_and_not_retried(self):
         problem, replaced = self._check(["Encountered an app crash.\n", self.DEMO])
