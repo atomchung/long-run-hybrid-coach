@@ -611,8 +611,9 @@ class LiveCoachField extends WatchUi.DataField {
         drawLink(p);
     }
 
-    // Whether the mascot is drawn in a level's form. On a tour it gets off to walk or stand and
-    // sits through a pause, but with no ground among the stars it walks nowhere: it floats there.
+    // Whether the mascot is drawn in a level's form. On a tour it gets off to walk, to stand and
+    // to cheer a kilometre, and sits through a pause. Among the stars there is no ground to get
+    // off to, so it floats on, arms out.
     private function rides(form) {
         if (form == 0) {
             return false;
@@ -623,7 +624,7 @@ class LiveCoachField extends WatchUi.DataField {
         if (timer == Activity.TIMER_STATE_PAUSED || timer == Activity.TIMER_STATE_STOPPED) {
             return false;
         }
-        return form == 3 || !onFoot;
+        return form == 3 || (!onFoot && clock() >= cheerUntil);
     }
 
     // What replaces pace, time and distance before the run, while all three read zero: the

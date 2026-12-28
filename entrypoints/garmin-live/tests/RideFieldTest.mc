@@ -109,9 +109,9 @@ function aRunWithoutRepeatsChangesPlaceEachKilometre(logger) {
     tour(field, 1012.0, 2.5, 84, 1);
     Test.assert(field.rideLevel() == 1 && field.riding());
     tour(field, 2012.0, 2.5, 84, 4);
-    Test.assert(field.rideLevel() == 1); // still cheering
+    Test.assert(field.rideLevel() == 1 && !field.riding()); // off the scooter, still cheering
     tour(field, 2012.0, 2.5, 84, 4);
-    Test.assert(field.rideLevel() == 2);
+    Test.assert(field.rideLevel() == 2 && field.riding());
     tour(field, 3012.0, 2.5, 84, 8);
     Test.assert(field.rideLevel() == 3);
     tour(field, 4012.0, 2.5, 84, 8);

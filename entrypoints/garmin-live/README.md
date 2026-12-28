@@ -40,8 +40,8 @@ The activity page shows running measurements and graphics. Before the timer star
     kilometre (mile on an imperial watch) moves the cyclops on to the next scene and form,
     at any pace: the trail, the scooter in a street, the box car on a road, the cape among the
     stars, then the trail again. The change comes once the cheer is over and the flag has left
-    the page. Walking or standing for three seconds takes it off the scooter or out of the car
-    in the same scene; among the stars it keeps floating. It sits through a pause.
+    the page. It gets off the scooter or out of the car to cheer, and to walk or stand for
+    three seconds or more; among the stars it keeps floating. It sits through a pause.
   - **Speed forms (`Ride`):** in an interval workout the same forms come only with the fast
     parts (`LiveCoachField.fastStep`), so other running never rewards speeding up. A run counts
     as one from its first fast step, or the step before it, until it ends. Faster than this
@@ -54,11 +54,11 @@ The activity page shows running measurements and graphics. Before the timer star
     seconds before the next decision, and leaving one takes the average three points below
     what entering it took, so a pace on a threshold does not flicker. Walking or a pause ends
     a form at once; a second or two without a speed does not, three do.
-  - **Changes:** either way, the next scene comes in from ahead over two seconds, the way the watch face
+  - **Changes:** the next scene comes in from ahead over two seconds, the way the watch face
     brings in its next place, and the form changes as its edge passes the cyclops. Rising
     into the stars, the road falls away below; coming down, it rises back.
   - **Kilometre flags:** a flag for each whole kilometre (mile on an imperial watch) scrolls
-    in and turns gold as it passes, in an interval workout only on the trail. On foot the
+    in and turns gold as it passes, in an interval workout only on the trail, and the
     mascot cheers for five seconds. A
     field that starts mid-run counts the distance already run as passed, so it does not
     cheer for it.
