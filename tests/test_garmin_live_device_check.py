@@ -90,7 +90,7 @@ class VerdictTest(unittest.TestCase):
         early = "DEMO s=139 used=50000 total=127424"
         self.assertIn("stopped", check.demo_problem(early))
         self.assertIsNone(check.demo_problem(early + "\n" + _demo(check.DEMO_LAST)))
-        self.assertIn("skipped 169", check.demo_problem("\n".join(
+        self.assertIn(f"skipped {check.DEMO_LAST - 1}", check.demo_problem("\n".join(
             f"DEMO s={second} used=50000 total=127424" for second in (0, check.DEMO_LAST))))
 
     def test_a_nearly_full_heap_fails(self):

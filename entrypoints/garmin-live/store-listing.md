@@ -31,7 +31,7 @@ scales it for smaller launcher sizes).
 ```text
 Your whole run on one screen, with a tiny monster running beside you.
 
-Big numbers you can read mid-stride, and a one-eyed monster that keeps your pace. Walk and it walks. Speed up and it hops on a scooter, then into a cardboard car, then flies off in a cape. Press stop, and the watch shows you how the run went.
+Big numbers you can read mid-stride, and a one-eyed monster that keeps your pace. Walk and it walks. Every kilometer or mile takes it somewhere new: a scooter through town, a cardboard car on the road, a cape among the stars. In an interval workout, it gears up when you do. Press stop, and the watch shows you how the run went.
 
 - Heart rate, pace, time and distance on one page
 - Your heart-rate zone as a colored arc, from your own Garmin zones
@@ -63,7 +63,7 @@ Support: https://paceandstaystrong.com/support.html
 ```text
 一整趟跑步都在同一個畫面，旁邊還有一隻小怪陪你跑。
 
-數字夠大，邊跑也看得清楚。獨眼小怪跟著你的配速：你走牠就走；你加速，牠先踩滑板車，再坐紙箱車，最後披上披風飛起來。按下停止，手錶直接告訴你這一趟跑得怎麼樣。
+數字夠大，邊跑也看得清楚。獨眼小怪跟著你的配速：你走牠就走。每跑完一公里（或一英里）就換一個場景：踩滑板車穿過街道、坐紙箱車上路、披上披風飛進星空。跑間歇課表時，你加速牠才換裝備。按下停止，手錶直接告訴你這一趟跑得怎麼樣。
 
 - 心率、配速、時間、距離都在同一頁
 - 上方彩色圓弧是你的心率區間，用你自己在 Garmin 設定的區間

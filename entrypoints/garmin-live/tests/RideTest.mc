@@ -154,3 +154,24 @@ function stayingInAFormNeedsOnlyTheLowerThreshold(logger) {
     Test.assert(ride.level == 2);
     return true;
 }
+
+(:test)
+function aTourChangesPlaceWithTheSameTransition(logger) {
+    var ride = new Ride(15, 60, 20);
+    ride.touring = true;
+    feed(ride, 4.0, 100); // counted for the median, but no speed changes the place
+    Test.assert(ride.level == 0 && ride.phase() == null);
+    ride.visit(0);
+    ride.visit(0);
+    ride.visit(1);
+    Test.assert(ride.level == 1 && ride.from == 0 && ride.phase() == 0);
+    ride.visit(1);
+    Test.assert(ride.phase() == 1);
+    ride.visit(1);
+    Test.assert(ride.phase() == null);
+    ride.visit(3); // a field that starts mid-run goes straight to its place
+    Test.assert(ride.level == 3 && ride.from == 1);
+    ride.reset();
+    Test.assert(ride.level == 0 && !ride.touring);
+    return true;
+}

@@ -36,8 +36,15 @@ The activity page shows running measurements and graphics. Before the timer star
     and pines as flat dark silhouettes, stones and grass passing at the ground's speed. The mascot walks below 80% of
     the run's median moving cadence (the `live_run.py` rule), stands when not moving, and
     sits while the timer is paused.
-  - **Speed forms (`Ride`):** only in the fast parts of an interval workout
-    (`LiveCoachField.fastStep`), so other running never rewards speeding up. Faster than this
+  - **A scene per kilometre:** on every run that is not an interval workout, each whole
+    kilometre (mile on an imperial watch) moves the cyclops on to the next scene and form,
+    at any pace: the trail, the scooter in a street, the box car on a road, the cape among the
+    stars, then the trail again. The change comes once the cheer is over and the flag has left
+    the page. Walking or standing for three seconds takes it off the scooter or out of the car
+    in the same scene; among the stars it keeps floating. It sits through a pause.
+  - **Speed forms (`Ride`):** in an interval workout the same forms come only with the fast
+    parts (`LiveCoachField.fastStep`), so other running never rewards speeding up. A run counts
+    as one from its first fast step, or the step before it, until it ends. Faster than this
     run's own median for a while, the cyclops rides, one level at a time: 6% faster a kick
     scooter in a street, 12% a cardboard box car on a road, 20% rising with a cape among the
     stars. The level is decided from the average
@@ -47,11 +54,12 @@ The activity page shows running measurements and graphics. Before the timer star
     seconds before the next decision, and leaving one takes the average three points below
     what entering it took, so a pace on a threshold does not flicker. Walking or a pause ends
     a form at once; a second or two without a speed does not, three do.
-  - **Changes:** the next scene comes in from ahead over two seconds, the way the watch face
+  - **Changes:** either way, the next scene comes in from ahead over two seconds, the way the watch face
     brings in its next place, and the form changes as its edge passes the cyclops. Rising
     into the stars, the road falls away below; coming down, it rises back.
-  - **Kilometre flags:** on the trail, a flag for each whole kilometre (mile on an imperial
-    watch) scrolls in and turns gold as it passes, and the mascot cheers for five seconds. A
+  - **Kilometre flags:** a flag for each whole kilometre (mile on an imperial watch) scrolls
+    in and turns gold as it passes, in an interval workout only on the trail. On foot the
+    mascot cheers for five seconds. A
     field that starts mid-run counts the distance already run as passed, so it does not
     cheer for it.
   - **Workout steps:** each completed step shows a cream stamp. When the step count reaches

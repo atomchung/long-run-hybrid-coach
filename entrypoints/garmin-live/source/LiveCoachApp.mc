@@ -113,16 +113,21 @@ function pastedCodeLines() {
 
 // The Coach running field. A full data page: the heart-rate zone on the top arc, heart rate
 // large, pace, time and distance under icons, and the mascot running a scene that scrolls
-// past at the runner's real speed. In an interval session's fast parts it takes a speed form
-// (Ride) with a scene of its own. There are no words on it while running; before the run it
-// shows the pairing code or the account it sends to, and after the stop button the run's recap
-// (RunRecap, RecapPage).
+// past at the runner's real speed. Each kilometre takes it to the next scene and form; in an
+// interval session the forms come with the fast parts instead (Ride). There are no words on it
+// while running; before the run it shows the pairing code or the account it sends to, and after
+// the stop button the run's recap (RunRecap, RecapPage).
 //
 // Underneath: unpaired, it shows nothing about pairing unless the athlete turned on "Show
 // pairing code on the watch" (CodeSetting) or pasted a code in its settings; paired, it sends
 // a sample about every five seconds while running.
 class LiveCoachField extends WatchUi.DataField {
     static const SAMPLES_PATH = "/v1/live-run/samples";
+    // The scenes a run without repeats goes through, a kilometre (or mile) each: the levels of
+    // Ride, the trail first and again after the stars.
+    static const PLACES = 4;
+    // Metres after which a passed flag has scrolled off the left edge.
+    static const FLAG_GONE = 10.5;
 
     // How the link to the Coach is doing, drawn as an icon.
     enum {
@@ -156,6 +161,11 @@ class LiveCoachField extends WatchUi.DataField {
     private var ride as Ride;
     // Seconds in a row the run has not been running: walking, standing or a missing speed.
     private var still = 0;
+    // Seconds in a row it has been running, and whether the mascot is off its scooter or car.
+    private var ranFor = 0;
+    private var onFoot = true;
+    // Whether this run has turned out to be an interval session; true until the run ends.
+    private var repeats = false;
     private var hr = null;
     private var speed = null;
     private var timerMs = 0;
@@ -292,15 +302,31 @@ class LiveCoachField extends WatchUi.DataField {
         if (timer == Activity.TIMER_STATE_ON) {
             recap.add(1, speed, hr, info.currentCadence, walking, info.totalAscent);
         }
-        // Walking or a pause ends a form at once; a second or two without a speed does not,
-        // three do.
+        if (!repeats && (fastStep() || fast(nextStep, null))) {
+            repeats = true;
+            if (ride.touring) {
+                ride.visit(0);
+            }
+        }
+        ride.touring = !repeats;
+        // Walking or a pause ends a speed form at once; a second or two without a speed does
+        // not, three do. On a tour the place stays, and three seconds of either gait decide
+        // whether the mascot rides through it.
         if (moving && !walking) {
             ride.allowed = fastStep();
             ride.add(speed);
             still = 0;
+            ranFor += 1;
+            if (ranFor >= 3) {
+                onFoot = false;
+            }
         } else {
             still += 1;
-            if (walking || still >= 3 || timer != Activity.TIMER_STATE_ON) {
+            ranFor = 0;
+            if (still >= 3) {
+                onFoot = true;
+            }
+            if (repeats && (walking || still >= 3 || timer != Activity.TIMER_STATE_ON)) {
                 ride.settle();
             }
         }
@@ -313,6 +339,11 @@ class LiveCoachField extends WatchUi.DataField {
             } else if (whole > passed) {
                 passed = whole;
                 cheerUntil = ticks + 5000;
+            }
+            if (ride.touring) {
+                // The next place waits until the cheer is over and the flag has left the page.
+                var leaving = ticks < cheerUntil || (passed > 0 && metres - passed * unit < FLAG_GONE);
+                ride.visit(leaving ? ride.level : passed % PLACES);
             }
         }
         send(info, ticks);
@@ -345,15 +376,20 @@ class LiveCoachField extends WatchUi.DataField {
         if (!stepReadable) {
             return completedSteps > 0;
         }
-        if (step == null) {
+        return fast(step, nextStep);
+    }
+
+    // Whether a step, given the one after it (or null), is the fast part of a repeat.
+    private function fast(one, after) {
+        if (one == null) {
             return false;
         }
-        if (step.intensity == Activity.WORKOUT_INTENSITY_REST || step.intensity == Activity.WORKOUT_INTENSITY_RECOVERY) {
+        if (one.intensity == Activity.WORKOUT_INTENSITY_REST || one.intensity == Activity.WORKOUT_INTENSITY_RECOVERY) {
             return false;
         }
-        return step.step instanceof Activity.WorkoutIntervalStep || step.intensity == Activity.WORKOUT_INTENSITY_INTERVAL
-            || (step.intensity == Activity.WORKOUT_INTENSITY_ACTIVE && nextStep != null
-                && (nextStep.intensity == Activity.WORKOUT_INTENSITY_REST || nextStep.intensity == Activity.WORKOUT_INTENSITY_RECOVERY));
+        return one.step instanceof Activity.WorkoutIntervalStep || one.intensity == Activity.WORKOUT_INTENSITY_INTERVAL
+            || (one.intensity == Activity.WORKOUT_INTENSITY_ACTIVE && after != null
+                && (after.intensity == Activity.WORKOUT_INTENSITY_REST || after.intensity == Activity.WORKOUT_INTENSITY_RECOVERY));
     }
 
     // The range the current step asks for (StepTarget.read), or null.
@@ -522,8 +558,8 @@ class LiveCoachField extends WatchUi.DataField {
         } else {
             Face.banner(p, hr, lines[0], lines[1]);
         }
-        // The lane: the scene of the current speed form, the next and the last whole-km flags on
-        // the trail, the mascot or its form, then events.
+        // The lane: the scene of the current level, the next and the last whole-km flags (in an
+        // interval session only on the trail), the mascot or its form, then events.
         dc.setClip(p.x(0), p.y(298), p.len(454), p.len(160));
         var g = metres * Face.PX_PER_M;
         var level = ride.level;
@@ -548,18 +584,18 @@ class LiveCoachField extends WatchUi.DataField {
             dc.setClip(p.x(0), p.y(298), p.len(454), p.len(160));
             form = (phase == 0) ? ride.from : level;
         }
-        if (form == 0) {
-            if (timer != Activity.TIMER_STATE_OFF && phase == null) {
-                for (var m = passed; m <= passed + 1; m += 1) {
-                    if (m < 1) {
-                        continue;
-                    }
-                    var fx = Face.RUN_X + (m * unit - metres) * Face.PX_PER_M;
-                    if (fx > -60 && fx < 470) {
-                        Face.flag(p, fx, m, m <= passed);
-                    }
+        if ((form == 0 || ride.touring) && timer != Activity.TIMER_STATE_OFF && phase == null) {
+            for (var m = passed; m <= passed + 1; m += 1) {
+                if (m < 1) {
+                    continue;
+                }
+                var fx = Face.RUN_X + (m * unit - metres) * Face.PX_PER_M;
+                if (fx > -60 && fx < 470) {
+                    Face.flag(p, fx, m, m <= passed);
                 }
             }
+        }
+        if (!rides(form)) {
             var sprite = spriteFor(ticks);
             var surge = (moving && !walking && frame % 2 == 1) ? 3 : (moving && !walking ? -3 : 0);
             dc.drawBitmap(p.x(Face.SPRITE_X + surge), p.y(Face.SPRITE_Y), bitmap(sprite));
@@ -573,6 +609,21 @@ class LiveCoachField extends WatchUi.DataField {
         }
         dc.clearClip();
         drawLink(p);
+    }
+
+    // Whether the mascot is drawn in a level's form. On a tour it gets off to walk or stand and
+    // sits through a pause, but with no ground among the stars it walks nowhere: it floats there.
+    private function rides(form) {
+        if (form == 0) {
+            return false;
+        }
+        if (!ride.touring) {
+            return true;
+        }
+        if (timer == Activity.TIMER_STATE_PAUSED || timer == Activity.TIMER_STATE_STOPPED) {
+            return false;
+        }
+        return form == 3 || !onFoot;
     }
 
     // What replaces pace, time and distance before the run, while all three read zero: the
@@ -718,6 +769,7 @@ class LiveCoachField extends WatchUi.DataField {
     function linkState() { return link; }
     function setPlannedSteps(value) as Void { plannedSteps = value; }
     function rideLevel() { return ride.level; }
+    function riding() { return rides(ride.level); }
     function stoppedResult() { return stopped; }
 
     // "done" while the check for the last planned step shows, "stamp" for any other
@@ -805,6 +857,9 @@ class LiveCoachField extends WatchUi.DataField {
         cadence.reset();
         ride.reset();
         still = 0;
+        ranFor = 0;
+        onFoot = true;
+        repeats = false;
         allowRunning = false;
         if (upload != null && matchesUpload(pairing.binding())) {
             upload.changeTo("ended", Time.now().value(), System.getTimer());
