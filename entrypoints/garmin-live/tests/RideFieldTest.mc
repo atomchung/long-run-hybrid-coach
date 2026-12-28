@@ -158,3 +158,19 @@ function repeatsTurnTheTourOff(logger) {
     clearPhonePairing();
     return true;
 }
+
+(:test)
+function aRepeatInterruptsTheFirstSecondOfASceneChange(logger) {
+    clearPhonePairing();
+    var field = new TourField();
+    tour(field, 10.0, 2.5, 84, 60);
+    tour(field, 1001.0, 2.5, 84, 6);
+    tour(field, 1012.0, 2.5, 84, 1);
+    Test.assert(field.rideLevel() == 1);
+    field.repeat = true;
+    tour(field, 1015.0, 2.5, 84, 1);
+    Test.assert(field.rideLevel() == 0 && !field.riding());
+    field.finish();
+    clearPhonePairing();
+    return true;
+}

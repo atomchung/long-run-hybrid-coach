@@ -47,7 +47,7 @@ MIN_LEFT = 4096
 DEMO_LAST = 226  # the run without a workout is back on the trail here
 STRIDE = 4  # the most seconds of the script the demo plays and draws in one update (DemoField.mc)
 LOOK_STRIDE = 20  # the same, when only photographing
-SHOTS = (3, 8, 25, 60, 80, 122, 146, 154, 162, 170, 190, 217)
+SHOTS = (3, 8, 25, 60, 80, 122, 146, 154, 162, 170, 190, 204, 217)
 # Preferred representatives: the watch tested for real, and the common model of its class.
 PREFERRED = ("fr57047mm", "fr57042mm", "fr255", "fr955", "fr265", "fenix8solar51mm", "vivoactive5")
 SAMPLE = re.compile(r"DEMO s=(\d+) used=(\d+) total=(\d+)")

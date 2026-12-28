@@ -304,8 +304,10 @@ class LiveCoachField extends WatchUi.DataField {
         }
         if (!repeats && (fastStep() || fast(nextStep, null))) {
             repeats = true;
-            if (ride.touring) {
-                ride.visit(0);
+            // A distance change can still be in its first second. End it even then,
+            // keeping the speed history and leaving a steady trail's hold alone.
+            if (ride.touring && (ride.level != 0 || ride.phase() != null)) {
+                ride.settle();
             }
         }
         ride.touring = !repeats;

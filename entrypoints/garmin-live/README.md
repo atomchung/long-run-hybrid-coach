@@ -43,8 +43,10 @@ The activity page shows running measurements and graphics. Before the timer star
     the page. It gets off the scooter or out of the car to cheer, and to walk or stand for
     three seconds or more; among the stars it keeps floating. It sits through a pause.
   - **Speed forms (`Ride`):** in an interval workout the same forms come only with the fast
-    parts (`LiveCoachField.fastStep`), so other running never rewards speeding up. A run counts
-    as one from its first fast step, or the step before it, until it ends. Faster than this
+    parts (`LiveCoachField.fastStep`), so other running never rewards speeding up. Once the
+    current or next step identifies an interval, the run stays in interval mode to the end.
+    The field can only see two steps. It recognizes an ordinary active step followed by
+    recovery or rest when that active step becomes current. Faster than this
     run's own median for a while, the cyclops rides, one level at a time: 6% faster a kick
     scooter in a street, 12% a cardboard box car on a road, 20% rising with a cape among the
     stars. The level is decided from the average
