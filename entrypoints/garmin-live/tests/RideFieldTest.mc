@@ -179,3 +179,21 @@ function aRepeatInterruptsTheFirstSecondOfASceneChange(logger) {
     clearPhonePairing();
     return true;
 }
+
+(:test)
+function cancelledIntervalBeforeStartDoesNotDisableTour(logger) {
+    clearPhonePairing();
+    var field = new TourField();
+    var info = new Activity.Info();
+    info.timerState = Activity.TIMER_STATE_OFF;
+    field.repeat = true;
+    field.compute(info);
+    field.repeat = false;
+    field.onTimerStart();
+    tour(field, 10.0, 2.5, 84, 8);
+    tour(field, field.lap + 12.0, 2.5, 84, 8);
+    Test.assert(field.rideLevel() == 1);
+    field.finish();
+    clearPhonePairing();
+    return true;
+}

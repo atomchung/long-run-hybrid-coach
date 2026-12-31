@@ -302,7 +302,7 @@ class LiveCoachField extends WatchUi.DataField {
         if (timer == Activity.TIMER_STATE_ON) {
             recap.add(1, speed, hr, info.currentCadence, walking, info.totalAscent);
         }
-        if (!repeats && (fastStep() || fast(nextStep, null))) {
+        if (timer == Activity.TIMER_STATE_ON && !repeats && (fastStep() || fast(nextStep, null))) {
             repeats = true;
             // A distance change can still be in its first second. End it even then,
             // keeping the speed history and leaving a steady trail's hold alone.
