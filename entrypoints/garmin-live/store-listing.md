@@ -31,19 +31,21 @@ scales it for smaller launcher sizes).
 ```text
 Your whole run on one screen, with a tiny monster running beside you.
 
-Big numbers you can read mid-stride, and a one-eyed monster that keeps your pace. Walk and it walks. Every kilometer or mile takes it somewhere new: a scooter through town, a cardboard car on the road, a cape among the stars. In an interval workout, it gears up when you do. Press stop, and the watch shows you how the run went.
+Big numbers you can read mid-stride, and a one-eyed monster that keeps your pace. Walk and it walks. Every kilometer or mile takes it somewhere new: a scooter through town, a cardboard car on the road, a cape among the stars. In an interval workout, it gears up when you do. Stop after an outdoor run to see how it went.
 
 - Heart rate, pace, time and distance on one page
 - Your heart-rate zone as a colored arc, from your own Garmin zones
 - In a workout, the arc shows the heart-rate or pace range of the step
 - A flag and a cheer at every kilometer or mile
-- After you stop: a short recap, such as "Started too fast" or "Even reps", and one thing to try next time when the numbers support it
+- During timed or distance steps, look for the countdown and, when available, the next step’s length
+- After an outdoor run, a short recap, such as "Started too fast" or "Even reps", and one thing to try next time when the numbers support it
 - Works on its own. No account and no phone needed
 - Optional: let your own AI coach see the run as soon as you stop
 - English and Traditional Chinese
 
 HOW TO ADD IT
 This is a data field, not a watch face. In the Run activity on your watch, add a data screen with one field and choose PacePal Run from the Connect IQ fields.
+For treadmill runs, add the same page separately in Treadmill. Pace and distance are watch estimates and can change when you calibrate at save. Treadmill and indoor runs skip the on-watch recap.
 
 ASK YOUR AI COACH (OPTIONAL)
 Pair it with Long Run Hybrid Coach and you can ask about the run right after you stop, before it reaches Intervals.icu. You need an Intervals.icu account, and Garmin Connect on your phone during the run.
@@ -63,19 +65,21 @@ Support: https://paceandstaystrong.com/support.html
 ```text
 一整趟跑步都在同一個畫面，旁邊還有一隻小怪陪你跑。
 
-數字夠大，邊跑也看得清楚。獨眼小怪跟著你的配速：你走牠就走。每跑完一公里（或一英里）就換一個場景：踩滑板車穿過街道、坐紙箱車上路、披上披風飛進星空。跑間歇課表時，你加速牠才換裝備。按下停止，手錶直接告訴你這一趟跑得怎麼樣。
+數字夠大，邊跑也看得清楚。獨眼小怪跟著你的配速：你走牠就走。每跑完一公里（或一英里）就換一個場景：踩滑板車穿過街道、坐紙箱車上路、披上披風飛進星空。跑間歇課表時，你加速牠才換裝備。戶外跑停錶後，就能看這趟跑得怎麼樣。
 
 - 心率、配速、時間、距離都在同一頁
 - 上方彩色圓弧是你的心率區間，用你自己在 Garmin 設定的區間
 - 跑課表時，圓弧改成這一段要求的心率或配速範圍
 - 每公里（或每英里）有一面旗子，小怪為你歡呼
-- 停錶後有簡短復盤，例如「前半偏快」；數據足夠時，附一個下次可以做的調整
+- 課表有指定時間或距離時，可看本段倒數。資料和空間足夠時，也會顯示下一段長度。
+- 戶外跑停錶後有簡短復盤，例如「前半偏快」；數據足夠時，附一個下次可以做的調整
 - 單獨就能用，不用帳號，也不用帶手機
 - 選配：一停錶，你自己的 AI 教練就能看到這一趟
 - 支援繁體中文和英文
 
 怎麼加進手錶
 這是跑步用的資料欄位，不是錶面。在手錶的「跑步」活動新增一個單欄的資料頁，從 Connect IQ 欄位選 PacePal Run。
+跑步機請在「跑步機」活動另外加一次。配速和距離由手錶估算，儲存時校正後可能改變。跑步機和室內跑不顯示錶上復盤，也不寫入小怪的復盤紀錄。
 
 問你的 AI 教練（選配）
 配對 Long Run Hybrid Coach 後，一停錶就能問教練這一趟，不用等活動同步到 Intervals.icu。需要 Intervals.icu 帳號，跑步時手機要連著手錶並使用 Garmin Connect。

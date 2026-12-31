@@ -95,6 +95,13 @@ class DemoField extends LiveCoachField {
 
     // A heart-rate target met while running easy, a pace target on the scooter, and, slowing
     // down again, a heart rate above its target. The other scenes show the zones.
+    function stepProgress() {
+        var s = (second + LENGTH - 1) % LENGTH;
+        if (s >= 10 && s < 30) { return [RunMath.clock((100 - s) * 1000), "400m"]; }
+        if (s >= 30 && s < 50) { return [((50 - s) * 10).format("%d") + "m", "1:30"]; }
+        return null;
+    }
+
     function stepTarget() {
         var s = (second + LENGTH - 1) % LENGTH;
         if (s >= 10 && s < 30) {

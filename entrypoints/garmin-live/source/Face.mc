@@ -371,6 +371,29 @@ module Face {
         p.text(fx + 21, top + 13, Graphics.FONT_XTINY, n.format("%d"), reached ? Ink.BLACK : Ink.DIM);
     }
 
+    // The right-hand lane is shared with the lap check. Down = left, right = next.
+    function progress(p as Painter, values) as Void {
+        var font = vector(ROW_FACE, p.len(40));
+        if (font == null) { font = Graphics.FONT_XTINY; }
+        var h = p.dc.getFontHeight(font);
+        var width = p.dc.getTextWidthInPixels(values[0], font);
+        if (h > p.len(82) || width > p.len(148)) { return; }
+        var both = width <= p.len(132) && values[1] != null && h <= p.len(42) && p.dc.getTextWidthInPixels(values[1], font) <= p.len(132);
+        var y = both ? 323 : 342;
+        p.box(220, 301, both ? 166 : 178, 86, Ink.BLACK);
+        p.pen(4, Ink.GOLD);
+        p.line(235, y - 10, 235, y + 8);
+        p.line(227, y, 235, y + 8);
+        p.line(243, y, 235, y + 8);
+        p.text(both ? 315 : 322, y, font, values[0], Ink.GOLD);
+        if (both) {
+            p.pen(4, Ink.CREAM);
+            p.line(231, 355, 240, 364);
+            p.line(240, 364, 231, 373);
+            p.text(310, 364, font, values[1], Ink.CREAM);
+        }
+    }
+
     // One cream stamp for a completed workout step.
     function stamp(p as Painter) as Void {
         p.ring(316, 352, 24, 4, Ink.CREAM);

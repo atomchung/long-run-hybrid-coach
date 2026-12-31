@@ -6,9 +6,19 @@ seconds through Garmin Connect on the phone, so the Coach can recap the run as s
 watch stops, without waiting for Garmin → Intervals.icu. What it sends and how long it is
 kept: [docs/ops/watch-run-recap.md](../../docs/ops/watch-run-recap.md).
 
+## Treadmill and indoor running
+
+Add a one-field page separately in **Treadmill** or **Indoor Run** on the watch.
+Speed and distance come from the watch. Calibrating at save can change the final
+distance after the flags have already appeared. The field does not read belt incline.
+When the watch identifies either indoor profile, the field skips the stop recap
+and local RunLog entry for the entire activity, including intervals. Metrics,
+animation, Garmin recording and paired Coach uploads continue as usual.
+The Coach receives live estimates, not the later distance correction.
+
 ## What the field shows
 
-The activity page shows running measurements and graphics. Before the timer starts, its banner identifies the paired coach or shows pairing progress. After the stop button it shows what the run looked like and, where the readings support it, one thing to do next time.
+The activity page shows running measurements and graphics. Before the timer starts, its banner identifies the paired coach or shows pairing progress. After the stop button on an outdoor run it shows what the run looked like and, where the readings support it, one thing to do next time.
 
 - **Top arc:** the heart-rate zone, in five colours from the athlete's own Garmin zones
   (`UserProfile.getHeartRateZones`, which is why the manifest asks for the `UserProfile`
@@ -64,7 +74,12 @@ The activity page shows running measurements and graphics. Before the timer star
     mascot cheers for five seconds. A
     field that starts mid-run counts the distance already run as passed, so it does not
     cheer for it.
-  - **Workout steps:** each completed step shows a cream stamp. When the step count reaches
+  - **Workout steps:** the gold down arrow shows the current step's remaining time
+    or distance. The white arrow shows the next step's full duration or distance
+    when known and space allows. The numbers use the activity timer and watch distance
+    at workout start and step boundaries, so progress is approximate. A field opened
+    mid-step waits for a boundary. Open steps and unavailable values have no countdown.
+    Celebrations take priority. Each completed step shows a cream stamp. When the step count reaches
     the `planned_steps` an upload receipt reported, a gold check with confetti shows instead.
 - **After the stop button:** the recap page (`RunRecap` decides, `RecapPage` draws), in the
   watch's language (Traditional Chinese or English). It uses this run's readings only: no
@@ -81,7 +96,8 @@ The activity page shows running measurements and graphics. Before the timer star
     more than 10 m per kilometre; the same pace with a heart rate 7 bpm higher got harder.
     These thresholds are first settings and are not validated.
   - A shorter run shows no recap.
-  - Each finished run leaves one short record in the watch's storage (`RunLog`, the last 30),
+  - Missing ascent during the comparison suppresses steady-run advice.
+  - Each finished run with a recap leaves one short record in the watch's storage (`RunLog`, the last 30),
     for a later version to compare with. It is not sent anywhere.
 - **Unreadable heart rate:** "--" and a dark arc.
 - **Smaller slots:** heart rate with a zone bar, and the mascot where it fits.

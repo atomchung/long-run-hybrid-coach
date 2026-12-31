@@ -9,9 +9,8 @@ module StepTarget {
         SPEED
     }
 
-    // [HEART_RATE or SPEED, low, high] in bpm or metres per second, or null for a step without
-    // such a range. info is an Activity.WorkoutStepInfo; zones the athlete's Garmin thresholds.
-    function read(info, zones) {
+    // Pick the active or recovery part for both the target arc and the countdown.
+    function part(info) {
         if (info == null || info.step == null) {
             return null;
         }
@@ -23,6 +22,13 @@ module StepTarget {
                 return null;
             }
         }
+        return step;
+    }
+
+    // [HEART_RATE or SPEED, low, high] in bpm or metres per second, or null.
+    function read(info, zones) {
+        var step = part(info);
+        if (step == null) { return null; }
         return range(step.targetType, step.targetValueLow, step.targetValueHigh, zones);
     }
 

@@ -65,6 +65,7 @@ class RunRecap {
     private var climb as Lang.Array;
     private var walk as Lang.Array;
     private var lastAscent = null;
+    private var climbKnown = true;
     // Closed laps and workout steps as [seconds, metres], and the open one.
     private var segments as Lang.Array = [];
     private var segSecs = 0;
@@ -86,6 +87,7 @@ class RunRecap {
         secs = 0;
         walked = 0;
         lastAscent = null;
+        climbKnown = true;
         segments = [];
         segSecs = 0;
         segMetres = 0.0;
@@ -111,7 +113,9 @@ class RunRecap {
         }
         var i = secs / width;
         secs += n;
-        if (ascent != null) {
+        if (ascent == null) {
+            if (secs > WARM_UP) { climbKnown = false; }
+        } else {
             if (lastAscent != null && ascent > lastAscent) {
                 climb[i] += ascent - lastAscent;
             }
@@ -235,7 +239,7 @@ class RunRecap {
         var slower = a[0] / b[0] - 1.0;
         var harder = (a[1] != null && b[1] != null) ? b[1] - a[1] : null;
         var gap = (sums[1][4] / sums[1][1] - sums[0][4] / sums[0][1]) * 1000;
-        var level = gap < CLIMB_GAP && gap > -CLIMB_GAP;
+        var level = climbKnown && gap < CLIMB_GAP && gap > -CLIMB_GAP;
         var verdict = STEADY;
         var advice = SAME_AGAIN;
         var pace = null;
@@ -252,7 +256,7 @@ class RunRecap {
         } else if (harder != null && harder >= HARDER_BPM) {
             verdict = HARDER_LATE;
             advice = level ? START_SLOWER : null;
-        } else if (harder == null) {
+        } else if (!climbKnown || harder == null) {
             advice = null;
         }
         return {"verdict" => verdict, "advice" => advice, "pace" => pace, "secs" => secs,

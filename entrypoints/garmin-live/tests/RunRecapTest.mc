@@ -12,7 +12,7 @@ function warmed() as RunRecap {
 // `minutes` at one set of readings, a minute at a time in ten-second steps.
 function hold(run as RunRecap, minutes, speed, hr, cadence) as Void {
     for (var i = 0; i < minutes * 6; i += 1) {
-        run.add(10, speed, hr, cadence, false, null);
+        run.add(10, speed, hr, cadence, false, 0.0);
     }
 }
 
@@ -200,6 +200,105 @@ function onlyTheStopButtonOpensTheRecap(logger) {
     field.finish();
     Test.assert(Application.Storage.getValue(RunLog.KEY).size() == 1);
     Application.Storage.deleteValue(RunLog.KEY);
+    clearPhonePairing();
+    return true;
+}
+
+class IndoorTestField extends PairedField {
+    var indoors = true;
+    function initialize() { PairedField.initialize(); }
+    function indoorProfile(profile) { return indoors; }
+}
+
+(:test)
+function treadmillStopsWithoutRecapOrHistory(logger) {
+    clearPhonePairing();
+    Application.Storage.deleteValue(RunLog.KEY);
+    var field = new IndoorTestField();
+    var info = new Activity.Info();
+    info.timerState = Activity.TIMER_STATE_ON;
+    info.currentSpeed = 2.5;
+    info.currentCadence = 84;
+    for (var i = 0; i < 1000; i += 1) {
+        info.currentHeartRate = i < 650 ? 130 : 150;
+        info.timerTime = i * 1000;
+        info.elapsedDistance = i * 2.5;
+        field.compute(info);
+    }
+    field.indoors = false;
+    field.onTimerStop();
+    Test.assert(field.stoppedResult() == null);
+    field.onTimerReset();
+    Test.assert(Application.Storage.getValue(RunLog.KEY) == null);
+    field.onTimerStart();
+    for (var j = 0; j < 800; j += 1) { second(field, Activity.TIMER_STATE_ON, 2.5, 84); }
+    field.onTimerStop();
+    Test.assert(field.stoppedResult() != null);
+    clearPhonePairing();
+    return true;
+}
+
+(:test)
+function noClimbIsNotFlat(logger) {
+    var run = warmed();
+    for (var i = 0; i < 180; i += 1) {
+        run.add(10, 2.5, i < 90 ? 130 : 150, 84, false, null);
+    }
+    Test.assert(verdictOf(run) == RunRecap.HARDER_LATE && run.result()["advice"] == null);
+    return true;
+}
+
+(:test)
+function indoorAndStepProgress(logger) {
+    Test.assert(StepProgress.indoor(Activity.SUB_SPORT_TREADMILL));
+    Test.assert(StepProgress.indoor(Activity.SUB_SPORT_INDOOR_RUNNING));
+    Test.assert(!StepProgress.indoor(null));
+    var time = Activity.WORKOUT_STEP_DURATION_TIME;
+    var distance = Activity.WORKOUT_STEP_DURATION_DISTANCE;
+    Test.assert(StepProgress.remaining(time, 120, 20000, 51000, null, null, 1000.0).equals("1:29"));
+    Test.assert(StepProgress.remaining(distance, 400, null, null, 200.0, 300.5, 1000.0).equals("300m"));
+    Test.assert(StepProgress.remaining(distance, 400, null, null, 200.0, 600.0, 1000.0) == null);
+    Test.assert(StepProgress.remaining(time, 60, null, 1000, null, null, 1000.0) == null);
+    Test.assert(StepProgress.label(distance, 1609, 1609.344).equals("1.00mi"));
+    Test.assert(StepProgress.label(-1, 60, 1000.0) == null);
+    return true;
+}
+
+class ProgressTestStep {
+    var durationType;
+    var durationValue;
+    function initialize(kind, value) {
+        durationType = kind;
+        durationValue = value;
+    }
+}
+
+(:test)
+function stepProgressUsesActivityTimerAndStepBoundaries(logger) {
+    clearPhonePairing();
+    var field = new PairedField();
+    var timed = new ProgressTestStep(Activity.WORKOUT_STEP_DURATION_TIME, 120);
+    var info = new Activity.Info();
+    info.timerTime = 60000;
+    info.elapsedDistance = 200.0;
+    info.timerState = Activity.TIMER_STATE_ON;
+    field.compute(info);
+    Test.assert(field.progressFor(timed, null) == null); // opened mid-step
+    field.onWorkoutStarted();
+    info.timerTime = 80000;
+    field.compute(info);
+    var progress = field.progressFor(timed, timed);
+    Test.assert(progress[0].equals("1:40") && progress[1].equals("2:00"));
+    field.onTimerPause();
+    field.onTimerResume();
+    field.compute(info);
+    Test.assert(field.progressFor(timed, null)[0].equals("1:40"));
+    field.onWorkoutStepComplete();
+    info.timerTime = 85000;
+    field.compute(info);
+    Test.assert(field.progressFor(timed, null)[0].equals("1:55"));
+    field.finish();
+    Test.assert(field.progressFor(timed, null) == null);
     clearPhonePairing();
     return true;
 }
