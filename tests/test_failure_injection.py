@@ -14,6 +14,7 @@ import json
 import unittest
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 from garmin_coach_loop.delivery import DeliveryError, deliver_approved_set
 from garmin_coach_loop.store import (
@@ -165,8 +166,7 @@ class RestartBetweenPrepareAndApplyTests(IsolatedHomeMixin, GatewayTestCase):
         self.assertEqual([], self.fake.events)
         self.assertIsNone(pending_delivery_attempt(self.state_dir))
 
-    def test_committed_decision_replay_after_restart_is_identical(self):
-        """False-positive control: a yes that already landed still converges after a deploy."""
+    def _prepare_replay_decision(self, *, publish: bool) -> dict[str, Any]:
         self.owner_id = self.seed_owner(TOKEN_A, plan=publishable_plan())
         self.state_dir = self.owner_dir(self.owner_id)
         status, session = self.route(
@@ -179,12 +179,16 @@ class RestartBetweenPrepareAndApplyTests(IsolatedHomeMixin, GatewayTestCase):
                 "plan_version": session["plan_state"]["plan_version"],
                 "context": {"context_id": session["context"]["context_id"]},
                 "change_request": WEEKLY_CHANGE,
-                # The subject is the plan's replay. A delivery's journal is re-stamped with the wall
-                # clock on replay, which makes this snapshot differ across a second boundary.
-                "publish_new_workouts": False,
+                "publish_new_workouts": publish,
             },
             token=TOKEN_A,
         )
+        self.assertEqual(200, status, prepared)
+        return prepared
+
+    def test_committed_decision_replay_after_restart_is_identical(self):
+        """False-positive control: a plan-only yes that landed still converges after a deploy."""
+        prepared = self._prepare_replay_decision(publish=False)
         status, applied = self._apply("decision_apply", prepared["proposal"])
         self.assertEqual(200, status, applied)
         committed = self.snapshot(self.state_dir)
@@ -196,6 +200,80 @@ class RestartBetweenPrepareAndApplyTests(IsolatedHomeMixin, GatewayTestCase):
         self.assertTrue(replayed["idempotent_replay"])
         self.assertEqual(applied["plan_version"], replayed["plan_version"])
         self.assertEqual(committed, self.snapshot(self.state_dir))
+
+    def test_completed_calendar_replay_after_restart_is_identical(self):
+        """Issue #613: prove the calendar completed before checking a no-op retry."""
+        prepared = self._prepare_replay_decision(publish=True)
+        workouts = prepared["preview"]["calendar_delivery"]["workouts"]
+        self.assertTrue(workouts)
+        # The fake parses registered workout names, not the provider's workout text.
+        # Teach it the approved replacement too; otherwise the first apply leaves an
+        # unverified write, and retrying really does rewrite that calendar event.
+        replacement = WEEKLY_CHANGE["sessions"][0]
+        self.fake.steps_by_name[delivered_name(replacement)] = replacement["plan"]["steps"]
+        with patch("garmin_coach_loop.store._utc_stamp", return_value="2026-08-13T00:00:00Z"):
+            status, applied = self._apply("decision_apply", prepared["proposal"])
+        self.assertEqual(200, status, applied)
+        self.assertEqual("passed", applied["calendar_delivery"]["status"], applied)
+        self.assertFalse(applied["calendar_delivery"]["attempt_open"])
+        self.assertEqual(
+            {w["session_id"] for w in workouts},
+            {w["session_id"] for w in applied["calendar_delivery"]["delivered"]},
+        )
+        self.assertIsNone(pending_delivery_attempt(self.state_dir))
+        committed = self.snapshot(self.state_dir)
+        writes = copy.deepcopy(self.fake.bulk_calls)
+        events = copy.deepcopy(self.fake.events)
+        self.assertTrue(writes)
+        restart_gateway(self)
+
+        with patch("garmin_coach_loop.store._utc_stamp", return_value="2026-08-13T00:00:02Z"):
+            status, replayed = self._apply("decision_apply", prepared["proposal"])
+
+        self.assertEqual(200, status, replayed)
+        self.assertTrue(replayed["idempotent_replay"])
+        self.assertEqual(applied["plan_version"], replayed["plan_version"])
+        self.assertEqual("passed", replayed["calendar_delivery"]["status"], replayed)
+        self.assertFalse(replayed["calendar_delivery"]["attempt_open"])
+        self.assertEqual(writes, self.fake.bulk_calls)
+        self.assertEqual(events, self.fake.events)
+        self.assertEqual(committed, self.snapshot(self.state_dir))
+        self.assertIsNone(pending_delivery_attempt(self.state_dir))
+
+    def test_unverified_calendar_replay_retries_the_same_event(self):
+        """A committed plan with unfinished delivery is not a no-op replay."""
+        # Deliberately leave the replacement unregistered: the fake writes the event
+        # but its read-back omits workout_doc, reproducing the #613 journal.
+        prepared = self._prepare_replay_decision(publish=True)
+        with patch("garmin_coach_loop.store._utc_stamp", return_value="2026-08-13T00:00:00Z"):
+            status, applied = self._apply("decision_apply", prepared["proposal"])
+        self.assertEqual(200, status, applied)
+        self.assertEqual("partial", applied["calendar_delivery"]["status"], applied)
+        before = pending_delivery_attempt(self.state_dir)
+        self.assertIsNotNone(before)
+        self.assertEqual("mutated_unverified", before["operations"][0]["state"])
+        self.assertEqual("read-back workout_doc must be an object", before["operations"][0]["detail"])
+        writes = len(self.fake.bulk_calls)
+        events = sorted(event["id"] for event in self.fake.events)
+        restart_gateway(self)
+
+        with patch("garmin_coach_loop.store._utc_stamp", return_value="2026-08-13T00:00:02Z"):
+            status, replayed = self._apply("decision_apply", prepared["proposal"])
+
+        self.assertEqual(200, status, replayed)
+        self.assertTrue(replayed["idempotent_replay"])
+        self.assertEqual("partial", replayed["calendar_delivery"]["status"], replayed)
+        self.assertEqual(applied["plan_version"], replayed["plan_version"])
+        after = pending_delivery_attempt(self.state_dir)
+        self.assertEqual(before["attempt_id"], after["attempt_id"])
+        self.assertEqual(before["operations"][0]["external_id"], after["operations"][0]["external_id"])
+        self.assertEqual("mutated_unverified", after["operations"][0]["state"])
+        self.assertEqual("2026-08-13T00:00:00Z", before["operations"][0]["updated_at"])
+        expected = copy.deepcopy(before)
+        expected["operations"][0]["updated_at"] = "2026-08-13T00:00:02Z"
+        self.assertEqual(expected, after)
+        self.assertEqual(writes + 1, len(self.fake.bulk_calls))
+        self.assertEqual(events, sorted(event["id"] for event in self.fake.events))
 
 
 # --------------------------------------------------------------------------------------
