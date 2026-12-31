@@ -2,12 +2,13 @@ import Toybox.Activity;
 import Toybox.Lang;
 import Toybox.System;
 
-// A scripted 172-second run for the simulator and store screenshots, built with
+// A scripted 228-second run for the simulator and store screenshots, built with
 // `build.py --demo`. It feeds the field made-up readings and never touches the network.
 // The timer passes the hour twenty seconds in, so both widths of the middle row show. The run
 // speeds up through every speed form and back down, with the median fixed and the windows
-// short (DemoRide) so all of it fits in the loop. It ends on the recap page after the stop
-// button, eight seconds for each of four made-up runs.
+// short (DemoRide) so all of it fits in the loop. Then the recap page after the stop button,
+// eight seconds for each of four made-up runs, and last a run without a workout, which goes
+// through the scenes a kilometre or mile at a time, fourteen seconds of each.
 //
 // With STOPS filled in (`build.py --demo --stops`) it hurries from one of those seconds to the
 // next, STRIDE seconds of the script to each one on the clock, and holds each for a screenshot.
@@ -55,7 +56,8 @@ class DemoRide extends Ride {
 }
 
 class DemoField extends LiveCoachField {
-    static const LENGTH = 172;
+    static const LENGTH = 228;
+    static const TOUR = 172;
     static const STOPS = [];
     static const STRIDE = 4;
     static const HOLD = 2;
@@ -64,10 +66,14 @@ class DemoField extends LiveCoachField {
     private var held = 0;
     private var steps = 1;
     private var metres = 4700.0;
+    private var lap = 1000.0;
     private var demoPairing = null;
 
     function initialize() {
         LiveCoachField.initialize();
+        if (System.getDeviceSettings().distanceUnits == System.UNIT_STATUTE) {
+            lap = 1609.344;
+        }
     }
 
     function newPairing(origin) {
@@ -83,7 +89,7 @@ class DemoField extends LiveCoachField {
         return new DemoRide();
     }
 
-    function fastStep() { return true; }
+    function fastStep() { return (second + LENGTH - 1) % LENGTH < TOUR; }
 
     function clock() { return played * 1000; }
 
@@ -151,7 +157,8 @@ class DemoField extends LiveCoachField {
     // percent faster (the scooter); 50-69 eighteen percent (the box car); 70-89 thirty percent
     // (the cape, heart rate in zone 5); 90-109 easy again, stepping back down; 110-123 the km
     // flag and two workout steps, the second the last; 124-129 walking; 130-134 paused; then
-    // running with no heart rate; 140-171 the recap pages.
+    // running with no heart rate; 140-171 the recap pages; 172-227 the run without a workout:
+    // each fourteen seconds pass a distance flag in the fourth and change the scene in the ninth.
     function compute(info as Activity.Info) as Void {
         if (held > 0) {
             held -= 1;
@@ -174,7 +181,14 @@ class DemoField extends LiveCoachField {
             show(null);
             finish();
         }
-        if (s >= 140 && s % 8 == 4) {
+        if (s == TOUR) {
+            show(null);
+            finish();
+        }
+        if (s >= TOUR && (s - TOUR) % 14 == 0) {
+            metres = ((s - TOUR) / 14 + 1) * lap - 10.0;
+        }
+        if (s >= 140 && s < TOUR && s % 8 == 4) {
             show(madeUpRun((s - 140) / 8));
         }
         demoPairing.paired = s >= 5;
@@ -215,6 +229,8 @@ class DemoField extends LiveCoachField {
         } else if (s < 140) {
             hr = null;
             speed = 2.60;
+        } else if (s >= TOUR) {
+            speed = 3.25;
         } else {
             speed = 0.0;
             state = Activity.TIMER_STATE_STOPPED;
