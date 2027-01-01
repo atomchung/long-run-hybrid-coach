@@ -281,6 +281,9 @@ def _summary(row, earlier, zone, ambiguous):
     )
     if _slot(row) in ambiguous:
         return dict(result, overlap_unresolved=True)
+    # Different sports can share the fallback label.
+    if row.get("sport") == "other":
+        return result
     current = _work(row["exercises"]) if row["kind"] == "strength" else None
     changes = []
     for other in earlier:

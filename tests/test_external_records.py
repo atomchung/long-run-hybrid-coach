@@ -175,6 +175,13 @@ class ExternalRecordsTests(OutputContractCase):
         rows = page["records"] + rest["external_records"]["records"]
         self.assertEqual(ids, [row["record_id"] for row in rows])
 
+    def test_unclassified_activities_need_not_be_the_same_sport(self):
+        for day in (1, 0):
+            self.save(dict(sample("activity", day), sport="other"))
+        page = self.checked("getCoachState")["external_records"]
+        self.assertEqual(2, len(page["records"]))
+        self.assertNotIn("previous", page["records"][0])
+
     def test_overlap_removes_both_sides_from_comparisons(self):
         earlier = self.save(sample(ago=2))
         self.save(sample(ago=1))
