@@ -65,6 +65,7 @@ class RunRecap {
     private var climb as Lang.Array;
     private var walk as Lang.Array;
     private var lastAscent = null;
+    private var climbKnown = true;
     // Closed laps and workout steps as [seconds, metres], and the open one.
     private var segments as Lang.Array = [];
     private var segSecs = 0;
@@ -86,6 +87,7 @@ class RunRecap {
         secs = 0;
         walked = 0;
         lastAscent = null;
+        climbKnown = true;
         segments = [];
         segSecs = 0;
         segMetres = 0.0;
@@ -111,7 +113,9 @@ class RunRecap {
         }
         var i = secs / width;
         secs += n;
-        if (ascent != null) {
+        if (ascent == null) {
+            if (secs > WARM_UP) { climbKnown = false; }
+        } else {
             if (lastAscent != null && ascent > lastAscent) {
                 climb[i] += ascent - lastAscent;
             }
@@ -157,6 +161,30 @@ class RunRecap {
         }
         segSecs = 0;
         segMetres = 0.0;
+    }
+
+    // Snapshot the watch totals before reset. Cadence is reported in cycles/min.
+    // A treadmill calibration made later at save cannot be known here.
+    function stopped(ms, metres, pulse, rpm, unit, indoor) {
+        if (secs == 0 && (ms == null || ms <= 0)) { return null; }
+        var elapsed = ms != null && ms > 0 ? ms : secs * 1000;
+        var distance = metres != null && metres >= 0 ? metres : null;
+        var detail = result();
+        if (indoor && detail != null) {
+            detail["verdict"] = null;
+            detail["advice"] = null;
+            detail["pace"] = null;
+        }
+        return {
+            "time" => RunMath.clock(elapsed),
+            "distance" => distance == null ? "--" : RunMath.distance(distance, unit),
+            "unit" => unit > 1000 ? "mi" : "km",
+            "average" => distance == null ? "--:--" : pace(distance * 1000.0 / elapsed),
+            "paceUnit" => paceUnit > 1000 ? "/mi" : "/km",
+            "hr" => pulse != null && pulse > 0 ? pulse.format("%d") : "--",
+            "spm" => rpm != null && rpm > 0 ? (rpm * 2).format("%d") : "--",
+            "indoor" => indoor, "detail" => detail
+        };
     }
 
     // The recap, or null while the run is too short to say anything:
@@ -235,7 +263,7 @@ class RunRecap {
         var slower = a[0] / b[0] - 1.0;
         var harder = (a[1] != null && b[1] != null) ? b[1] - a[1] : null;
         var gap = (sums[1][4] / sums[1][1] - sums[0][4] / sums[0][1]) * 1000;
-        var level = gap < CLIMB_GAP && gap > -CLIMB_GAP;
+        var level = climbKnown && gap < CLIMB_GAP && gap > -CLIMB_GAP;
         var verdict = STEADY;
         var advice = SAME_AGAIN;
         var pace = null;
@@ -252,7 +280,7 @@ class RunRecap {
         } else if (harder != null && harder >= HARDER_BPM) {
             verdict = HARDER_LATE;
             advice = level ? START_SLOWER : null;
-        } else if (harder == null) {
+        } else if (!climbKnown || harder == null) {
             advice = null;
         }
         return {"verdict" => verdict, "advice" => advice, "pace" => pace, "secs" => secs,

@@ -184,6 +184,15 @@ class LiveCoachField extends WatchUi.DataField {
     private var retrySince = null;
     private var sprites as Lang.Dictionary = {};
     private var recap as RunRecap;
+    private var indoor = false;
+    private var summaryMs = null;
+    private var summaryDistance = null;
+    private var meanHeart = null;
+    private var meanCadence = null;
+    private var stepMs = null;
+    private var stepMetres = null;
+    private var measuredMs = null;
+    private var measuredMetres = null;
     // What the page after the stop button shows (RunRecap.result) and since when, or null.
     private var stopped = null;
     private var stoppedAt = 0;
@@ -284,6 +293,8 @@ class LiveCoachField extends WatchUi.DataField {
         var ticks = clock();
         hr = info.currentHeartRate;
         speed = info.currentSpeed;
+        measuredMs = info.timerTime;
+        measuredMetres = info.elapsedDistance;
         timerMs = (info.timerTime == null) ? 0 : info.timerTime;
         metres = (info.elapsedDistance == null) ? 0.0 : info.elapsedDistance.toFloat();
         // A missing timer state keeps the last one: reading it as stopped would end the upload
@@ -299,8 +310,19 @@ class LiveCoachField extends WatchUi.DataField {
         walking = moving && cadence.walking(info.currentCadence);
         readSteps();
         smoothSpeed = !moving ? null : (smoothSpeed == null ? speed : smoothSpeed * 0.7 + speed * 0.3);
+        var profile = timer == Activity.TIMER_STATE_ON ? Activity.getProfileInfo() : null;
         if (timer == Activity.TIMER_STATE_ON) {
+            // Latch the profile even when it arrives late or disappears at save.
+            if (!indoor && indoorProfile(profile)) { indoor = true; }
             recap.add(1, speed, hr, info.currentCadence, walking, info.totalAscent);
+        }
+        // A stopped sample may arrive before the callback. Ignore zeroed reset totals.
+        if (timer != Activity.TIMER_STATE_OFF && (timer == Activity.TIMER_STATE_ON ||
+                (info.timerTime != null && info.timerTime > 0 && (summaryMs == null || info.timerTime >= summaryMs)))) {
+            if (info.timerTime != null) { summaryMs = info.timerTime; }
+            if (info.elapsedDistance != null) { summaryDistance = info.elapsedDistance; }
+            if (info.averageHeartRate != null) { meanHeart = info.averageHeartRate; }
+            if (info.averageCadence != null) { meanCadence = info.averageCadence; }
         }
         if (timer == Activity.TIMER_STATE_ON && !repeats && (fastStep() || fast(nextStep, null))) {
             repeats = true;
@@ -348,7 +370,11 @@ class LiveCoachField extends WatchUi.DataField {
                 ride.visit(leaving ? ride.level : passed % PLACES);
             }
         }
-        send(info, ticks);
+        send(info, ticks, profile);
+    }
+
+    function indoorProfile(profile) {
+        return profile != null && StepProgress.indoor(profile.subSport);
     }
 
     // The workout's current and next step, or nulls outside a workout. Garmin documents them as
@@ -413,7 +439,7 @@ class LiveCoachField extends WatchUi.DataField {
             pulse ? target[2].format("%.0f") : RunMath.pace(target[2], paceUnit));
     }
 
-    private function send(info as Activity.Info, ticks) as Void {
+    private function send(info as Activity.Info, ticks, profile) as Void {
         if (pairing == null) {
             link = LINK_BROKEN;
             return;
@@ -444,7 +470,6 @@ class LiveCoachField extends WatchUi.DataField {
             up.setExtra(totals(info));
             up.changeTo("paused", now, ticks);
         } else if (timer == Activity.TIMER_STATE_ON && allowRunning) {
-            var profile = Activity.getProfileInfo();
             if (profile != null && profile.sport == Activity.SPORT_RUNNING) {
                 up.setExtra(totals(info));
                 up.sample(now, ticks, info.currentHeartRate, info.currentCadence, info.currentSpeed);
@@ -608,9 +633,25 @@ class LiveCoachField extends WatchUi.DataField {
             Face.done(p);
         } else if (ticks < stampUntil) {
             Face.stamp(p);
+        } else if (timer == Activity.TIMER_STATE_ON && ticks >= cheerUntil && lines == null) {
+            var progress = stepProgress();
+            if (progress != null) { Face.progress(p, progress); }
         }
         dc.clearClip();
         drawLink(p);
+    }
+
+    function stepProgress() {
+        return progressFor(StepTarget.part(step), StepTarget.part(nextStep));
+    }
+
+    function progressFor(current, upcoming) {
+        if (current == null) { return null; }
+        var left = StepProgress.remaining(current.durationType, current.durationValue,
+            stepMs, measuredMs, stepMetres, measuredMetres, unit);
+        if (left == null) { return null; }
+        var following = upcoming == null ? null : StepProgress.label(upcoming.durationType, upcoming.durationValue, unit);
+        return [left, following];
     }
 
     // Whether the mascot is drawn in a level's form. On a tour it gets off to walk, to stand and
@@ -788,10 +829,14 @@ class LiveCoachField extends WatchUi.DataField {
 
     // Count Garmin notifications, not a guessed index into a training plan.
     function onWorkoutStarted() as Void {
+        stepMs = measuredMs == null ? 0 : measuredMs;
+        stepMetres = measuredMetres == null ? 0.0 : measuredMetres;
         completedSteps = 0;
     }
 
     function onWorkoutStepComplete() as Void {
+        stepMs = measuredMs;
+        stepMetres = measuredMetres;
         completedSteps += 1;
         recap.lap();
         var ticks = clock();
@@ -809,6 +854,8 @@ class LiveCoachField extends WatchUi.DataField {
     }
 
     function onTimerStart() as Void {
+        // Garmin also sends this when the field loads mid-run. Only workout
+        // start and step completion give us a countdown baseline.
         stopped = null;
         observedStart = Time.now().value();
         allowRunning = true;
@@ -822,7 +869,7 @@ class LiveCoachField extends WatchUi.DataField {
     // stays through saving, until the timer starts again.
     function onTimerStop() as Void {
         pause();
-        show(recap.result());
+        show(recap.stopped(summaryMs, summaryDistance, meanHeart, meanCadence, unit, indoor));
     }
 
     function show(result) as Void {
@@ -841,7 +888,16 @@ class LiveCoachField extends WatchUi.DataField {
     }
 
     function finish() as Void {
-        var result = recap.result();
+        var result = indoor ? null : recap.result();
+        indoor = false;
+        summaryMs = null;
+        summaryDistance = null;
+        meanHeart = null;
+        meanCadence = null;
+        stepMs = null;
+        stepMetres = null;
+        measuredMs = null;
+        measuredMetres = null;
         if (result != null) {
             RunLog.save(result, Time.now().value());
         }
