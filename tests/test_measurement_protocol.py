@@ -386,7 +386,7 @@ class DeclaringItAfterTheFirstPlanTests(GatewayTestCase):
         session = self.read(dt.datetime(2026, 8, 19, 1, 0, tzinfo=dt.timezone.utc))
 
         self.assertEqual(3, session["context"]["review_frame"]["cycle_day"])
-        self.assertEqual([], self.measurement_lines(session["unknowns"]))
+        self.assertEqual([], self.measurement_lines(session["context"]["unknowns"]))
 
     def test_past_the_first_week_the_read_says_the_measurement_is_undeclared(self):
         """The Monday the first weekly decision is taken from."""
@@ -398,8 +398,8 @@ class DeclaringItAfterTheFirstPlanTests(GatewayTestCase):
         self.assertEqual(8, context["review_frame"]["cycle_day"])
         self.assertIsNone(context["goal_context"]["measurement"])
         self.assertIsNone(context["measurement_evidence"])
-        line = self.measurement_lines(session["unknowns"])
-        self.assertEqual(1, len(line), session["unknowns"])
+        line = self.measurement_lines(session["context"]["unknowns"])
+        self.assertEqual(1, len(line), session["context"]["unknowns"])
         # What it has to carry: the gap, why the first plan did not close it, and the
         # boundary that decides which decision closes it now.
         self.assertIn("no reference session", line[0])
@@ -477,7 +477,7 @@ class DeclaringItAfterTheFirstPlanTests(GatewayTestCase):
         self.assertEqual(200, status, applied)
 
         after = self.read(WEEK_TWO_MONDAY)
-        self.assertEqual([], self.measurement_lines(after["unknowns"]))
+        self.assertEqual([], self.measurement_lines(after["context"]["unknowns"]))
         self.assertEqual(
             {
                 "reference_session_id": reference,
@@ -531,7 +531,7 @@ class DeclaringItAfterTheFirstPlanTests(GatewayTestCase):
         )
         self.assertEqual(200, status, applied)
         after = self.read(WEEK_TWO_MONDAY)
-        self.assertEqual([], self.measurement_lines(after["unknowns"]))
+        self.assertEqual([], self.measurement_lines(after["context"]["unknowns"]))
         self.assertEqual("2026-09-07", after["context"]["goal_context"]["measurement"]["measurement_week_start"])
 
 

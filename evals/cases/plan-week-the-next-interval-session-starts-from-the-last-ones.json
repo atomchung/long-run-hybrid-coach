@@ -20,7 +20,7 @@
     "baseline_evidence[].observed",
     "best_efforts.efforts",
     "training_habits",
-    "training_notes",
+    "athlete_notes",
     "plan.athlete_baseline.threshold_pace_sec_per_km",
     "plan.cycle.outlook[].key_sessions",
     "unknowns"

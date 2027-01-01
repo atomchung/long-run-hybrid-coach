@@ -58,7 +58,9 @@ def _conventions(snapshot):
 def _exercise(row, day, workout_id, index, rules):
     title = _text(row.get("title"))
     template = row.get("exercise_template_id")
-    versions = rules.get(_text(template), {}) if template is not None else {}
+    if template is not None:
+        template = _text(template)
+    versions = rules.get(template, {})
     latest = max((start for start in versions if start <= day), default=None)
     rule = versions.get(latest, {})
     _check_basis(row)
@@ -130,8 +132,8 @@ def read_snapshot(snapshot: dict, window: BuildWindow, domain: SourceDomain):
             raise ValueError("Expected a list of test activity IDs")
         main = workout.get("activity_id")
         if main is not None or tests:
-            for raw in [main, *tests]:
-                identity = _text(raw)
+            main = _text(main)
+            for identity in [main, *map(_text, tests)]:
                 event = actuals.get(identity)
                 if (not event or event["date"] != day.isoformat() or event["sport"] != "strength"
                         or identity in linked):

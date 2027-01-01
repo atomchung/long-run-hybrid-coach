@@ -24,7 +24,6 @@ from garmin_coach_loop.context_builder import (
     DEFAULT_SESSION_MINUTES,
     DEFAULT_SOURCE,
     DEFAULT_TIMEZONE,
-    RED_FLAG_FIELDS,
     BuildWindow,
     ContextBuildError,
     ContextRequest,
@@ -230,7 +229,7 @@ def _make_request(**overrides: Any) -> ContextRequest:
         "timezone_name": DEFAULT_TIMEZONE,
         "available_days": list(ALL_DAYS),
         "session_minutes": DEFAULT_SESSION_MINUTES,
-        "red_flags": {field: None for field in RED_FLAG_FIELDS},
+        "unfit_today": False,
         "leg_fatigue": "unknown",
         "soreness": "unknown",
         "schedule_changed": None,
@@ -547,7 +546,9 @@ class IntervalsSourceHappyPathTests(unittest.TestCase):
             self.assertIn("sleep_data_unavailable", context["unknowns"])
             self.assertIn("hrv_data_unavailable", context["unknowns"])
             self.assertIn("resting_hr_unavailable", context["unknowns"])
-            self.assertIn("red_flags_not_confirmed", context["unknowns"])
+            # Nothing said today is not an unknown to fill in: it leaves today unlimited.
+            self.assertFalse(any("red_flag" in item for item in context["unknowns"]))
+            self.assertIs(False, context["constraints"]["unfit_today"])
             self.assertIn("fixture-manual-note", context["unknowns"])
             self.assertNotIn("intervals_source_failed", context["unknowns"])
 

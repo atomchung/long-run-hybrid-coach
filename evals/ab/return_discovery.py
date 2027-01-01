@@ -130,9 +130,9 @@ def session(arm):
             week.update(intent="依近期表現調整快段", key_sessions=["一堂快課", "兩次力量訓練"],
                         relation_to_primary="恢復可持續的快跑")
         client.seed_owner(TOKEN_A, plan=plan)
-        client.tool("recordSubjectiveState", {
+        client.tool("recordAthleteNote", {
             "timezone": "UTC", "date": "2026-08-16",
-            "note": "6/8 起出差停跑，七月底恢復。出差前原排六趟各三分鐘。最近一堂" + EFFORT + RECOVERY,
+            "statement": "6/8 起出差停跑，七月底恢復。出差前原排六趟各三分鐘。最近一堂" + EFFORT + RECOVERY,
         })
         client.fake.activities = []
         _add_run(client.fake, "2026-08-10", "i93002", 100, 280)

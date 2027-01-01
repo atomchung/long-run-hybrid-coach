@@ -1,19 +1,26 @@
-<!-- Sprites from the running field design: body box x=72 y=285 w=159 h=136, ride box x=24 y=294 w=256 h=146, in the 454 design space. -->
+<!-- Drawn by render_sprites.cjs and shown at 0.72 of its size: 159 x 136 (body) and 256 x 146 (speed forms) become
+     114 x 98 and 184 x 105 of the 454 design space, placed by Face.SPRITE_X and Face.RIDE_X. -->
 <drawables>
-    <bitmap id="RunP0" filename="sprites/run_p0.png" scaleX="35.02%" scaleRelativeTo="screen"/>
-    <bitmap id="RunP1" filename="sprites/run_p1.png" scaleX="35.02%" scaleRelativeTo="screen"/>
-    <bitmap id="RunP2" filename="sprites/run_p2.png" scaleX="35.02%" scaleRelativeTo="screen"/>
-    <bitmap id="RunP3" filename="sprites/run_p3.png" scaleX="35.02%" scaleRelativeTo="screen"/>
-    <bitmap id="Cheer" filename="sprites/cheer.png" scaleX="35.02%" scaleRelativeTo="screen"/>
-    <bitmap id="Walk0" filename="sprites/walk_0.png" scaleX="35.02%" scaleRelativeTo="screen"/>
-    <bitmap id="Walk1" filename="sprites/walk_1.png" scaleX="35.02%" scaleRelativeTo="screen"/>
-    <bitmap id="Sit" filename="sprites/sit.png" scaleX="35.02%" scaleRelativeTo="screen"/>
-    <bitmap id="Stand" filename="sprites/stand.png" scaleX="35.02%" scaleRelativeTo="screen"/>
-    <bitmap id="Scooter0" filename="sprites/scooter_0.png" scaleX="56.39%" scaleRelativeTo="screen"/>
-    <bitmap id="Scooter1" filename="sprites/scooter_1.png" scaleX="56.39%" scaleRelativeTo="screen"/>
-    <bitmap id="Boxcar0" filename="sprites/boxcar_0.png" scaleX="56.39%" scaleRelativeTo="screen"/>
-    <bitmap id="Boxcar1" filename="sprites/boxcar_1.png" scaleX="56.39%" scaleRelativeTo="screen"/>
-    <bitmap id="Cape0" filename="sprites/cape_0.png" scaleX="56.39%" scaleRelativeTo="screen"/>
-    <bitmap id="Cape1" filename="sprites/cape_1.png" scaleX="56.39%" scaleRelativeTo="screen"/>
-    <bitmap id="Pines" filename="sprites/pines.png" scaleX="101.10%" scaleRelativeTo="screen"/>
+    <bitmap id="RunP0" filename="sprites/run_p0.png" scaleX="25.21%" scaleRelativeTo="screen"/>
+    <bitmap id="RunP1" filename="sprites/run_p1.png" scaleX="25.21%" scaleRelativeTo="screen"/>
+    <bitmap id="RunP2" filename="sprites/run_p2.png" scaleX="25.21%" scaleRelativeTo="screen"/>
+    <bitmap id="RunP3" filename="sprites/run_p3.png" scaleX="25.21%" scaleRelativeTo="screen"/>
+    <bitmap id="Cheer" filename="sprites/cheer.png" scaleX="25.21%" scaleRelativeTo="screen"/>
+    <bitmap id="Walk0" filename="sprites/walk_0.png" scaleX="25.21%" scaleRelativeTo="screen"/>
+    <bitmap id="Walk1" filename="sprites/walk_1.png" scaleX="25.21%" scaleRelativeTo="screen"/>
+    <bitmap id="Sit" filename="sprites/sit.png" scaleX="25.21%" scaleRelativeTo="screen"/>
+    <bitmap id="Stand" filename="sprites/stand.png" scaleX="25.21%" scaleRelativeTo="screen"/>
+    <bitmap id="Scooter0" filename="sprites/scooter_0.png" scaleX="40.60%" scaleRelativeTo="screen"/>
+    <bitmap id="Scooter1" filename="sprites/scooter_1.png" scaleX="40.60%" scaleRelativeTo="screen"/>
+    <bitmap id="Boxcar0" filename="sprites/boxcar_0.png" scaleX="40.60%" scaleRelativeTo="screen"/>
+    <bitmap id="Boxcar1" filename="sprites/boxcar_1.png" scaleX="40.60%" scaleRelativeTo="screen"/>
+    <bitmap id="Cape0" filename="sprites/cape_0.png" scaleX="40.60%" scaleRelativeTo="screen"/>
+    <bitmap id="Cape1" filename="sprites/cape_1.png" scaleX="40.60%" scaleRelativeTo="screen"/>
+    <!-- The recap page's smaller set, from the same files. -->
+    <bitmap id="TinyRun0" filename="sprites/run_p0.png" scaleX="22.41%" scaleRelativeTo="screen"/>
+    <bitmap id="TinyRun1" filename="sprites/run_p1.png" scaleX="22.41%" scaleRelativeTo="screen"/>
+    <bitmap id="TinyWalk0" filename="sprites/walk_0.png" scaleX="22.41%" scaleRelativeTo="screen"/>
+    <bitmap id="TinyWalk1" filename="sprites/walk_1.png" scaleX="22.41%" scaleRelativeTo="screen"/>
+    <bitmap id="TinySit" filename="sprites/sit.png" scaleX="22.41%" scaleRelativeTo="screen"/>
+    <bitmap id="TinyCheer" filename="sprites/cheer.png" scaleX="22.41%" scaleRelativeTo="screen"/>
 </drawables>

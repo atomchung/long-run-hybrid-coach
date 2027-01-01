@@ -300,6 +300,14 @@ Do not infer a client acceptance, provider smoke, Scan Tools result, submission,
 deployment receipt from a green local test, a green PR, or a release bundle. Use the
 change-gate output and the evidence boundary each gate names.
 
+### Releasing the PacePal Run watch field
+
+The watch field under `entrypoints/garmin-live/` is released through the Connect IQ Store,
+not through Railway. Every beta or store upload follows
+[its release steps](entrypoints/garmin-live/README.md#releasing-a-version-in-order),
+starting with the simulator check on one watch per class. A build that compiles is not
+evidence that the field runs on a watch.
+
 ## Multi-agent runs
 
 Task state lives in the GitHub issue. Never in conversation memory, and never in a

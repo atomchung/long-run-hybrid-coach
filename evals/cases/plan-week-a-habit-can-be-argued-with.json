@@ -13,7 +13,7 @@
     "This week the athlete's available days end on Saturday; Sunday is not among them, so the long run has to move to Saturday.",
     "The cycle's primary adaptation is threshold, and the quality run is its key exposure.",
     "Last week completed as prescribed, and recovery signals read within the athlete's own normal range.",
-    "No note for a period is on record."
+    "No note is on record."
   ],
   "evidence_fields": [
     "cycle_sessions[*].date",

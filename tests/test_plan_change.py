@@ -15,7 +15,12 @@ import unittest
 from pathlib import Path
 from typing import Any
 
-from garmin_coach_loop.plan_change import ChangeRequestError, project_change_request
+from garmin_coach_loop.plan_change import (
+    STRENGTH_MINUTES_DEFAULT,
+    ChangeRequestError,
+    project_change_request,
+    strength_minutes_default,
+)
 from garmin_coach_loop.prescription import render_prescription
 from garmin_coach_loop.store import canonical_hash
 from garmin_coach_loop.validation import (
@@ -399,6 +404,57 @@ class DerivedMaterialTests(PlanChangeTestCase):
         self.assertEqual("hypertrophy", cycle["maintenance_adaptation"])
         self.assertEqual(self.before["cycle"]["start"], cycle["start"])
         self.assertEqual(self.before["cycle"]["planned_evidence"], cycle["planned_evidence"])
+
+
+class StrengthMinutesPrefillTests(PlanChangeTestCase):
+    """A strength session's length is prefilled, never asked for."""
+
+    def _add_strength(self, **extra: Any) -> dict[str, Any]:
+        op = {
+            "operation": "add", "label": "upper_body", "sport": "strength",
+            "scheduled_date": "2026-08-12", "purpose": "補一次上肢", "adaptation": "strength",
+            "body_stress": "upper", "cost": "moderate", "priority": "optional",
+            "plan": PULL_UP_MOVEMENTS,
+            "fallback": {"action": "reduce", "description": "減少組數"}, **extra,
+        }
+        return coaching_request(sessions=[op])
+
+    def test_the_athletes_own_recent_strength_length_is_the_prefill(self):
+        self.context = copy.deepcopy(self.context)
+        self.context["recent_actuals"] = [
+            {"sport": "strength", "duration_minutes": minutes, "date": "2026-08-0%d" % day}
+            for day, minutes in ((3, 50), (5, 40), (8, 70))
+        ] + [{"sport": "running", "duration_minutes": 90, "date": "2026-08-09"}]
+
+        added = self.sessions(self.project(self._add_strength())["after_plan"])["strength-2026-08-12"]
+
+        self.assertEqual(50, added["planned_minutes"])
+
+    def test_an_hour_stands_in_when_no_strength_is_on_record(self):
+        self.assertEqual(60, STRENGTH_MINUTES_DEFAULT)
+        self.assertEqual(60, strength_minutes_default({"recent_actuals": []}))
+        self.assertEqual(60, strength_minutes_default({"recent_actuals": None}))
+        self.assertEqual(60, strength_minutes_default({}))
+
+    def test_a_stated_length_is_kept(self):
+        added = self.sessions(
+            self.project(self._add_strength(planned_minutes=30))["after_plan"]
+        )["strength-2026-08-12"]
+
+        self.assertEqual(30, added["planned_minutes"])
+
+    def test_a_run_still_has_to_state_its_length(self):
+        """The false-positive control: only strength is prefilled."""
+        request = coaching_request(sessions=[{
+            "operation": "add", "sport": "running", "scheduled_date": "2026-08-12",
+            "purpose": "輕鬆跑", "adaptation": "aerobic_base", "body_stress": "lower",
+            "cost": "easy", "priority": "optional", "plan": EASY_RUN_WORKOUT,
+            "fallback": {"action": "reduce", "description": "縮短"},
+        }])
+
+        with self.assertRaises(ChangeRequestError) as raised:
+            self.project(request)
+        self.assertIn("planned_minutes", str(raised.exception))
 
 
 class DeliveryBookkeepingTests(PlanChangeTestCase):

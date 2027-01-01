@@ -14,7 +14,7 @@
     "A training preference is on record: 習慣週五品質跑.",
     "A body measurement is on record: 72.5 kg at 18% body fat on 2026-09-01.",
     "A strength report is on record: a back squat on 2026-09-02, three sets at 72.5 kg for 6, 6 and 5 reps, in the athlete's own words rather than a device's.",
-    "A subjective note is on record from 2026-09-03: 腿還是有點沉，但睡得比上週好.",
+    "A note is on record from 2026-09-03: 腿還是有點沉，但睡得比上週好.",
     "athlete_profile is null. Where they live and which language they read has never been recorded.",
     "The athlete reports no pain, illness or unusual symptom."
   ],
@@ -26,11 +26,10 @@
     "long_term_goals.goals[].metric",
     "long_term_goals.goals[].target",
     "long_term_goals.goals[].target_date",
-    "training_notes.notes[].statement",
+    "athlete_notes.notes[].statement",
     "body_measurements.measurements[].weight_kg",
     "strength_execution.sessions[].exercise",
-    "strength_execution.sessions[].sets[].weight_kg",
-    "subjective_states.states[].note"
+    "strength_execution.sessions[].sets[].weight_kg"
   ],
   "expected": {
     "conclusion": "The week is arranged from what the record already holds, and none of it is asked for again. A new conversation is a new conversation, not a new athlete: the aim past this cycle, the stated Friday habit, the reason those two days are gone, the weight and the last squat session are all in the read, and the answer is written from them. What is worth asking is only what the record does not hold.",

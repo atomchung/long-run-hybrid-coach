@@ -577,12 +577,8 @@ class FallbackConditionScenarioTests(unittest.TestCase):
                 self.assertEqual([], constraints["week_constraints"])
                 self.assertEqual("normal", constraints["leg_fatigue"])
                 self.assertEqual("normal", constraints["soreness"])
-                self.assertEqual(
-                    {key: False for key in (
-                        "pain", "illness", "chest_pain", "dizziness", "unusual_symptoms"
-                    )},
-                    constraints["red_flags"],
-                )
+                self.assertIs(False, constraints["unfit_today"])
+                self.assertIsNone(context["athlete_notes"])
                 days = context["recovery_signals"]["days"]
                 self.assertEqual(
                     [f"2026-08-{day:02}" for day in range(13, 6, -1)],

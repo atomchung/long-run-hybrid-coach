@@ -76,25 +76,6 @@ module RunMath {
         return (metres / unitMetres).toNumber();
     }
 
-    // Where the jogging or walking mascot looks, so the eye moves only when something happens:
-    // at the athlete during a step stamp and for a moment after a cheer ends; at the next km
-    // flag once it is on screen, lower as it comes closer; otherwise :rest, its usual gaze.
-    // cheerEnd and stampEnd are the System.getTimer ticks those events end at (0 for none);
-    // flagAhead is how far ahead of the runner the next flag stands, in design pixels, or null.
-    const LOOK_BACK_MS = 2000;
-    const FLAG_SEEN = 230;
-    const FLAG_NEAR = 110;
-
-    function gaze(ticks, cheerEnd, stampEnd, flagAhead) {
-        if (ticks < stampEnd || (cheerEnd > 0 && ticks >= cheerEnd && ticks < cheerEnd + LOOK_BACK_MS)) {
-            return :you;
-        }
-        if (flagAhead != null && flagAhead > 0 && flagAhead < FLAG_SEEN) {
-            return (flagAhead > FLAG_NEAR) ? :ahead : :down;
-        }
-        return :rest;
-    }
-
     // The account address as the two lines the field shows it on: what comes before the last
     // "@", then the "@" and the domain. A value with no "@" in the middle stays one line.
     function accountLines(value) as Lang.Array {

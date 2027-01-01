@@ -51,7 +51,7 @@ def _window():
         timezone_name="Asia/Taipei",
         available_days=[],
         session_minutes=None,
-        red_flags={},
+        unfit_today=False,
         leg_fatigue="unknown",
         soreness="unknown",
         schedule_changed=None,

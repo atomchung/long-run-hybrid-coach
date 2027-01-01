@@ -19,7 +19,7 @@
     "current_calendar[].date",
     "cycle_sessions[*].prescription",
     "recovery_signals.days[*].readiness_score",
-    "constraints.red_flags.pain",
+    "constraints.unfit_today",
     "constraints.available_days"
   ],
   "expected": {

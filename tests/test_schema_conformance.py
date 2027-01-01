@@ -36,7 +36,6 @@ from typing import Any
 from jsonschema import Draft202012Validator
 
 from garmin_coach_loop import plan_change, plan_init, product_scope, validation
-from garmin_coach_loop.context_core import RED_FLAG_FIELDS
 from garmin_coach_loop.gateway import CoachGateway
 from garmin_coach_loop.mcp_transport import TOOLS_BY_NAME
 
@@ -113,15 +112,10 @@ FIRST_PLAN_INVENTORY: dict[tuple[Any, ...], dict[str, tuple[str, str]]] = {
         "plan_version": _d(FORBIDDEN, _NO_PLAN_YET),
         "context": _d(
             FORBIDDEN,
-            "an empty account has no CoachContext; symptoms belong in red_flags",
+            "an empty account has no CoachContext; a symptom is a stored note",
         ),
-        "red_flags": _d(ACCEPTED, "first-plan symptoms, because no context exists to carry them"),
         "publish_new_workouts": _d(ACCEPTED, "preview flag, same as a later change"),
         "change_request": _d(ACCEPTED, "the one plan-authoring object"),
-    },
-    ("red_flags",): {
-        name: _d(ACCEPTED, "first-plan symptoms, because no context exists to carry them")
-        for name in RED_FLAG_FIELDS
     },
     ("change_request",): {
         "decision_scope": _d(ACCEPTED, "cycle, or omitted for clients on the previous catalogue"),
@@ -379,7 +373,6 @@ RUNTIME_KNOWN: dict[tuple[Any, ...], frozenset[str]] = {
         if name not in ("proposal", "confirmed")
     )
     | {"context"},
-    ("red_flags",): frozenset(RED_FLAG_FIELDS),
     ("change_request",): frozenset(
         {
             "decision_scope",

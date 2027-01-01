@@ -145,7 +145,7 @@ class TwoClientsOneAthleteTests(HostedFlowTestCase):
         self.assertEqual(1, len(self.owner_directories()))
 
         for connection in (first, second):
-            refused, payload = connection.call_tool("startCoachSession", {"all_clear": True})
+            refused, payload = connection.call_tool("startCoachSession", {})
             self.assertFalse(refused, payload)
             self.assertEqual(plan["plan_id"], payload["plan_state"]["plan_id"])
             self.assertEqual(1, payload["plan_state"]["plan_version"])
@@ -163,7 +163,7 @@ class TwoClientsOneAthleteTests(HostedFlowTestCase):
         # is checked against (issue #358) and the one it no longer has to carry back
         # (issue #239). Both calls go through the hosted transport, so this is also the
         # proof that a real client's decision pair works without resending the evidence.
-        refused, session = first.call_tool("startCoachSession", {"all_clear": True})
+        refused, session = first.call_tool("startCoachSession", {})
         self.assertFalse(refused, session)
         shared = {
             "plan_id": plan["plan_id"],
@@ -181,7 +181,7 @@ class TwoClientsOneAthleteTests(HostedFlowTestCase):
         self.assertEqual(2, applied["plan_version"])
 
         # The other client, in what is a brand-new conversation as far as it is concerned.
-        refused, payload = second.call_tool("startCoachSession", {"all_clear": True})
+        refused, payload = second.call_tool("startCoachSession", {})
         self.assertFalse(refused, payload)
         self.assertEqual(2, payload["plan_state"]["plan_version"])
         self.assertEqual(plan["plan_id"], payload["plan_state"]["plan_id"])
@@ -200,7 +200,7 @@ class TwoClientsOneAthleteTests(HostedFlowTestCase):
 
         self.assertEqual(before, self.owner_directories())
         for connection in (first, second):
-            refused, payload = connection.call_tool("startCoachSession", {"all_clear": True})
+            refused, payload = connection.call_tool("startCoachSession", {})
             self.assertFalse(refused, payload)
             self.assertEqual(1, payload["plan_state"]["plan_version"])
 
@@ -235,13 +235,13 @@ class TwoAthletesStayIsolatedTests(HostedFlowTestCase):
         mine = self.connect_as(provider_token=TOKEN_A, athlete_id="i1")
         theirs = self.connect_as(provider_token=TOKEN_B, athlete_id="i2")
 
-        refused, payload = mine.call_tool("startCoachSession", {"all_clear": True})
+        refused, payload = mine.call_tool("startCoachSession", {})
         self.assertFalse(refused, payload)
         self.assertEqual(plan["plan_id"], payload["plan_state"]["plan_id"])
 
         # The second athlete has never planned anything. What they must not get is the
         # first athlete's plan, and what they must not be told is that one exists.
-        refused, other = theirs.call_tool("startCoachSession", {"all_clear": True})
+        refused, other = theirs.call_tool("startCoachSession", {})
         self.assertFalse(refused, other)
         self.assertEqual("no_plan_state", other["status"])
         self.assertFalse(other["plan_state"]["present"])
@@ -307,7 +307,7 @@ class LocalClientReachesTheGatewayTests(HostedFlowTestCase):
         )
         self.assertIn("startCoachSession", {tool["name"] for tool in tools})
 
-        refused, payload = connection.call_tool("startCoachSession", {"all_clear": True})
+        refused, payload = connection.call_tool("startCoachSession", {})
         self.assertFalse(refused, payload)
         self.assertEqual(plan["plan_id"], payload["plan_state"]["plan_id"])
         # What Intervals saw is the athlete's own token; what this client holds is not it.
@@ -320,7 +320,7 @@ class LocalClientReachesTheGatewayTests(HostedFlowTestCase):
             publishable_plan(),
         )
         connection = self.connect_as(provider_token=TOKEN_A)
-        connection.call_tool("startCoachSession", {"all_clear": True})
+        connection.call_tool("startCoachSession", {})
 
         written = "\n".join(
             path.read_text(encoding="utf-8", errors="replace")
@@ -494,7 +494,7 @@ class McpLifecycleTests(HostedFlowTestCase):
         # captured the spy as its transport when it was constructed, so it keeps
         # recording into the same list without needing the patch reapplied.
         calls.clear()
-        refused, payload = connection.call_tool("startCoachSession", {"all_clear": True})
+        refused, payload = connection.call_tool("startCoachSession", {})
         self.assertFalse(refused, payload)
         self.assertEqual(["tools/call"], [call["rpc_method"] for call in calls])
 
@@ -671,7 +671,7 @@ class AuthorizationBoundaryTests(HostedFlowTestCase):
         first = self.connect_as(provider_token=TOKEN_A)
         second = self.connect_as(provider_token=TOKEN_B)
         for connection in (first, second):
-            self.assertFalse(connection.call_tool("startCoachSession", {"all_clear": True})[0])
+            self.assertFalse(connection.call_tool("startCoachSession", {})[0])
 
         removed = revoke_owner_connections(
             self.identity_db, owner_id, now=int(self.now.timestamp())
@@ -683,13 +683,13 @@ class AuthorizationBoundaryTests(HostedFlowTestCase):
         # nothing to resolve it to.
         for connection in (first, second):
             with self.assertRaises(HostedEntryError):
-                connection.call_tool("startCoachSession", {"all_clear": True})
+                connection.call_tool("startCoachSession", {})
 
         # The plan is untouched, and signing in again lands on the same owner and store.
         self.assertEqual(1, read_current_plan(self.owner_dir(owner_id))["current_version"])
         self.now += dt.timedelta(seconds=1)
         again = self.connect_as(provider_token=TOKEN_A)
-        refused, payload = again.call_tool("startCoachSession", {"all_clear": True})
+        refused, payload = again.call_tool("startCoachSession", {})
         self.assertFalse(refused, payload)
         self.assertEqual(plan["plan_id"], payload["plan_state"]["plan_id"])
         self.assertEqual(
@@ -723,10 +723,10 @@ class AuthorizationBoundaryTests(HostedFlowTestCase):
             )
         )
 
-        refused, payload = fresh.call_tool("startCoachSession", {"all_clear": True})
+        refused, payload = fresh.call_tool("startCoachSession", {})
         self.assertFalse(refused, payload)
         with self.assertRaises(HostedEntryError):
-            leaked.call_tool("startCoachSession", {"all_clear": True})
+            leaked.call_tool("startCoachSession", {})
 
 
 # --------------------------------------------------------------------------------------
@@ -779,8 +779,8 @@ class RevocationEpochTests(HostedFlowTestCase):
         after = self.connect_as(provider_token=TOKEN_A)
 
         with self.assertRaises(HostedEntryError):
-            before.call_tool("startCoachSession", {"all_clear": True})
-        refused, payload = after.call_tool("startCoachSession", {"all_clear": True})
+            before.call_tool("startCoachSession", {})
+        refused, payload = after.call_tool("startCoachSession", {})
         self.assertFalse(refused, payload)
 
     def test_an_envelope_without_the_claim_keeps_the_iat_only_behavior(self):
@@ -864,7 +864,6 @@ class HostedNeverFallsBackToThisMachineTests(HostedFlowTestCase):
             refused, payload = connection.call_tool(
                 "startCoachSession",
                 {
-                    "all_clear": True,
                     "read": "all",
                     "recovery_signals": recovery_signals_upload(),
                 },

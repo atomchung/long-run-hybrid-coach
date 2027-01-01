@@ -1,5 +1,6 @@
 import Toybox.Graphics;
 import Toybox.Lang;
+import Toybox.Math;
 import Toybox.WatchUi;
 
 // Colours of the running field. Coral and cream carry the numbers and the mascot; gold only
@@ -129,42 +130,16 @@ class Painter {
 }
 
 module Face {
-    const GROUND = 410;
-    const RUN_X = 186;
+    const GROUND = 386;
+    const RUN_X = 144;
     // Design pixels the ground scrolls per metre run.
     const PX_PER_M = 20.0;
     // Where the sprite box sits in the design space (from the sprite generator).
-    const SPRITE_X = 72;
-    const SPRITE_Y = 285;
-
-    // The pupil for a sprite drawn with an empty eye (SpriteEyes). left and top: the sprite's
-    // top-left corner on screen; k: screen pixels per design pixel; eye: [x, y] from
-    // SpriteEyes; look: :scenery (up and ahead), :level, :ahead, :down or :you. Offsets are the
-    // design's, in the sprite's 0.68 scale, and keep the pupil inside the 15-pixel eye.
-    function pupil(dc as Graphics.Dc, left, top, k, eye as Lang.Array, look) as Void {
-        var dx = 6.8;
-        var dy = -4.8;
-        if (look == :level) {
-            dx = 5.4;
-            dy = 0.7;
-        } else if (look == :ahead) {
-            dx = 7.5;
-            dy = 0.0;
-        } else if (look == :down) {
-            dx = 6.8;
-            dy = 4.8;
-        } else if (look == :you) {
-            dx = 0.0;
-            dy = 1.4;
-        }
-        var cx = left + (eye[0] + dx) * k;
-        var cy = top + (eye[1] + dy) * k;
-        dc.setColor(Ink.BLACK, Graphics.COLOR_TRANSPARENT);
-        dc.fillCircle(cx.toNumber(), cy.toNumber(), (7.1 * k + 0.5).toNumber());
-        var shine = (1.8 * k + 0.5).toNumber();
-        dc.setColor(Ink.CREAM, Graphics.COLOR_TRANSPARENT);
-        dc.fillCircle((cx + 2.0 * k).toNumber(), (cy - 2.7 * k).toNumber(), shine < 1 ? 1 : shine);
-    }
+    const SPRITE_X = 62;
+    const SPRITE_Y = 298;
+    // Where the speed forms' own box sits.
+    const RIDE_X = 54;
+    const RIDE_Y = 304;
 
     // The heart-rate zone across the top of the dial: five segments, the current one lit
     // and thicker. No zone (no heart rate, or zones unavailable) leaves all five dim.
@@ -177,6 +152,31 @@ module Face {
             var start = 150 - i * 24 - 1.5;
             p.dc.drawArc(p.x(227), p.y(227), r, Graphics.ARC_CLOCKWISE, start, start - 21);
         }
+    }
+
+    // The same arc for a workout step with a range: the target is the middle third in green,
+    // too easy to its left in blue, too hard to its right in red; the third the athlete is in
+    // is lit, with a cream mark at the reading. low and high are the range's ends as text.
+    function target(p as Painter, at, low, high) as Void {
+        var r = p.len(212);
+        var colours = [1, 2, 4];
+        var here = at == null ? null : (at < 1.0 / 3 ? 0 : (at > 2.0 / 3 ? 2 : 1));
+        for (var i = 0; i < 3; i += 1) {
+            var lit = here != null && here == i;
+            p.dc.setPenWidth(p.len(lit ? 16 : 10));
+            p.dc.setColor(lit ? Ink.ZONE[colours[i]] : Ink.ZONE_DIM[colours[i]], Graphics.COLOR_TRANSPARENT);
+            var start = 150 - i * 40 - 1.5;
+            p.dc.drawArc(p.x(227), p.y(227), r, Graphics.ARC_CLOCKWISE, start, start - 37);
+        }
+        if (at != null) {
+            var angle = Math.toRadians(150 - 120 * at);
+            var x = 227 + 212 * Math.cos(angle);
+            var y = 227 - 212 * Math.sin(angle);
+            p.disc(x, y, 14, Ink.BLACK);
+            p.disc(x, y, 10, Ink.CREAM);
+        }
+        p.text(166, 57, Graphics.FONT_XTINY, low, Ink.DIM);
+        p.text(288, 57, Graphics.FONT_XTINY, high, Ink.DIM);
     }
 
     function heart(p as Painter, cx, cy, s) as Void {
@@ -231,6 +231,9 @@ module Face {
     // each at most ROW_WIDTH wide, which leaves 7 units between every number and a rule. Time
     // has the widest cell, because h:mm:ss is the longest value the row shows.
     const ROW_RULES = [147, 307];
+    // Nothing is smaller than the smallest system font, whose h:mm:ss in Chinese needs more room.
+    // Pace and distance at their full ROW_WIDTH still keep 4 units off these.
+    const ROW_RULES_SYSTEM = [144, 310];
     const ROW_X = [80, 227, 374];
     const ROW_WIDTH = [120, 146, 120];
     const ROW_Y = 259;
@@ -245,8 +248,13 @@ module Face {
 
     var vectors = {};
 
-    // The watch's face at size pixels tall, or null where this watch does not have it.
+    // The watch's face at size pixels tall, or null where this watch does not have it. Watches
+    // without vector fonts lack the call itself, and calling it there ends the app: a missing
+    // symbol is an error that try/catch does not catch.
     function vector(face as Lang.String, size as Lang.Number) {
+        if (!(Graphics has :getVectorFont)) {
+            return null;
+        }
         var key = face + size;
         var font = vectors.get(key);
         if (font == null) {
@@ -299,11 +307,16 @@ module Face {
         return p.fitAll(values, ROW_FONTS, ROW_WIDTH);
     }
 
+    function rowRules() {
+        return (Graphics has :getVectorFont) ? ROW_RULES : ROW_RULES_SYSTEM;
+    }
+
     // Heart rate large on top, pace | time | distance under icons, the lane below.
     function numbers(p as Painter, hr, pace, time, dist) as Void {
         heartRate(p, hr);
-        p.line(ROW_RULES[0], RULE_TOP + 10, ROW_RULES[0], 288);
-        p.line(ROW_RULES[1], RULE_TOP + 10, ROW_RULES[1], 288);
+        var rules = rowRules();
+        p.line(rules[0], RULE_TOP + 10, rules[0], 288);
+        p.line(rules[1], RULE_TOP + 10, rules[1], 288);
         shoe(p, ROW_X[0], ICON_Y, ICON_SCALE);
         stopwatch(p, ROW_X[1], ICON_Y, ICON_SCALE);
         pin(p, ROW_X[2], ICON_Y, ICON_SCALE);
@@ -346,9 +359,9 @@ module Face {
 
     // A whole-kilometre (or mile) flag at design x; gold once the runner has passed it.
     function flag(p as Painter, fx, n, reached) as Void {
-        var top = GROUND - 80;
+        var top = GROUND - 72;
         p.dc.setColor(reached ? Ink.CREAM : Ink.OFF, Graphics.COLOR_TRANSPARENT);
-        p.dc.fillRectangle(p.x(fx), p.y(top), p.len(4) < 2 ? 2 : p.len(4), p.len(80));
+        p.dc.fillRectangle(p.x(fx), p.y(top), p.len(4) < 2 ? 2 : p.len(4), p.len(72));
         var cloth = [[fx + 4, top], [fx + 44, top], [fx + 36, top + 13], [fx + 44, top + 26], [fx + 4, top + 26]];
         if (reached) {
             p.poly(cloth, Ink.GOLD);
@@ -356,6 +369,29 @@ module Face {
             p.outline(cloth, 2, Ink.DIM);
         }
         p.text(fx + 21, top + 13, Graphics.FONT_XTINY, n.format("%d"), reached ? Ink.BLACK : Ink.DIM);
+    }
+
+    // The right-hand lane is shared with the lap check. Down = left, right = next.
+    function progress(p as Painter, values) as Void {
+        var font = vector(ROW_FACE, p.len(40));
+        if (font == null) { font = Graphics.FONT_XTINY; }
+        var h = p.dc.getFontHeight(font);
+        var width = p.dc.getTextWidthInPixels(values[0], font);
+        if (h > p.len(82) || width > p.len(148)) { return; }
+        var both = width <= p.len(132) && values[1] != null && h <= p.len(42) && p.dc.getTextWidthInPixels(values[1], font) <= p.len(132);
+        var y = both ? 323 : 342;
+        p.box(220, 301, both ? 166 : 178, 86, Ink.BLACK);
+        p.pen(4, Ink.GOLD);
+        p.line(235, y - 10, 235, y + 8);
+        p.line(227, y, 235, y + 8);
+        p.line(243, y, 235, y + 8);
+        p.text(both ? 315 : 322, y, font, values[0], Ink.GOLD);
+        if (both) {
+            p.pen(4, Ink.CREAM);
+            p.line(231, 355, 240, 364);
+            p.line(240, 364, 231, 373);
+            p.text(310, 364, font, values[1], Ink.CREAM);
+        }
     }
 
     // One cream stamp for a completed workout step.
@@ -372,14 +408,14 @@ module Face {
         var colours = [Ink.GOLD, Ink.BLUE, Ink.CREAM, Ink.CORAL, Ink.GREEN];
         for (var i = 0; i < pieces.size(); i += 1) {
             var px = 306 + pieces[i][0];
-            var py = 360 + pieces[i][1];
+            var py = 350 + pieces[i][1];
             var d = (i % 2 == 0) ? 4 : -4;
             p.poly([[px - 3 + d, py - 6], [px + 3 + d, py - 6], [px + 3 - d, py + 6], [px - 3 - d, py + 6]], colours[i % colours.size()]);
         }
-        p.disc(306, 360, 30, Ink.GOLD);
+        p.disc(306, 350, 30, Ink.GOLD);
         p.pen(8, Ink.BLACK);
-        p.line(290, 360, 301, 371);
-        p.line(301, 371, 322, 346);
+        p.line(290, 350, 301, 361);
+        p.line(301, 361, 322, 336);
     }
 
     // A chain link, crossed out when the watch is not getting through to the Coach.
