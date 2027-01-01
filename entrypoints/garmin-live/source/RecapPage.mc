@@ -10,6 +10,15 @@ module RecapPage {
 
     // frame counts seconds since the stop; sprites is a method that loads a drawable.
     function draw(p as Painter, recap as RunRecap, result as Lang.Dictionary, frame, sprites as Lang.Method) as Void {
+        if (result["time"] != null) {
+            frame = frame % 15;
+            if (frame < 5 || result["detail"] == null) {
+                summary(p, result);
+                return;
+            }
+            frame -= 5;
+            result = result["detail"];
+        }
         if (frame > FRAMES) {
             frame = FRAMES;
         }
@@ -20,6 +29,31 @@ module RecapPage {
             walk(p, recap, result, frame, sprites);
         } else {
             steady(p, recap, result, frame, sprites);
+        }
+    }
+
+    function summary(p as Painter, data as Lang.Dictionary) as Void {
+        var title = word(data["indoor"] ? Rez.Strings.IndoorSummary : Rez.Strings.RunSummary);
+        p.text(227, 52, lineFont(p, [title], [255], 40), title, Ink.GOLD);
+        var time = data["time"];
+        var font = Face.vector(Face.ROW_FACE, p.len(76));
+        if (font == null || !p.fits([time], font, [315])) { font = lineFont(p, [time], [315], 72); }
+        p.text(227, 116, font, time, Ink.CREAM);
+        p.pen(2, Ink.LINE);
+        p.line(58, 163, 396, 163);
+        p.line(227, 182, 227, 372);
+        var labels = [data["unit"], data["paceUnit"], "bpm", "spm"];
+        var values = [data["distance"], data["average"], data["hr"], data["spm"]];
+        for (var i = 0; i < 4; i += 1) {
+            var x = i % 2 == 0 ? 139 : 315;
+            var y = i < 2 ? 210 : 321;
+            var colour = i == 2 ? Ink.CORAL : Ink.CREAM;
+            var face = Face.vector(Face.ROW_FACE, p.len(56));
+            if (face == null || !p.fits([values[i]], face, [155])) {
+                face = lineFont(p, [values[i]], [155], 54);
+            }
+            p.text(x, y, face, values[i], colour);
+            p.text(x, y + 48, lineFont(p, [labels[i]], [125], 36), labels[i], Ink.DIM);
         }
     }
 
@@ -64,6 +98,12 @@ module RecapPage {
             ? Lang.format(word(Rez.Strings.RepsTitle), [result["reps"].size(), minutes])
             : Lang.format(word(Rez.Strings.RunTitle), [minutes]);
         p.text(227, 44, lineFont(p, [title], [220], 34), title, Ink.DIM);
+        if (result["verdict"] == null) {
+            var label = word(result["reps"] != null ? Rez.Strings.RepPaces :
+                (result["walk"] != null ? Rez.Strings.RunWalk : Rez.Strings.Halves));
+            p.text(227, 112, lineFont(p, [label], [360], 60), label, Ink.CREAM);
+            return;
+        }
         var said = verdictText(result["verdict"]);
         var advice = adviceText(recap, result);
         if (advice == null) {
@@ -108,7 +148,8 @@ module RecapPage {
 
     // Pace, and heart rate when that is what changed, as lines the cyclops runs along.
     function steady(p as Painter, recap as RunRecap, result as Lang.Dictionary, frame, sprites) as Void {
-        var hard = result["verdict"] == RunRecap.HARDER_LATE;
+        var hard = result["verdict"] == RunRecap.HARDER_LATE ||
+            (result["verdict"] == null && result["a"][1] != null && result["b"][1] != null);
         var part = (frame + 1.0) / FRAMES;
         if (part > 1) {
             part = 1.0;

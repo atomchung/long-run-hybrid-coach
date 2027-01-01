@@ -35,4 +35,8 @@
     <string id="Ran">Ran</string>
     <string id="Walked">Walked</string>
     <string id="RunPaceLine">Run pace $1$</string>
+    <string id="RunSummary">Run summary</string>
+    <string id="IndoorSummary">Indoor run</string>
+    <string id="RepPaces">Rep paces</string>
+    <string id="Halves">First vs last half</string>
 </resources>

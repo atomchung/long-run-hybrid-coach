@@ -11,14 +11,14 @@ kept: [docs/ops/watch-run-recap.md](../../docs/ops/watch-run-recap.md).
 Add a one-field page separately in **Treadmill** or **Indoor Run** on the watch.
 Speed and distance come from the watch. Calibrating at save can change the final
 distance after the flags have already appeared. The field does not read belt incline.
-When the watch identifies either indoor profile, the field skips the stop recap
-and local RunLog entry for the entire activity, including intervals. Metrics,
+When the watch identifies either indoor profile, it shows measured splits, traces,
+rep paces or run/walk totals without a verdict, advice or a RunLog entry. Metrics,
 animation, Garmin recording and paired Coach uploads continue as usual.
 The Coach receives live estimates, not the later distance correction.
 
 ## What the field shows
 
-The activity page shows running measurements and graphics. Before the timer starts, its banner identifies the paired coach or shows pairing progress. After the stop button on an outdoor run it shows what the run looked like and, where the readings support it, one thing to do next time.
+The activity page shows running measurements and graphics. Before the timer starts, its banner identifies the paired coach or shows pairing progress. Press stop for a summary, even on a short run. Longer outdoor runs can also include coaching feedback.
 
 - **Top arc:** the heart-rate zone, in five colours from the athlete's own Garmin zones
   (`UserProfile.getHeartRateZones`, which is why the manifest asks for the `UserProfile`
@@ -84,7 +84,12 @@ The activity page shows running measurements and graphics. Before the timer star
 - **After the stop button:** the recap page (`RunRecap` decides, `RecapPage` draws), in the
   watch's language (Traditional Chinese or English). It uses this run's readings only: no
   phone, account, history or AI. Auto Pause does not open it, and starting the timer closes it.
-  - The first line is what the readings show, the second one thing to do next time. A verdict
+  - The first five seconds show timer time, distance, average pace, heart rate and
+    cadence in steps/min. Averages for pulse and cadence come from the watch. Pace
+    uses timer time divided by distance and follows the pace unit setting. Missing
+    values show dashes. When a comparison is available, it follows for ten seconds
+    and then the summary returns. Short runs keep the summary on screen.
+  - On the outdoor detail page the first line is what the readings show, the second one thing to do next time. A verdict
     whose next step does not follow from the same numbers has no second line.
   - **Reps** (three or more laps or workout steps at least 15% faster than both neighbours):
     each rep's pace; the first too fast, a fade at the end, faster as they went, even, or
@@ -95,9 +100,8 @@ The activity page shows running measurements and graphics. Before the timer star
     heart rate that did not come down is a fast start, unless the halves' climb differs by
     more than 10 m per kilometre; the same pace with a heart rate 7 bpm higher got harder.
     These thresholds are first settings and are not validated.
-  - A shorter run shows no recap.
   - Missing ascent during the comparison suppresses steady-run advice.
-  - Each finished run with a recap leaves one short record in the watch's storage (`RunLog`, the last 30),
+  - Each finished outdoor run with a detailed recap leaves one short record in the watch's storage (`RunLog`, the last 30),
     for a later version to compare with. It is not sent anywhere.
 - **Unreadable heart rate:** "--" and a dark arc.
 - **Smaller slots:** heart rate with a zone bar, and the mascot where it fits.
@@ -257,7 +261,7 @@ simulator meanwhile. The watch is drawn in the simulator's language (Settings > 
 and text widths differ between English and Chinese.
 
 To look at one screen while working on it, name the watch and the seconds of the demo
-(`demo/DemoField.mc` lists what happens when; the recap pages end at 146, 154, 162 and 170):
+(`demo/DemoField.mc` lists what happens when; see the indoor summary at 149, comparison at 156 and outdoor details at 146, 162 and 170):
 
 ```sh
 python3 -B check_devices.py --output-dir "$HOME/Library/Caches/CoachFieldBuilds/look" --device fr57047mm --shots 146,170

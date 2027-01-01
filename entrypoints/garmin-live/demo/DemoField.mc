@@ -7,7 +7,7 @@ import Toybox.System;
 // The timer passes the hour twenty seconds in, so both widths of the middle row show. The run
 // speeds up through every speed form and back down, with the median fixed and the windows
 // short (DemoRide) so all of it fits in the loop. Then the recap page after the stop button,
-// eight seconds for each of four made-up runs, and last a run without a workout, which goes
+// four made-up runs, and last a run without a workout, which goes
 // through the scenes a kilometre or mile at a time, fourteen seconds of each.
 //
 // With STOPS filled in (`build.py --demo --stops`) it hurries from one of those seconds to the
@@ -145,6 +145,9 @@ class DemoField extends LiveCoachField {
                 run.add(10, 1.5, 95, 56, false, 0.0);
             }
         }
+        if (which == 1) {
+            return run.stopped(3300000, 7310.0, 145, 84, lap, true);
+        }
         return run.result();
     }
 
@@ -195,8 +198,9 @@ class DemoField extends LiveCoachField {
         if (s >= TOUR && (s - TOUR) % 14 == 0) {
             metres = ((s - TOUR) / 14 + 1) * lap - 10.0;
         }
-        if (s >= 140 && s < TOUR && s % 8 == 4) {
-            show(madeUpRun((s - 140) / 8));
+        // Give the indoor example time for both totals and completed traces.
+        if (s == 140 || s == 147 || s == 157 || s == 164) {
+            show(madeUpRun(s == 140 ? 0 : (s == 147 ? 1 : (s == 157 ? 2 : 3))));
         }
         demoPairing.paired = s >= 5;
         var hr = 125 + s % 2;

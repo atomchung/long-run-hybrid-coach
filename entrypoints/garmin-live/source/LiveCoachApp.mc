@@ -185,6 +185,10 @@ class LiveCoachField extends WatchUi.DataField {
     private var sprites as Lang.Dictionary = {};
     private var recap as RunRecap;
     private var indoor = false;
+    private var summaryMs = null;
+    private var summaryDistance = null;
+    private var meanHeart = null;
+    private var meanCadence = null;
     private var stepMs = null;
     private var stepMetres = null;
     private var measuredMs = null;
@@ -310,9 +314,15 @@ class LiveCoachField extends WatchUi.DataField {
         if (timer == Activity.TIMER_STATE_ON) {
             // Latch the profile even when it arrives late or disappears at save.
             if (!indoor && indoorProfile(profile)) { indoor = true; }
-            if (!indoor) {
-                recap.add(1, speed, hr, info.currentCadence, walking, info.totalAscent);
-            }
+            recap.add(1, speed, hr, info.currentCadence, walking, info.totalAscent);
+        }
+        // A stopped sample may arrive before the callback. Ignore zeroed reset totals.
+        if (timer != Activity.TIMER_STATE_OFF && (timer == Activity.TIMER_STATE_ON ||
+                (info.timerTime != null && info.timerTime > 0 && (summaryMs == null || info.timerTime >= summaryMs)))) {
+            if (info.timerTime != null) { summaryMs = info.timerTime; }
+            if (info.elapsedDistance != null) { summaryDistance = info.elapsedDistance; }
+            if (info.averageHeartRate != null) { meanHeart = info.averageHeartRate; }
+            if (info.averageCadence != null) { meanCadence = info.averageCadence; }
         }
         if (timer == Activity.TIMER_STATE_ON && !repeats && (fastStep() || fast(nextStep, null))) {
             repeats = true;
@@ -861,7 +871,7 @@ class LiveCoachField extends WatchUi.DataField {
     // stays through saving, until the timer starts again.
     function onTimerStop() as Void {
         pause();
-        show(indoor ? null : recap.result());
+        show(recap.stopped(summaryMs, summaryDistance, meanHeart, meanCadence, unit, indoor));
     }
 
     function show(result) as Void {
@@ -882,6 +892,10 @@ class LiveCoachField extends WatchUi.DataField {
     function finish() as Void {
         var result = indoor ? null : recap.result();
         indoor = false;
+        summaryMs = null;
+        summaryDistance = null;
+        meanHeart = null;
+        meanCadence = null;
         stepMs = null;
         stepMetres = null;
         measuredMs = null;

@@ -99,7 +99,7 @@ function aRunThatTurnsIntoAWalkSaysSo(logger) {
 }
 
 (:test)
-function aShortRunHasNoRecap(logger) {
+function aShortRunHasNoDetailedComparison(logger) {
     var run = new RunRecap(1000.0);
     Test.assert(run.result() == null);
     hold(run, 12, 2.2, 130, 77);
@@ -211,7 +211,7 @@ class IndoorTestField extends PairedField {
 }
 
 (:test)
-function treadmillStopsWithoutRecapOrHistory(logger) {
+function treadmillShowsNumbersWithoutAdviceOrHistory(logger) {
     clearPhonePairing();
     Application.Storage.deleteValue(RunLog.KEY);
     var field = new IndoorTestField();
@@ -227,13 +227,17 @@ function treadmillStopsWithoutRecapOrHistory(logger) {
     }
     field.indoors = false;
     field.onTimerStop();
-    Test.assert(field.stoppedResult() == null);
+    var summary = field.stoppedResult();
+    Test.assert(summary["indoor"] && summary["time"].equals("16:39"));
+    var detail = summary["detail"];
+    Test.assert(detail["verdict"] == null && detail["advice"] == null && detail["pace"] == null);
+    Test.assert(detail["a"][1] < detail["b"][1] && detail["pulse"].size() > 0);
     field.onTimerReset();
     Test.assert(Application.Storage.getValue(RunLog.KEY) == null);
     field.onTimerStart();
     for (var j = 0; j < 800; j += 1) { second(field, Activity.TIMER_STATE_ON, 2.5, 84); }
     field.onTimerStop();
-    Test.assert(field.stoppedResult() != null);
+    Test.assert(!field.stoppedResult()["indoor"]);
     clearPhonePairing();
     return true;
 }
@@ -300,5 +304,58 @@ function stepProgressUsesActivityTimerAndStepBoundaries(logger) {
     field.finish();
     Test.assert(field.progressFor(timed, null) == null);
     clearPhonePairing();
+    return true;
+}
+
+(:test)
+function shortRunStillHasWatchTotals(logger) {
+    clearPhonePairing();
+    var field = new PairedField();
+    var info = new Activity.Info();
+    info.timerState = Activity.TIMER_STATE_ON;
+    info.timerTime = 300000;
+    info.elapsedDistance = 750.0;
+    info.averageHeartRate = 143;
+    info.averageCadence = 86;
+    field.compute(info);
+    field.onTimerPause();
+    Test.assert(field.stoppedResult() == null);
+    field.onTimerStop();
+    var page = field.stoppedResult();
+    Test.assert(page["detail"] == null && page["time"].equals("5:00"));
+    Test.assert(page["hr"].equals("143") && page["spm"].equals("172"));
+    Test.assert(page["distance"].equals(page["unit"].equals("km") ? "0.75" : "0.46"));
+    Test.assert(page["average"].equals(page["paceUnit"].equals("/km") ? "6:40" : "10:44"));
+    field.onTimerResume();
+    Test.assert(field.stoppedResult() == null);
+    field.finish();
+    field.onTimerStop();
+    Test.assert(field.stoppedResult() == null);
+    clearPhonePairing();
+    return true;
+}
+
+(:test)
+function summaryHandlesMissingSensorsAndIndoorIntervals(logger) {
+    var run = new RunRecap(1609.344);
+    var data = run.stopped(3601000, null, null, 0, 1609.344, true);
+    Test.assert(data["time"].equals("1:00:01") && data["average"].equals("--:--"));
+    Test.assert(data["distance"].equals("--") && data["spm"].equals("--") && data["hr"].equals("--"));
+    run = reps([3.8, 3.1, 3.1, 3.1], [180, 180, 180, 180]);
+    var detail = run.stopped(1800000, 4500.0, 151, 85, 1000.0, true)["detail"];
+    Test.assert(detail["reps"].size() == 4 && detail["verdict"] == null && detail["advice"] == null);
+    Test.assert(run.result()["advice"] != null);
+    return true;
+}
+
+(:test)
+function indoorWalkSplitIsDescriptiveOnly(logger) {
+    var run = warmed();
+    hold(run, 16, 2.1, 130, 76);
+    hold(run, 18, 1.5, 95, 57);
+    var page = run.stopped(2340000, 4266.0, 114, 66, 1000.0, true);
+    var detail = page["detail"];
+    Test.assert(detail["walk"] == 1080 && detail["run"] > 0);
+    Test.assert(detail["advice"] == null && detail["verdict"] == null);
     return true;
 }

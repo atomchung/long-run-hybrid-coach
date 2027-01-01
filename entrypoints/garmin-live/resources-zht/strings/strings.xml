@@ -35,4 +35,8 @@
     <string id="Ran">跑</string>
     <string id="Walked">走</string>
     <string id="RunPaceLine">跑步段配速 $1$</string>
+    <string id="RunSummary">跑步總覽</string>
+    <string id="IndoorSummary">室內跑總覽</string>
+    <string id="RepPaces">各組配速</string>
+    <string id="Halves">前後半程</string>
 </resources>

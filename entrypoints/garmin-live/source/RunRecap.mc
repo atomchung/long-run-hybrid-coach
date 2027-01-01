@@ -163,6 +163,30 @@ class RunRecap {
         segMetres = 0.0;
     }
 
+    // Snapshot the watch totals before reset. Cadence is reported in cycles/min.
+    // A treadmill calibration made later at save cannot be known here.
+    function stopped(ms, metres, pulse, rpm, unit, indoor) {
+        if (secs == 0 && (ms == null || ms <= 0)) { return null; }
+        var elapsed = ms != null && ms > 0 ? ms : secs * 1000;
+        var distance = metres != null && metres >= 0 ? metres : null;
+        var detail = result();
+        if (indoor && detail != null) {
+            detail["verdict"] = null;
+            detail["advice"] = null;
+            detail["pace"] = null;
+        }
+        return {
+            "time" => RunMath.clock(elapsed),
+            "distance" => distance == null ? "--" : RunMath.distance(distance, unit),
+            "unit" => unit > 1000 ? "mi" : "km",
+            "average" => distance == null ? "--:--" : pace(distance * 1000.0 / elapsed),
+            "paceUnit" => paceUnit > 1000 ? "/mi" : "/km",
+            "hr" => pulse != null && pulse > 0 ? pulse.format("%d") : "--",
+            "spm" => rpm != null && rpm > 0 ? (rpm * 2).format("%d") : "--",
+            "indoor" => indoor, "detail" => detail
+        };
+    }
+
     // The recap, or null while the run is too short to say anything:
     //   "verdict", "advice" (or null) and "pace" (metres per second the advice names, or null),
     //   "secs"; for a steady run "a" and "b", each half's [m/s, bpm or null], and "line" and
