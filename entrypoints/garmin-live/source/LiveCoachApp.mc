@@ -854,10 +854,8 @@ class LiveCoachField extends WatchUi.DataField {
     }
 
     function onTimerStart() as Void {
-        if (!counting && stepMs == null) {
-            stepMs = 0;
-            stepMetres = 0.0;
-        }
+        // Garmin also sends this when the field loads mid-run. Only workout
+        // start and step completion give us a countdown baseline.
         stopped = null;
         observedStart = Time.now().value();
         allowRunning = true;

@@ -286,11 +286,17 @@ function stepProgressUsesActivityTimerAndStepBoundaries(logger) {
     info.timerTime = 60000;
     info.elapsedDistance = 200.0;
     info.timerState = Activity.TIMER_STATE_ON;
+    var distance = new ProgressTestStep(Activity.WORKOUT_STEP_DURATION_DISTANCE, 400);
+    field.onTimerStart(); // Garmin also calls this when the field opens mid-step.
     field.compute(info);
-    Test.assert(field.progressFor(timed, null) == null); // opened mid-step
+    Test.assert(field.progressFor(timed, null) == null);
+    Test.assert(field.progressFor(distance, null) == null);
     field.onWorkoutStarted();
     info.timerTime = 80000;
+    info.elapsedDistance = 250.0;
     field.compute(info);
+    var remaining = field.progressFor(distance, null)[0];
+    Test.assert(remaining.equals("350m") || remaining.equals("0.22mi"));
     var progress = field.progressFor(timed, timed);
     Test.assert(progress[0].equals("1:40") && progress[1].equals("2:00"));
     field.onTimerPause();
