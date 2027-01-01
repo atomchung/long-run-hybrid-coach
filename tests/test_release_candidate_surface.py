@@ -38,7 +38,8 @@ SKILL = ROOT / ".agents" / "skills" / "garmin-coach-loop"
 # The release candidate this repository currently carries.
 FULL_PROFILE = product_profiles.get_profile("hybrid")
 TRAINING_PROFILE = product_profiles.get_profile("training")
-RELEASE_CANDIDATE_VERSION = "1.4.23"
+RELEASE_CANDIDATE_VERSION = "1.4.24"
+PLUGIN_RELEASE_CANDIDATE_VERSION = "1.4.23"
 
 # What the catalogue is, at that version.
 RELEASE_CANDIDATE_TOOL_COUNT = FULL_PROFILE.tool_count
@@ -158,9 +159,9 @@ class ReleaseCandidateSurfaceTests(unittest.TestCase):
         self.assertEqual(RELEASE_CANDIDATE_VERSION, server["version"])
         self.assertEqual(RELEASE_CANDIDATE_VERSION, plugin["version"])
 
-    def test_the_plugin_and_full_product_share_the_release_candidate(self):
-        """Keep the two deployment profiles aligned at release time."""
-        self.assertEqual(RELEASE_CANDIDATE_VERSION, PLUGIN_VERSION)
+    def test_the_plugin_has_its_own_release_candidate(self):
+        """Changes to the full product alone leave the training deployment at its own version."""
+        self.assertEqual(PLUGIN_RELEASE_CANDIDATE_VERSION, PLUGIN_VERSION)
 
 
 if __name__ == "__main__":
