@@ -56,34 +56,11 @@ __all__ = [
 
 _ORCHESTRATION = Path(__file__).with_name("orchestration.md")
 
-# The one sentence this service says in its own voice, in the two languages the demo page is
-# published in. Everything else a visitor reads is the model's, and the model answers in the
-# language it was asked in -- but this sentence is reached precisely when the model produced
-# no words at all, so there is nothing to follow and the language has to be decided here.
-#
-# The page says which mirror it is, because the message often cannot. What was actually typed
-# on the Chinese page the day this was reported was `b`: one Latin letter, no language in it
-# at all, answered in English under a Chinese heading. Han characters in the message are the
-# fallback for a caller that sends no locale, not the primary test.
-_HAN = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")
-
 # Long enough for any BCP-47 tag a page would carry, short enough that the field cannot be
 # used to smuggle anything. Anything else in it is a refused request rather than a silently
 # ignored one, in keeping with every other field here.
 MAX_LOCALE_CHARS = 32
 _LOCALE = re.compile(r"\A[A-Za-z0-9-]{1,32}\Z")
-
-_NO_ANSWER = {
-    "en": (
-        "I could not put that into an answer this time. Ask me again, or ask "
-        "something narrower about this athlete's week."
-    ),
-    "zh": (
-        "這次我沒能整理出一個答案。再問我一次，或問得更具體一點，"
-        "例如這位運動員這週該怎麼練。"
-    ),
-}
-
 
 # Which mirror the visitor has open, said to the model. The coaching prompt tells it to
 # answer in the language the visitor is writing in, which is the right rule and silent on the
@@ -110,20 +87,6 @@ def _mirror_note(locale: str | None) -> str:
         "they write to you in something else. What they type may carry no language at all -- "
         f"a single letter, a number, an emoji -- and {named} is the answer then."
     )
-
-
-def _no_answer(message: str, locale: str | None) -> str:
-    """What to say when the model returned no words, in the language it was asked in.
-
-    The locale the page declared wins, because it is the one thing that is true of a
-    visitor whatever they typed. A tag this service has no sentence for falls through to
-    the message, the same as no tag at all.
-    """
-    if locale and locale.lower().startswith("zh"):
-        return _NO_ANSWER["zh"]
-    if locale and locale.lower().startswith("en"):
-        return _NO_ANSWER["en"]
-    return _NO_ANSWER["zh" if _HAN.search(message) else "en"]
 
 
 # How many times one turn may go round the model-then-act loop before it has to answer in
@@ -376,9 +339,8 @@ class DemoService:
                 "message_too_long",
                 f"message must be at most {self.config.max_message_chars} characters",
             )
-        # Optional: the language tag of the page asking. It reaches exactly one sentence --
-        # the one below that this service writes itself -- and nothing chooses a model, a
-        # prompt or a fixture from it.
+        # Optional: the language tag of the page asking. It reaches only the note telling the
+        # model which mirror is open -- nothing chooses a model, a tool or a fixture from it.
         locale = payload.get("locale")
         if locale is not None and (not isinstance(locale, str) or not _LOCALE.match(locale)):
             raise DemoRequestError(
@@ -466,7 +428,7 @@ class DemoService:
             rounds += 1
             # The last round may read nothing further. Without this the loop can end with
             # the model still asking -- three previews in a row, each a little different --
-            # and the visitor is handed the fallback below instead of an answer, which is
+            # and the visitor gets no answer at all, which is
             # what production did to the second turn of a conversation on 2026-09-18. It
             # keeps its evidence: everything the earlier rounds read is in `items`.
             try:
@@ -572,8 +534,8 @@ class DemoService:
         if exhausted:
             # The last round was asked to answer and asked for a tool anyway, which the
             # provider should not allow. Every call it made has its output in `items`, so
-            # the conversation is still well formed; what is missing is the answer, and the
-            # fallback below supplies one.
+            # the conversation is still well formed; if there is no text either, the turn
+            # fails below.
             LOGGER.info(
                 json.dumps({"event": "tool_rounds_exhausted", "session": session.fingerprint})
             )
@@ -590,11 +552,9 @@ class DemoService:
             )
 
         if not text.strip():
-            text = _no_answer(message, locale)
-            # Not something the model said, so it is added rather than already carried
-            # forward -- the conversation has to end on a turn, or the next one opens with
-            # two questions in a row.
-            items.append(model_module.assistant_message(text))
+            # No answer was produced, so this is a failed turn: nothing below commits the
+            # history or previews, and ``respond`` refunds it. The page words the code.
+            raise DemoRequestError(502, "model_no_answer", "the model returned no answer")
 
         history = _trimmed(items)
         if on_done is not None:

@@ -319,13 +319,17 @@ class StreamingTransactionTest(unittest.TestCase):
         demo = DemoService(config(max_turns_per_session=1, requests_per_minute_per_client=2),
                            client=CallsForever(), now=lambda: NOW)
         with mock.patch.object(boundary, "dispatch", return_value={"ok": True}) as dispatched:
-            request(demo, on_text=lambda _: None)
+            with self.assertRaises(DemoRequestError) as caught:
+                request(demo, on_text=lambda _: None)
+        self.assertEqual("model_no_answer", caught.exception.code)
         self.assertEqual([True, True, False], calls)
         self.assertEqual(MAX_TOOL_ROUNDS, len(calls))
         self.assertLessEqual(dispatched.call_count, 8)
-        with self.assertRaises(DemoRequestError) as caught:
-            request(demo, on_text=lambda _: None)
-        self.assertEqual("turn_limit_reached", caught.exception.code)
+        # The only turn was refunded, so it can be tried again within the request limit.
+        with mock.patch.object(boundary, "dispatch", return_value={"ok": True}):
+            with self.assertRaises(DemoRequestError) as caught:
+                request(demo, on_text=lambda _: None)
+        self.assertEqual("model_no_answer", caught.exception.code)
         with self.assertRaises(DemoRequestError) as caught:
             request(demo, session_id="stream-session-2", on_text=lambda _: None)
         self.assertEqual("rate_limited", caught.exception.code)
@@ -408,6 +412,33 @@ class StreamingHttpTest(unittest.TestCase):
                 self.assertEqual(0, session.turns)
                 self.assertEqual([], session.history)
                 self.assertFalse(session.lock.locked())
+
+    def test_blank_answer_is_a_json_or_sse_error_and_the_next_turn_succeeds(self):
+        expected = {"code": "model_no_answer", "message": "the model returned no answer"}
+        for chunks in ((), ("  ", "\n")):
+            with self.subTest(chunks=chunks):
+                double = StreamingModel(chunks=chunks)
+                with listening(double) as (base, demo):
+                    if chunks:
+                        with post(base) as response:
+                            events = list(model._sse_events(response))
+                        self.assertNotIn("done", [event for event, _ in events])
+                        self.assertEqual("error", events[-1][0])
+                        self.assertEqual(expected, events[-1][1]["error"])
+                    else:
+                        with self.assertRaises(urllib.error.HTTPError) as caught:
+                            post(base)
+                        self.assertEqual(502, caught.exception.code)
+                        self.assertEqual(expected, json.load(caught.exception)["error"])
+                    session = demo.sessions.get_or_create("stream-http-1", now=NOW)
+                    self.assertEqual(0, session.turns)
+                    self.assertEqual([], session.history)
+                    self.assertFalse(session.lock.locked())
+
+                    double.chunks = ("Recovered",)
+                    with post(base) as response:
+                        events = list(model._sse_events(response))
+                    self.assertEqual(("done", {"reply": "Recovered", "turn": 1}), events[-1])
 
     def test_post_delta_error_preserves_retry_after_and_never_sends_done(self):
         class BusyAfterText:
