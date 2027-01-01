@@ -24,7 +24,7 @@ class BriefTests(unittest.TestCase):
         self.assertNotIn("long_run", brief["by_kind"]["recorded_date_id"])
         actuals = brief["by_kind"]["recent_actuals"]["by_sport"]["running"]
         self.assertEqual(actuals[0][:4], ["2026-08-10", 7, "intervals:i-run-long-01", 68])
-        self.assertEqual(brief["context"]["unknowns"], before["unknowns"])
+        self.assertEqual(brief["context"]["unknowns"], before["context"]["unknowns"])
         self.assertEqual(brief["delivery"]["unresolved_delivery"], before["delivery"]["unresolved_delivery"])
         rows = unpack(brief["plan_state"]["current_plan"]["week"]["sessions"])
         for old, new in zip(before["plan_state"]["current_plan"]["week"]["sessions"], rows, strict=True):
@@ -48,7 +48,7 @@ class BriefTests(unittest.TestCase):
 
     def test_sparse_evidence_and_explicit_safety_signal(self):
         ctx = self.response["context"]
-        ctx["constraints"]["red_flags"]["pain"] = True
+        ctx["constraints"]["unfit_today"] = True
         ctx["recent_actuals"][0]["session_label"] = None
         ctx["recent_actuals"][1].pop("session_label", None)
         ctx["cycle_sessions"] = []
@@ -57,7 +57,7 @@ class BriefTests(unittest.TestCase):
         rows = unpack(brief["recent_actuals"])
         self.assertIsNone(rows[0]["session_label"])
         self.assertEqual(rows[1]["session_label"], ABSENT)
-        self.assertTrue(brief["constraints"]["red_flags"]["pain"])
+        self.assertTrue(brief["constraints"]["unfit_today"])
         self.assertEqual(brief["cycle_sessions"], [])
         self.assertIsNone(brief["recovery_signals"])
         del ctx["recent_actuals"]

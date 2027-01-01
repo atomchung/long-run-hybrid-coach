@@ -95,7 +95,7 @@ class RecoveryRecordLifecycleTests(OutputContractCase):
         later = self.checked("startCoachSession")
         self.assertIsNone(later["context"]["reported_recovery"])
         self.assertIsNone(later["context"]["recovery_signals"])
-        self.assertTrue(any("recovery" in note for note in later["unknowns"]))
+        self.assertTrue(any("recovery" in note for note in later["context"]["unknowns"]))
 
         self.record({"date": "2026-08-12", "sleep_score": 74})
         later = self.checked("startCoachSession")

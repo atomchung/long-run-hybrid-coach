@@ -161,7 +161,7 @@ class JourneyDriver:
     # -- the arms ----------------------------------------------------------------------
 
     def _open(self, journey: Journey, read: Any, *, guidance: dict[str, Any]) -> Any:
-        sent = {"all_clear": True, **guidance}
+        sent = {**guidance}
         if read is not None:
             sent["read"] = read
         return journey.record("startCoachSession", sent, self.call("session", sent))

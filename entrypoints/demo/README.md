@@ -69,10 +69,8 @@ Content-Type: application/json
 {"session_id": "opaque-random-id", "message": "...", "locale": "zh-Hant"}
 ```
 
-`locale` is optional and reaches exactly one sentence: the one this service writes itself
-when a turn finishes with no words in it. The page knows which mirror it is; a message often
-does not -- the first report of this was a visitor on the Chinese page typing `b`, which
-carries no language at all and came back in English.
+`locale` is optional. For English and Chinese pages it tells the model which language to
+use when the visitor's message gives no clue, as with a single letter like `b`.
 
 ```json
 {"reply": "...", "turn": 3}
@@ -128,11 +126,15 @@ Errors are machine-readable and carry a stable code:
 | 413 | `payload_too_large` | the body is past the byte limit |
 | 415 | `unsupported_media_type` | JSON only — there is no upload path |
 | 429 | `rate_limited`, `model_rate_limited` | too many requests, with `Retry-After` — both clear on their own |
-| 502 / 503 / 504 | `model_unavailable`, `model_output_truncated`, `demo_model_unconfigured`, `model_quota_exhausted`, `model_timeout` | the turn could not be answered |
+| 502 / 503 / 504 | `model_unavailable`, `model_no_answer`, `model_output_truncated`, `demo_model_unconfigured`, `model_quota_exhausted`, `model_timeout` | the turn could not be answered |
 
 A turn that failed for any of the last row does **not** count against the conversation's
 turn budget: the visitor got no answer, and losing part of a short demo to a provider
 timeout is not their doing.
+
+An empty or whitespace-only answer produces `model_no_answer` (HTTP 502, or an
+`error` event if streaming has begun). The client can explain it in the page's language.
+The previous history and previews stay intact. The request still counts toward the rate limit.
 
 `model_quota_exhausted` is a `503` here although the provider answered `429`. The provider
 uses one status for two opposite instructions — "you asked too often" and "there is no
@@ -194,8 +196,8 @@ service's codes. `service.py` drives a conversation without naming a provider fi
 A turn takes at most three rounds, and **the third may not call a tool**: it is sent with
 `tool_choice: "none"` so it has to answer from what the first two read. Production on
 2026-09-18 is why -- a second turn asked for a preview three times over, ran out of rounds,
-and the visitor got the no-answer fallback, which reads like the coach forgetting the
-conversation it was in fact still holding.
+and the service supplied its own fallback sentence. Today a missing answer returns
+`model_no_answer` and refunds the turn.
 
 Requests carry `reasoning: {"effort": "medium"}` and `max_output_tokens: 8000`, which bounds
 reasoning and visible output together rather than just the answer. `max` was tried against

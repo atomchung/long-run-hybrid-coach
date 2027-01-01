@@ -30,6 +30,7 @@ import unittest
 
 from garmin_coach_loop import context_view
 from garmin_coach_loop.context_view import (
+    fields_for,
     ALL_GROUPS,
     CORE_FIELDS,
     DEFAULT_READ,
@@ -88,28 +89,36 @@ READ_CEILINGS: dict[tuple[str, ...], int] = {
     # it, what the week is checked against at its seams). Not in `today` or the core: a
     # today answer does not lay out a week. Default read 42,020 -> 43,526; week 23,705 ->
     # 25,211; cycle 28,098 -> 29,604.
-    # Dated maxima including ties and strength days add 1,596 on this
-    # all-ties fixture before MCP column compression. Today stays unchanged.
-    DEFAULT_READ: 45_300,
-    ("today",): 26_400,
-    ("week",): 27_000,
-    ("cycle",): 31_400,
-    ("strength",): 15_000,
+    #
+    # Raised for athlete_notes, measured on this fixture: everything the athlete says
+    # about themselves is one note in the core, so the fortnight of daily sentences that
+    # `subjective_states` carried in `today` and `recovery` is now paid by every read
+    # (3,185 for fifteen notes, against 200 for the one note for a period it replaced).
+    # Core 4,494 -> 7,427; default read 43,526 -> 45,041; today 26,156 -> 27,685; week
+    # 25,211 -> 28,130; cycle 29,604 -> 32,523.
+    # Dated maxima and strength days add 1,596 characters on this fixture.
+    DEFAULT_READ: 46_900,
+    ("today",): 27_900,
+    ("week",): 30_000,
+    ("cycle",): 34_400,
+    ("strength",): 17_800,
     # The same field. Lower than before it: the sessions read by step are no longer
     # repeated in segment_execution beside it (measured 9,994). Raised by the core's
-    # habits and notes (issue #575), measured 10,572.
-    ("session_detail",): 10_700,
-    ("recovery",): 11_000,
+    # habits and notes (issue #575), measured 10,572, and by athlete_notes, 13,505.
+    ("session_detail",): 13_700,
+    ("recovery",): 12_700,
     # Raised from 20,000 by issue #372's undeclared-measurement line: it lands in
     # `unknowns`, which is core, so it is paid by every read -- and the two widest reads
     # were already sitting closest to their ceilings.
-    ("history",): 20_500,
+    ("history",): 23_000,
     # The read a stored-record correction makes: the core alone, which already carries
     # what the athlete has stated they want and how they like to train. Raised with the
     # core's own ceiling when issue #372's undeclared-measurement line landed in
     # `unknowns`. Raised to 4,800 when the three habit slots and the notes for a period
     # replaced the preferences in the core (4,039 -> 4,494 on this fixture, issue #575).
-    (): 4_800,
+    # Raised to 7,600 when athlete_notes replaced the notes for a period and the
+    # subjective states (4,494 -> 7,427).
+    (): 7_600,
 }
 
 
@@ -162,13 +171,15 @@ class EveryFieldHasAHomeTests(unittest.TestCase):
         in `unknowns`, which is core: the line is the point of that issue, and the core
         is where a fact every coaching turn needs belongs. Raised to 4,800 when the three
         habit slots and the notes for a period replaced the preferences (issue #575):
-        planning starts from them, so every turn carries them. The ceiling still bounds
-        the shape -- a field large enough to matter belongs to a group, not here.
+        planning starts from them, so every turn carries them. Raised to 7,600 when
+        athlete_notes replaced both the notes for a period and the day's subjective
+        states: a fortnight of what the athlete said is in every turn. The ceiling still
+        bounds the shape -- a field large enough to matter belongs to a group, not here.
         """
         core, _ = project_context(self.context, ())
 
         self.assertLessEqual(
-            _size(core), 4_800,
+            _size(core), 7_600,
             "the always-loaded core has grown; a field that big belongs to a group",
         )
 
@@ -200,11 +211,12 @@ class WhatEachReadCostsTests(unittest.TestCase):
 
         What it needs is what the athlete has stated, which is in the core, and what
         they have measured. Six weeks of provider actuals are not evidence about their
-        stated intention.
+        stated intention. A quarter rather than a fifth since athlete_notes put a
+        fortnight of what the athlete said in the core (14,580 of 69,095 here).
         """
         view, _ = project_context(self.context, ("records",))
 
-        self.assertLess(_size(view) * 5, _size(self.context))
+        self.assertLess(_size(view) * 4, _size(self.context))
 
 
 class TheIndexSaysWhatIsMissingTests(unittest.TestCase):
@@ -215,15 +227,32 @@ class TheIndexSaysWhatIsMissingTests(unittest.TestCase):
     def test_every_group_left_out_is_named_with_what_it_holds(self):
         index = evidence_index(self.context, ("today",))
 
-        self.assertEqual(["today"], index["loaded"])
+        # A today read already carries every recovery field this account holds, so the
+        # recovery group is in the response rather than missing from it.
+        self.assertEqual(["today", "recovery"], index["loaded"])
         named = {row["group"] for row in index["not_loaded"]}
-        self.assertEqual(set(ALL_GROUPS) - {"today"}, named)
-        history = next(row for row in index["not_loaded"] if row["group"] == "history")
-        held = {entry["field"] for entry in history["holds"]}
-        self.assertIn("training_history", held)
-        rows = next(entry for entry in history["holds"] if entry["field"] == "training_history")
+        self.assertEqual(set(ALL_GROUPS) - {"today", "recovery"}, named)
+        cycle = next(row for row in index["not_loaded"] if row["group"] == "cycle")
+        rows = next(entry for entry in cycle["holds"] if entry["field"] == "training_history")
         self.assertGreater(rows["rows"], 0)
         self.assertIn("..", rows["spans"])
+        # The history group holds it too, and says so by name without counting it again.
+        history = next(row for row in index["not_loaded"] if row["group"] == "history")
+        self.assertIn("training_history", history["also_holds"])
+        self.assertNotIn("training_history", {entry["field"] for entry in history["holds"]})
+
+    def test_a_field_this_read_carries_is_never_listed_as_missing(self):
+        index = evidence_index(self.context, ("today",))
+        loaded = set(fields_for(("today",)))
+        for row in index["not_loaded"]:
+            with self.subTest(group=row["group"]):
+                listed = {entry["field"] for entry in row["holds"]} | set(row.get("also_holds", ()))
+                self.assertFalse(listed & loaded)
+
+    def test_each_field_left_out_is_counted_once(self):
+        index = evidence_index(self.context, ("recovery",))
+        counted = [entry["field"] for row in index["not_loaded"] for entry in row["holds"]]
+        self.assertEqual(len(counted), len(set(counted)))
 
     def test_a_group_with_nothing_on_record_is_named_as_holding_nothing(self):
         """"There is no strength evidence" and "it was not loaded" are different answers.

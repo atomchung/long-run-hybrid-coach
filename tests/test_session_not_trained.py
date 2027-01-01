@@ -3,7 +3,7 @@
 The shape under test, stated once: a planned session whose day passed unmatched reads
 ``planned`` for ever, because nothing in the product could record the one fact that
 resolves it -- the athlete saying they did not train. ``confirmActivityMatch`` needs an
-activity; ``recordSubjectiveState`` fires nothing. So the tests here are about three
+activity; ``recordAthleteNote`` resolves no session. So the tests here are about three
 properties and not about a status value:
 
 - the statement reaches the coach as ``missed``, and says the athlete is where it came

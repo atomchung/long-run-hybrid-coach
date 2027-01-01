@@ -29,7 +29,6 @@ from .context_builder import (
     build_context_with_domain,
     parse_available_days,
     parse_optional_bool,
-    parse_red_flag_overrides,
 )
 from .delivery import (
     DeliveryError,
@@ -256,7 +255,8 @@ def _hosted_session_summary(gateway: str, payload: dict[str, Any]) -> dict[str, 
             if isinstance(session, dict)
         ],
         "delivery": payload.get("delivery"),
-        "unknowns": payload.get("unknowns"),
+        # A session that read a plan carries its unknowns once, inside the context.
+        "unknowns": payload.get("unknowns", (payload.get("context") or {}).get("unknowns")),
         "reconciliation": payload.get("reconciliation"),
         "reconciliation_statement": _reconciliation_statement(payload),
     }
@@ -301,8 +301,10 @@ def _add_context_arguments(parser: argparse.ArgumentParser) -> None:
         "--session-minutes", type=int, default=DEFAULT_SESSION_MINUTES,
         help="confirmed time available for one session; omit when unknown",
     )
-    parser.add_argument("--red-flag", action="append", default=[], metavar="KEY=VALUE")
-    parser.add_argument("--all-clear", action="store_true")
+    parser.add_argument(
+        "--unfit-today", action="store_true",
+        help="the athlete said they are not fit to train today",
+    )
     parser.add_argument(
         "--leg-fatigue", default="unknown", choices=["normal", "elevated", "severe", "unknown"]
     )
@@ -326,7 +328,7 @@ def _context_request(args: argparse.Namespace, timezone_name: str) -> ContextReq
         timezone_name=timezone_name,
         available_days=parse_available_days(args.available_days),
         session_minutes=args.session_minutes,
-        red_flags=parse_red_flag_overrides(args.red_flag, all_clear=args.all_clear),
+        unfit_today=args.unfit_today,
         leg_fatigue=args.leg_fatigue,
         soreness=args.soreness,
         schedule_changed=parse_optional_bool(args.schedule_changed),
@@ -666,7 +668,13 @@ def build_parser() -> argparse.ArgumentParser:
         help="read latest evidence and build a CoachContext, leaving the store unchanged",
     )
     _add_context_arguments(build_context_parser)
+    build_context_parser.add_argument(
+        "--hevy-json", type=Path, help="Read a local Hevy completed-workouts snapshot"
+    )
 
+    build_context_parser.add_argument(
+        "--hevy-conventions", type=Path, help="Local dated exercise preferences for --hevy-json"
+    )
     refresh_context_parser = subparsers.add_parser(
         "refresh-context",
         help="read latest evidence, reconcile the completions it can attach, and rebuild context",
@@ -1248,12 +1256,21 @@ def main(argv: list[str] | None = None) -> int:
             # over, and letting it resolve its own clock would name a window the rows it
             # is describing were never selected against.
             now = dt.datetime.now(dt.timezone.utc)
+            snapshot = None
+            if args.command == "build-context":
+                if args.hevy_json:
+                    snapshot = _read_object(args.hevy_json)
+                if args.hevy_conventions:
+                    if snapshot is None or "conventions" in snapshot:
+                        raise ValueError("Supply --hevy-json and only one source of conventions")
+                    snapshot["conventions"] = _read_object(args.hevy_conventions).get("conventions")
             report, domain = build_context_with_domain(
                 request,
                 state_dir=args.state_dir,
                 source=args.source,
                 db_path=args.db,
                 health_db=args.health_db,
+                hevy_snapshot=snapshot,
                 now=now,
             )
             if args.command == "refresh-context" and report["status"] == "passed":

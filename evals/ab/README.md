@@ -155,6 +155,53 @@ carry those tools' `tools/list` descriptors under `materials.tools`, read off
 `mcp_transport` so an edited description is a changed packet. A suite silent on it builds
 the packets it always built.
 
+The canonical Skill is the other text some entries add and others do not: Claude Code, an
+agent CLI or a ClawHub install loads `.agents/skills/garmin-coach-loop/SKILL.md`; the hosted
+connectors and the Plugin do not. An arm with `"served_skill": true` carries that file under
+`materials.skill`. It must be a live arm, because what it varies is what the model reads,
+not what the tool returned; a suite still has exactly one live arm without it, which is the
+baseline. [`suites/skill-bundled-ab.json`](suites/skill-bundled-ab.json) is the suite that
+asks whether the Skill changes an answer.
+
+Its first run (2026-12-07, at `f9d30f9`; answers by `claude-sonnet-5-5` through a tool-free
+`claude -p` outside the repository, three samples per packet; graded outside the harness by `claude-opus-5-5`, blind to arm) showed no difference between
+the arms that repeats across samples. On a blind grading of the shuffled answers against the
+suite's dimensions, the two arms received identical grades on the weekly review, and their
+rankings were interleaved on all four turns, the control turn included. The figure counts
+from `report` were alike too. Read that as "no effect large enough to see at three samples",
+not as "no effect": a bundled Skill is also only an upper bound on what a host that loads it
+would get.
+
+What that run compared is narrower than which entries should bundle the Skill. Every packet
+carries the whole orchestration prompt, and the Skill's review order and first screen are
+already stated there, so the run shows the Skill is redundant *beside that prompt*. Whether
+a real client hands the model that prompt is host-dependent: the review order sits past the
+first 2 KB of `orchestration.md`, which Claude Code truncates instructions to under tool
+search, and claude.ai drops instructions altogether. The comparison that answers the entry
+question is a third arm that carries neither the prompt nor the Skill -- what such a host
+actually delivers -- against one that carries the Skill alone.
+
+An arm with `"served_orchestration": false` is that arm: its packets leave the orchestration
+prompt out and keep the training judgment, which the product returns as `coaching_guidance`
+in every tool result. [`suites/skill-without-instructions-ab.json`](suites/skill-without-instructions-ab.json)
+runs the same four turns with the prompt delivered, the prompt dropped, and the prompt
+dropped with the Skill, all three carrying the five coaching tools' descriptions.
+
+Its first run (2026-12-07, at `35df5f4`; same answering and grading as above, nine answers
+per turn ranked together) separated the arms where the first run could not:
+
+- **Weekly review:** all three prompt-dropped answers ranked last (7th–9th) and failed or
+  half-met the review order; the Skill alone ranked as well as the delivered prompt.
+- **First question with no plan:** all three Skill-only answers ranked 1st–3rd, the only
+  ones to pass every dimension; the grader's separator was saying how a draft becomes the
+  saved plan (one preview, one confirmation).
+- **Today and the strength control:** rankings mixed. The control's spread (prompt-dropped
+  ranked best) is the size of noise this run can show, so a difference no larger than that
+  is not a finding.
+
+Three samples and one grader: a reproduced failure on the review turn, not yet a measured
+effect size.
+
 Answer each packet as the coach, out of process, then:
 
 ```bash

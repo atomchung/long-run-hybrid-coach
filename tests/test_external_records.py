@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from garmin_coach_loop import athlete_evidence, cli, external_records as records, store
+from garmin_coach_loop import athlete_evidence, cli, external_records as records, mcp_transport, store
 from test_gateway import NOW, TOKEN_B
 from test_mcp_output_contract import OutputContractCase
 
@@ -110,6 +110,25 @@ class ExternalRecordsTests(OutputContractCase):
         self.assertIsNone(self.retract(receipt["record_id"])["removed"])
         self.assertEqual(prior, self.fake.calls)
 
+    def test_notes_and_imports_survive_each_others_writes_and_retractions(self):
+        saved = self.save(sample())
+        note = self.checked("recordAthleteNote", {"statement": "easy day"})["note"]
+        first = self.checked("getCoachState", {"read": ["today"]})
+        self.assertEqual(saved["record_id"], first["external_records"]["records"][0]["record_id"])
+        version = first["plan_state"]["plan_version"]
+        read = self.checked("getCoachState", {"read": ["recovery"], "plan_version_held": version})
+        self.assertNotIn("current_plan", read["plan_state"])
+        self.assertIn(f"plan_version {version}", read["plan_state"]["current_plan_held"])
+        self.assertEqual(first["external_records"], read["external_records"])
+
+        self.retract(saved["record_id"])
+        replacement = self.save(sample("sleep"))
+        removed = self.checked("retractAthleteRecord",
+                               {"kind": "athlete_note", "note_id": note["note_id"]})
+        self.assertEqual("easy day", removed["removed"]["statement"])
+        remaining = self.checked("getCoachState")["external_records"]["records"]
+        self.assertEqual([replacement["record_id"]], [row["record_id"] for row in remaining])
+
     def test_check_plan_does_not_pool_sources_or_change_actuals(self):
         request = dict(read=["today"])
         before = self.checked("getCoachState", request)
@@ -140,6 +159,21 @@ class ExternalRecordsTests(OutputContractCase):
         self.assertEqual(
             9, len(athlete_evidence.load_evidence(self.state_dir)["external_records"])
         )
+
+    def test_a_full_read_can_page_external_records_without_losing_any(self):
+        request = {"read": ["today"]}
+        base = self.checked("getCoachState", request)
+        ids = [self.save(sample("activity", day))["record_id"] for day in range(8)]
+        limit = mcp_transport.client_result_characters(base) + 1500
+        with patch.object(mcp_transport, "MAX_CLIENT_RESULT_CHARACTERS", limit):
+            result = self.checked("getCoachState", request)
+        self.assertLessEqual(mcp_transport.client_result_characters(result), limit)
+        self.assertEqual(result["plan_state"], base["plan_state"])
+        page = result["external_records"]
+        self.assertTrue(page["more_before"])
+        rest = self.checked("getCoachState", {"external_before": page["more_before"]})
+        rows = page["records"] + rest["external_records"]["records"]
+        self.assertEqual(ids, [row["record_id"] for row in rows])
 
     def test_overlap_removes_both_sides_from_comparisons(self):
         earlier = self.save(sample(ago=2))

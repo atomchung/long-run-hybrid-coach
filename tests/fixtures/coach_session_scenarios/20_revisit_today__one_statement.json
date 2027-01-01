@@ -36,6 +36,16 @@
         "threshold_pace_sec_per_km": 370,
         "weekly_volume_km_4wk_avg": 32.0
       },
+      "athlete_notes": {
+        "notes": [
+          {
+            "date": "2026-08-13",
+            "note_id": "2e044e2b485c",
+            "statement": "今天腿有點沉"
+          }
+        ],
+        "source": "athlete_reported"
+      },
       "athlete_profile": null,
       "baseline_evidence": [
         {
@@ -197,17 +207,11 @@
         ],
         "equipment_changed": null,
         "leg_fatigue": "unknown",
-        "red_flags": {
-          "chest_pain": null,
-          "dizziness": null,
-          "illness": null,
-          "pain": null,
-          "unusual_symptoms": null
-        },
         "schedule_changed": null,
         "session_minutes": null,
         "soreness": "unknown",
         "unavailable_days": [],
+        "unfit_today": false,
         "week_constraints": []
       },
       "context_id": "ctx-20260813-080000",
@@ -458,18 +462,6 @@
         "window_start": "2026-07-03"
       },
       "strength_execution": null,
-      "subjective_states": {
-        "source": "athlete_reported",
-        "states": [
-          {
-            "date": "2026-08-13",
-            "note": "今天腿有點沉",
-            "recorded_at": "2026-08-13T07:30:00Z"
-          }
-        ],
-        "window_end": "2026-08-13",
-        "window_start": "2026-07-31"
-      },
       "timezone": "Asia/Taipei",
       "training_breaks": null,
       "training_habits": {
@@ -478,10 +470,8 @@
         "weekly_hours": null
       },
       "training_history": null,
-      "training_notes": null,
       "unknowns": [
         "session_minutes_not_confirmed",
-        "red_flags_not_confirmed",
         "sleep_data_unavailable",
         "hrv_data_unavailable",
         "resting_hr_unavailable",
@@ -563,78 +553,6 @@
     "context_id": "ctx-20260813-080000",
     "delivery": {
       "max_delivery_state": "intervals_accepted",
-      "sessions": [
-        {
-          "delivery_state": "not_published",
-          "external_id": null,
-          "match_status": "completed",
-          "publish_supported": false,
-          "scheduled_date": "2026-08-10",
-          "session_id": "strength-full-01",
-          "sport": "strength",
-          "superseded_external_id": null
-        },
-        {
-          "delivery_state": "not_published",
-          "external_id": null,
-          "match_status": "completed",
-          "publish_supported": false,
-          "scheduled_date": "2026-08-11",
-          "session_id": "run-easy-01",
-          "sport": "running",
-          "superseded_external_id": null
-        },
-        {
-          "delivery_state": "not_published",
-          "external_id": null,
-          "match_status": "completed",
-          "publish_supported": false,
-          "scheduled_date": "2026-08-12",
-          "session_id": "mobility-01",
-          "sport": "mobility",
-          "superseded_external_id": null
-        },
-        {
-          "delivery_state": "not_published",
-          "external_id": null,
-          "match_status": "planned",
-          "publish_supported": true,
-          "scheduled_date": "2026-08-13",
-          "session_id": "run-quality-01",
-          "sport": "running",
-          "superseded_external_id": null
-        },
-        {
-          "delivery_state": "not_published",
-          "external_id": null,
-          "match_status": "planned",
-          "publish_supported": false,
-          "scheduled_date": "2026-08-14",
-          "session_id": "strength-upper-01",
-          "sport": "strength",
-          "superseded_external_id": null
-        },
-        {
-          "delivery_state": "not_published",
-          "external_id": null,
-          "match_status": "planned",
-          "publish_supported": false,
-          "scheduled_date": "2026-08-15",
-          "session_id": "rest-01",
-          "sport": "rest",
-          "superseded_external_id": null
-        },
-        {
-          "delivery_state": "not_published",
-          "external_id": null,
-          "match_status": "planned",
-          "publish_supported": true,
-          "scheduled_date": "2026-08-16",
-          "session_id": "run-long-01",
-          "sport": "running",
-          "superseded_external_id": null
-        }
-      ],
       "unresolved_delivery": null
     },
     "generated_at": "2026-08-13T00:00:00Z",
@@ -1084,26 +1002,11 @@
       ]
     },
     "status": "passed",
-    "unknowns": [
-      "session_minutes_not_confirmed",
-      "red_flags_not_confirmed",
-      "sleep_data_unavailable",
-      "hrv_data_unavailable",
-      "resting_hr_unavailable",
-      "strength_execution: no local strength log configured; recent lift execution unverified",
-      "training_history: no long-range athlete-reported training history recorded; a multi-month or year-over-year trend is not observable -- do not infer one from the last six weeks alone",
-      "segment_execution: no per-segment execution available; recent quality sessions readable only as whole-session averages"
-    ],
     "validation": {
       "errors": [],
       "status": "passed",
       "warnings": [
-        "recovery freshness is failed; do not infer missing data",
-        "red flag pain is not explicitly false",
-        "red flag illness is not explicitly false",
-        "red flag chest_pain is not explicitly false",
-        "red flag dizziness is not explicitly false",
-        "red flag unusual_symptoms is not explicitly false"
+        "recovery freshness is failed; do not infer missing data"
       ]
     }
   },

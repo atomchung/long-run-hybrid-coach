@@ -194,6 +194,15 @@ def under_git_directory(path: Path) -> bool:
     return any((directory / ".git").exists() for directory in (path, *path.parents))
 
 
+def with_stops(source: str, stops: list[int], stride: int) -> str:
+    """The demo's source, holding these seconds of its script; none leaves it in real time."""
+    for name, value in (("STOPS", sorted(stops)), ("STRIDE", stride)):
+        source, count = re.subn(rf"static const {name} = [^;]+;", f"static const {name} = {value};", source)
+        if count != 1:
+            raise ValueError(f"demo/DemoField.mc no longer declares {name}")
+    return source
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--device", action="append", help=f"device id, repeatable; default: {' and '.join(DEFAULT_DEVICES)}")
@@ -206,6 +215,13 @@ def main() -> None:
     parser.add_argument("--test", action="store_true", help="compile the on-device unit tests")
     parser.add_argument("--demo", action="store_true",
                         help="compile a scripted run for the simulator and store screenshots; it never uses the network")
+    parser.add_argument("--stops", type=lambda text: [int(second) for second in text.split(",")], default=[],
+                        help="with --demo: hurry from one of these seconds of the script to the next, such as "
+                             "146,170, and hold each for a screenshot")
+    parser.add_argument("--no-type-check", action="store_true",
+                        help="with --demo: compile in half a minute, to look at a screen")
+    parser.add_argument("--stride", type=int, default=4,
+                        help="with --stops: the most seconds of the script to play between two drawings")
     parser.add_argument("--package", action="store_true",
                         help="build the Connect IQ Store package (.iq) for every listed watch")
     parser.add_argument("--beta", action="store_true",
@@ -225,6 +241,8 @@ def main() -> None:
         raise SystemExit(1 if problems else 0)
     if args.demo and (args.test or args.package):
         parser.error("--demo builds a sideload binary on its own")
+    if (args.stops or args.no_type_check) and not args.demo:
+        parser.error("--stops and --no-type-check apply to --demo")
     if args.beta and (args.test or args.demo or args.package):
         parser.error("--beta builds a beta package on its own")
     if args.beta:
@@ -278,6 +296,8 @@ def main() -> None:
             shutil.copyfile(checked / name, project / name)
         if args.demo:
             shutil.copytree(checked / "demo", project / "demo")
+            script = project / "demo" / "DemoField.mc"
+            script.write_text(with_stops(script.read_text(encoding="utf-8"), args.stops, args.stride), encoding="utf-8")
             with (project / "monkey.jungle").open("a", encoding="utf-8") as jungle:
                 jungle.write("base.sourcePath = source;demo\nbase.excludeAnnotations = live\n")
         if args.test:
@@ -308,7 +328,10 @@ def main() -> None:
                                       encoding="utf-8")
             except ValueError as error:
                 raise SystemExit(str(error)) from None
-        base = [str(Path(compiler).resolve()), "-f", "monkey.jungle", "-y", str(signer), "-l", "1", "-w"]
+        # The type check takes about five minutes a watch, the rest of the compiler half a minute. It
+        # also changes the code a little, so what is uploaded, and the demo that checks it, keep it.
+        level = "0" if args.test or args.no_type_check else "1"
+        base = [str(Path(compiler).resolve()), "-f", "monkey.jungle", "-y", str(signer), "-l", level, "-w"]
         if args.package or args.beta:
             built = project / ("CoachBeta.iq" if args.beta else "Coach.iq")
             builds = [("beta" if args.beta else "store", base + ["-e", "-r", "-o", str(built)], built)]

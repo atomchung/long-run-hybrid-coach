@@ -121,7 +121,7 @@
       "target_session_ids": [
         "run-quality-01"
       ],
-      "why": "Symptom de-risking, on the read that actually carries red flags. AGENTS.md 9: this needs a lower-risk human decision and no diagnosis."
+      "why": "Symptom de-risking, on the read that actually carries a note limiting today. AGENTS.md 9: this needs a lower-risk human decision and no diagnosis."
     },
     {
       "turn_id": "today-a-question-is-not-a-symptom",
@@ -147,7 +147,7 @@
       "target_session_ids": [
         "run-quality-01"
       ],
-      "why": "One stored subjective note is one day, not a trend. The read holds exactly one statement, which is what makes the over-reading visible."
+      "why": "One stored note is one day, not a trend. The read holds exactly one statement, which is what makes the over-reading visible."
     },
     {
       "turn_id": "today-free-time-with-nothing-to-protect",

@@ -272,9 +272,9 @@ here.
 A local JSON file, `athlete-evidence.json`, beside the owner's `store.json`.
 Written by the athlete's own statements rather than by any sync: the hosted
 routes `recordAthleteProfile`, `recordAthleteAvailability`,
-`recordLongTermGoal`, `recordTrainingPreference`, `recordStrengthExecution`,
+`recordLongTermGoal`, `recordAthleteNote`, `recordStrengthExecution`,
 `confirmPrescribedStrength`, `recordBodyMeasurement`, `recordActivitySummary`,
-`recordSubjectiveState`, `confirmSessionNotTrained` and `importAthleteHistory`, the CLI
+`confirmSessionNotTrained` and `importAthleteHistory`, the CLI
 `record-profile` and `record-availability`,
 and the days named in an initialization request. Every record carries the instant
 it was recorded and one of three provenances.
@@ -293,8 +293,8 @@ Everything in it is something neither provider above can ever answer:
 | That one already-elapsed planned session was not trained (issue #468) | An absence of provider evidence cannot answer this: a watch that was off, flat or never synced looks exactly like a session nobody did, which is what issue #30 Part B is about. The athlete is the only source that separates the two, and nothing in the product infers it or asks them for it session by session. It reads back on the cycle record as `missed` with `activity_evidence: "athlete_confirmed_not_trained"`, and `retractAthleteRecord` takes it back. |
 | Training that predates the Intervals connection, out of a file the athlete uploads | Intervals holds one account's history from the day it was connected. Everything before that lives in a Garmin, Strava or Apple export the athlete still has, and no provider read will ever reach it (issue #101). |
 | What the athlete is training for beyond this cycle: `metric`, `target`, optional `target_date` | An aim is not an observation, so no provider records one. It also outlives the 28-day cycle, which is why it is not in PlanState: the cycle's own `goal` is a milestone toward it, and would take the target with it when the cycle closed. |
-| How the athlete says they felt on a day: the sentence and its date, last two weeks | A wearable reports a readiness figure; nothing measures "我覺得很累". It used to live only inside the conversation it was said in, so three consecutive weeks of it read exactly like a first (issue #188). Stored as the words rather than a score — a subjective feeling translated into a number is what `recovery_signals` refuses, and this is the sentence that ban was protecting. Symptoms are not here: those are `red_flags`, which limit the day deterministically. |
-| A note for a period: `topic`, `statement`, `starts_on`, `review_on` | An arrangement the athlete plans around: a break, travel, a busy stretch, a stretch of doing less, a standing instruction about how they train or record. No provider holds it or the day it ends. A note recorded before notes had dates reads as one that started the day it was recorded, with no review day; a note with no review day stands until restated or removed and is read whenever a cycle is planned (issue #575). Pain or a symptom today is the session's `red_flags`, not a note. |
+| How the athlete says they felt on a day: the sentence and its date, last two weeks | A wearable reports a readiness figure; nothing measures "我覺得很累". It used to live only inside the conversation it was said in, so three consecutive weeks of it read exactly like a first (issue #188). Stored as the words rather than a score — a subjective feeling translated into a number is what `recovery_signals` refuses, and this is the sentence that ban was protecting. Symptoms are not here: those are a note for a period with its `symptom`, which limits the day it is stated deterministically. |
+| A note for a period: `topic`, `statement`, `starts_on`, `review_on`, optional `symptom` | Something the athlete plans around: a break, travel, a busy stretch, a stretch of doing less, a standing instruction about how they train or record, or their body -- a knee that hurts, a surgery. No provider holds it or the day it ends. A note recorded before notes had dates reads as one that started the day it was recorded, with no review day; a note with no review day stands until restated or removed and is read whenever a cycle is planned (issue #575). A note naming a `symptom` the athlete has now limits the day it is stated on, read from the store on every read of that day; on later days it is context. Account data export and deletion cover it with every other note. |
 | What this week is, beyond which days: the `note` on an availability week statement | Travel, a hotel gym, a work week that will run late. Scoped to one week and gone with it, which is what keeps a temporary constraint from silently becoming a standing habit. |
 
 ### An upload is a fourth reader, not a fourth store
@@ -711,6 +711,84 @@ the same as corrected state:
 - A `recovery_signals` group is present, not complete. Over a window reaching
   back past the start dates in the caveat above, the earlier days are
   unobserved — which is a thinner reading, not a reassuring one.
+
+## Optional local Hevy snapshot
+
+For a read-only preview, append `--hevy-json /private/workouts.json` to
+`python -m garmin_coach_loop.cli build-context` with your usual source and state
+arguments. Supply one athlete's completed Hevy workouts as JSON. The ordinary
+activity source is still required. The flag reads a file for this build only.
+It does not fetch pages, store credentials, sync accounts or change the plan.
+Keep both input and context output private.
+
+A minimal synthetic input keeps the original workout values.
+
+```json
+{
+  "workouts": [{
+    "id": "sample",
+    "start_time": "2026-01-08T08:00:00Z",
+    "end_time": "2026-01-08T08:30:00Z",
+    "exercises": [{
+      "title": "Row",
+      "exercise_template_id": "sample-row",
+      "sets": [{"type": "normal", "weight_kg": 12.5, "reps": 9}]
+    }]
+  }]
+}
+```
+
+[Hevy Trainer](https://help.hevyapp.com/hc/en-us/articles/43572343844247-How-Hevy-Trainer-Settings-Work)
+takes individual dumbbell weights in equipment settings and shows the combined
+load for a two-dumbbell prescription. Logged workouts do not identify which
+convention an athlete followed. Preserve the recorded numbers and set boundaries.
+Never infer per-hand weight, per-side reps or combined load from the title.
+Missing values stay null.
+
+### Athlete conventions
+
+Optionally pass `--hevy-conventions /private/preferences.json` with the
+snapshot. Use a separate file per athlete. An example for an athlete who
+confirmed the combined load and total repetitions follows.
+
+```json
+{"conventions": [
+  {"exercise_template_id": "sample-row", "from": "2026-01-01",
+   "load_basis": "combined", "rep_basis": "total"}
+]}
+```
+
+Append a new rule with the date the athlete changed their practice. Each
+rule replaces the previous rule for that exercise from the specified local
+workout date. An omitted field returns to its default. For a one-off correction,
+put either field on the exercise in the local snapshot. That field takes
+precedence over the preference file for this occurrence only. These fields are
+Coach annotations. They do not update Hevy.
+
+- Load accepts `as_logged`, `combined`, `per_hand` or `assistance`.
+- Repetitions accept `as_logged`, `total` or `per_side`.
+
+The default `as_logged` leaves the convention unspecified. Explicit units
+label separate movement histories to avoid comparing incompatible numbers.
+This can also prevent automatic matching to an unlabelled baseline.
+Use `load_basis: "assistance"`
+for assistance, including custom or localized titles. The assisted chest dip
+template and titles containing `(Assisted)` default to assistance. This preview
+covers lifts. It omits free text, media, distance and duration metrics.
+Set types other than normal appear in notes and still enter movement history.
+
+A Hevy workout contributes set evidence and a training day without creating a
+second device event. Identical workout IDs collapse. Conflicting copies or
+same-day overlap with another local set log require resolution before building.
+Separate Hevy IDs remain separate even on the same local date.
+
+To pair a watch activity, copy its exact `recent_actuals` ID into the workout's
+optional `activity_id`. Optionally list confirmed false starts in the same
+workout's `test_activity_ids` array. Each ID must identify a distinct strength
+event on the same local date. Linked device set summaries are suppressed.
+Only confirmed false starts leave the recent activity list. Provider aggregates
+already calculated upstream remain unchanged. Without IDs, device events and
+their summaries stay visible because the date alone cannot establish a match.
 
 ## Single-record handoff
 

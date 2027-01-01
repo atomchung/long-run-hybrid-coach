@@ -6,13 +6,29 @@ seconds through Garmin Connect on the phone, so the Coach can recap the run as s
 watch stops, without waiting for Garmin → Intervals.icu. What it sends and how long it is
 kept: [docs/ops/watch-run-recap.md](../../docs/ops/watch-run-recap.md).
 
+## Treadmill and indoor running
+
+Add a one-field page separately in **Treadmill** or **Indoor Run** on the watch.
+Speed and distance come from the watch. Calibrating at save can change the final
+distance after the flags have already appeared. The field does not read belt incline.
+When the watch identifies either indoor profile, it shows measured splits, traces,
+rep paces or run/walk totals without a verdict, advice or a RunLog entry. Metrics,
+animation, Garmin recording and paired Coach uploads continue as usual.
+The Coach receives live estimates, not the later distance correction.
+
 ## What the field shows
 
-The activity page shows running measurements and graphics. Before the timer starts, its banner identifies the paired coach or shows pairing progress.
+The activity page shows running measurements and graphics. Before the timer starts, its banner identifies the paired coach or shows pairing progress. Press stop for a summary, even on a short run. Longer outdoor runs can also include coaching feedback.
 
 - **Top arc:** the heart-rate zone, in five colours from the athlete's own Garmin zones
   (`UserProfile.getHeartRateZones`, which is why the manifest asks for the `UserProfile`
   permission). Only the current zone is lit.
+  In a workout step with a heart-rate or pace range, the arc shows that range instead
+  (`StepTarget`): the target in the middle in green, too easy on the left in blue, too hard on
+  the right in red, a cream mark at the reading and the range's two ends as numbers. The step
+  comes from `Activity.getCurrentWorkoutStep`, which Garmin documents as closed to data fields
+  although published fields read it; a watch that refuses, and a step with another or no
+  target, keeps the zones. Confirmed on a Forerunner 570 only.
 - **Numbers:** heart rate the largest, then pace, timer time and distance under a grey shoe,
   stopwatch and map pin; the heart is the only coral mark. Units follow the watch's
   settings. The three share one size, the largest in which each fits its cell
@@ -26,14 +42,24 @@ The activity page shows running measurements and graphics. Before the timer star
   pixels per metre run, so the scene keeps the runner's real speed and stops when they stop;
   farther layers move a fraction of that. The cyclops has one look whatever the heart rate
   (the zone is on the arc).
-  - **Running:** a trail in the PacePal watch face's style: far hills with a shoulder and a
-    dip, hatched on the shaded side, its hatched pines at
-    half the ground's speed, stones and grass at the ground's. The mascot walks below 80% of
+  - **Running:** a trail in the PacePal watch face's style: one ground line, far hills
+    and pines as flat dark silhouettes, stones and grass passing at the ground's speed. The mascot walks below 80% of
     the run's median moving cadence (the `live_run.py` rule), stands when not moving, and
     sits while the timer is paused.
-  - **Speed forms (`Ride`):** faster than this run's own median for a while, the cyclops
-    rides, one level at a time: 6% faster a kick scooter in a street, 12% a cardboard box car
-    on a road, 20% rising with a cape among the stars. The level is decided from the average
+  - **A scene per kilometre:** on every run that is not an interval workout, each whole
+    kilometre (mile on an imperial watch) moves the cyclops on to the next scene and form,
+    at any pace: the trail, the scooter in a street, the box car on a road, the cape among the
+    stars, then the trail again. The change comes once the cheer is over and the flag has left
+    the page. It gets off the scooter or out of the car to cheer, and to walk or stand for
+    three seconds or more; among the stars it keeps floating. It sits through a pause.
+  - **Speed forms (`Ride`):** in an interval workout the same forms come only with the fast
+    parts (`LiveCoachField.fastStep`), so other running never rewards speeding up. Once the
+    current or next step identifies an interval, the run stays in interval mode to the end.
+    The field can only see two steps. It recognizes an ordinary active step followed by
+    recovery or rest when that active step becomes current. Faster than this
+    run's own median for a while, the cyclops rides, one level at a time: 6% faster a kick
+    scooter in a street, 12% a cardboard box car on a road, 20% rising with a cape among the
+    stars. The level is decided from the average
     speed of the last 15 running seconds against the median of every running second so far,
     once a minute of running has set that median; a second above 1.5 times the median counts
     as 1.5 times it, so a GPS spike does not start a form. Each level plays at least 20
@@ -43,16 +69,40 @@ The activity page shows running measurements and graphics. Before the timer star
   - **Changes:** the next scene comes in from ahead over two seconds, the way the watch face
     brings in its next place, and the form changes as its edge passes the cyclops. Rising
     into the stars, the road falls away below; coming down, it rises back.
-  - **Eye:** running and walking, the field draws the pupil itself, so it moves only when
-    something happens. It rests looking straight ahead (up at the scenery while walking),
-    turns to the next km flag once the flag is on screen and lower as it nears, and looks at
-    the athlete during a step stamp and for two seconds after a cheer.
-  - **Kilometre flags:** on the trail, a flag for each whole kilometre (mile on an imperial
-    watch) scrolls in and turns gold as it passes, and the mascot cheers for five seconds. A
+  - **Kilometre flags:** a flag for each whole kilometre (mile on an imperial watch) scrolls
+    in and turns gold as it passes, in an interval workout only on the trail, and the
+    mascot cheers for five seconds. A
     field that starts mid-run counts the distance already run as passed, so it does not
     cheer for it.
-  - **Workout steps:** each completed step shows a cream stamp. When the step count reaches
+  - **Workout steps:** the gold down arrow shows the current step's remaining time
+    or distance. The white arrow shows the next step's full duration or distance
+    when known and space allows. The numbers use the activity timer and watch distance
+    at workout start and step boundaries, so progress is approximate. A field opened
+    mid-step waits for a boundary. Open steps and unavailable values have no countdown.
+    Celebrations take priority. Each completed step shows a cream stamp. When the step count reaches
     the `planned_steps` an upload receipt reported, a gold check with confetti shows instead.
+- **After the stop button:** the recap page (`RunRecap` decides, `RecapPage` draws), in the
+  watch's language (Traditional Chinese or English). It uses this run's readings only: no
+  phone, account, history or AI. Auto Pause does not open it, and starting the timer closes it.
+  - The first five seconds show timer time, distance, average pace, heart rate and
+    cadence in steps/min. Averages for pulse and cadence come from the watch. Pace
+    uses timer time divided by distance and follows the pace unit setting. Missing
+    values show dashes. When a comparison is available, it follows for ten seconds
+    and then the summary returns. Short runs keep the summary on screen.
+  - On the outdoor detail page the first line is what the readings show, the second one thing to do next time. A verdict
+    whose next step does not follow from the same numbers has no second line.
+  - **Reps** (three or more laps or workout steps at least 15% faster than both neighbours):
+    each rep's pace; the first too fast, a fade at the end, faster as they went, even, or
+    uneven.
+  - **Walking** (35% of the time or more): running and walking time, no advice.
+  - **Steady runs** (eight minutes of running or more after the first five): the two halves'
+    pace and heart rate, with walking and stops left out. A second half 3.5% slower with a
+    heart rate that did not come down is a fast start, unless the halves' climb differs by
+    more than 10 m per kilometre; the same pace with a heart rate 7 bpm higher got harder.
+    These thresholds are first settings and are not validated.
+  - Missing ascent during the comparison suppresses steady-run advice.
+  - Each finished outdoor run with a detailed recap leaves one short record in the watch's storage (`RunLog`, the last 30),
+    for a later version to compare with. It is not sent anywhere.
 - **Unreadable heart rate:** "--" and a dark arc.
 - **Smaller slots:** heart rate with a zone bar, and the mascot where it fits.
 - **Before the run:** pace, time and distance all read zero, so that row can show something
@@ -65,11 +115,10 @@ The activity page shows running measurements and graphics. Before the timer star
 
 The data field redraws once a second (`View.onUpdate`); `WatchUi.animate`, layers and timers
 are not available to data fields, so every animation runs at one frame a second. The
-mascot sprites in `resources/drawables/sprites/` are drawn for a 454-pixel screen and scaled
-per device by the resource compiler (`scaleRelativeTo="screen"`). `source/SpriteEyes.mc`, where
-each sprite with a drawn pupil has its eye and where the speed forms' own box starts, comes
-from the same generator. The scenes are drawn in code (`source/Scene.mc`); the pines are the
-watch face's own strip, scaled to the field's cyclops.
+mascot sprites in `resources/drawables/sprites/` are drawn by `render_sprites.cjs` from the
+PacePal watch face's own cyclops code (`tools/cyclops` in its repository), on a 454-pixel
+screen, and scaled per device by the resource compiler (`scaleRelativeTo="screen"`). The scenes
+are drawn in code (`source/Scene.mc`).
 
 ## Pairing
 
@@ -204,7 +253,19 @@ screen type, vector fonts and data field memory, and on one watch per class runs
 tests and the demo run, through its last scene, in the simulator. A crash, a demo that stops early or too little
 free memory fails the class. `--list` prints the classes; `--device` checks only the named
 watches and records nothing. Look through the screenshots it leaves: it does not judge how a
-screen looks. It waits for the simulator lock the PacePal watch face's tools use.
+screen looks. It uses the simulator through `ciq-sim`, which every project on this Mac shares.
+
+The demo hurries between the seconds it photographs. A second without a picture fails the watch.
+While the screen is locked no picture can be taken: the check waits, and lets others use the
+simulator meanwhile. The watch is drawn in the simulator's language (Settings > Language): fonts
+and text widths differ between English and Chinese.
+
+To look at one screen while working on it, name the watch and the seconds of the demo
+(`demo/DemoField.mc` lists what happens when; see the indoor summary at 149, comparison at 156 and outdoor details at 146, 162 and 170):
+
+```sh
+python3 -B check_devices.py --output-dir "$HOME/Library/Caches/CoachFieldBuilds/look" --device fr57047mm --shots 146,170
+```
 
 A watch that cannot pass comes out of `manifest.xml`. The simulator does not reproduce the
 Connect IQ Store's own compatibility check, so an install the Store refuses needs the
@@ -223,7 +284,9 @@ athlete's phone, screenshot and firmware version.
    the background (about 2.5 hours), into a directory of its own.
 5. **Upload it without the beta box.** Before Submit, read the result Garmin shows: the app id
    in `manifest.xml`, `Signature: Verified`, the version, and the list of watches. Compare the
-   list with the manifest: a watch that went missing loses its updates.
+   list with the manifest: a watch that went missing loses its updates. Validation takes up to
+   a minute; leaving the page cancels it. Judge the page by a screenshot: its text always holds a
+   hidden "maintenance mode" dialog.
 6. **Write What's New in both languages**, then read both fields back before Submit. It shows
    on the store page at once, before the new version does.
 7. **Read the state back.** The update form's "Latest app version" says Garmin has the upload.
@@ -272,10 +335,10 @@ a day with two Coach runs, shows stamps only.
 python3 -B build.py --test --output-dir "$HOME/Library/Caches/CoachFieldBuilds"
 connectiq
 monkeydo "$HOME/Library/Caches/CoachFieldBuilds/fr57042mm/CoachTest.prg" fr57042mm -t
-# A scripted 140-second run that loops: the code (shown whatever the setting says), the
+# A scripted 172-second run that loops: the code (shown whatever the setting says), the
 # paired account, the timer passing the hour, every speed form up and back down (on a short
 # clock, with the median fixed), zones 2 and 5, a km flag, a stamp, the gold check, walking,
-# a pause and no heart rate. It never uses the network, so it is also the way to take store
+# a pause, no heart rate and the recap page for four made-up runs. It never uses the network, so it is also the way to take store
 # screenshots.
 python3 -B build.py --demo --device fr57047mm --output-dir "$HOME/Library/Caches/CoachFieldBuilds"
 monkeydo "$HOME/Library/Caches/CoachFieldBuilds/fr57047mm/CoachDemo.prg" fr57047mm

@@ -79,6 +79,13 @@ _SCHEMA = (
 _FIELD_PATH = re.compile(
     r"\A\s*([a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*|\[\d+\])+)(?=[\s:,;]|\Z)"
 )
+# A top-level field is one identifier with no dot to anchor it (`context is required`,
+# `available_days must be an array`), so it is accepted only when the validator's own
+# verb follows it directly. A sentence that merely opens with a lowercase word -- "the
+# value 3.5 is too high" -- has no such verb in that position and stores nothing.
+_TOP_LEVEL_FIELD = re.compile(
+    r"\A\s*([a-z][a-z0-9_]*)(?= (?:is required|must|does not accept)\b)"
+)
 _MAX_FIELD_CHARACTERS = 160
 
 # The opening a collected refusal puts before its first problem (``plan_change._Errors``):
@@ -124,7 +131,8 @@ def refused_field(code: str, detail: Any, validation_errors: Any = None) -> str 
     if isinstance(validation_errors, list):
         candidates.extend(error for error in validation_errors if isinstance(error, str))
     for text in candidates:
-        match = _FIELD_PATH.match(_COLLECTED_OPENING.sub("", text, count=1))
+        opened = _COLLECTED_OPENING.sub("", text, count=1)
+        match = _FIELD_PATH.match(opened) or _TOP_LEVEL_FIELD.match(opened)
         if match:
             return match.group(1)[:_MAX_FIELD_CHARACTERS]
     return None

@@ -3,6 +3,8 @@ import Toybox.Lang;
 // Which speed form the cyclops takes, and so which scene runs behind it, from how fast this run
 // is going against its own median. Nothing here draws, so the on-device tests can check it.
 //
+// A run without repeats takes the same levels one kilometre at a time (`touring`).
+//
 // Levels: 0 running on the trail, 1 the scooter in the street, 2 the box car on the road,
 // 3 the cape rising into the stars. A level is decided from the average speed of the last
 // `window` running seconds, compared with the median speed of every running second so far; once
@@ -26,6 +28,13 @@ class Ride {
     // The level before the last change, and the moving seconds since it.
     var from = 0;
     var since = 0;
+
+    // Only the fast part of an interval session takes a form: on an easy run a form would reward
+    // speeding up. The median is counted either way.
+    var allowed = true;
+    // Any other run goes through the levels by distance instead: visit() sets them, and add()
+    // only counts the median, in case the run turns out to have repeats.
+    var touring = false;
 
     private var window;
     private var minSamples;
@@ -57,6 +66,18 @@ class Ride {
         level = 0;
         from = 0;
         since = 0;
+        touring = false;
+    }
+
+    // One second of a touring run at the place its distance has reached: a level, entered with
+    // the same two transition seconds as a speed form. Pauses count, so none stops half way.
+    function visit(place) as Void {
+        since += 1;
+        if (place != level && since >= TRANSITION) {
+            from = level;
+            level = place;
+            since = 0;
+        }
     }
 
     // One moving, running second at speed metres per second. Walking, standing and pauses are
@@ -84,11 +105,14 @@ class Ride {
         recent[head] = v;
         sum += v;
         head = (head + 1) % window;
+        if (touring) {
+            return;
+        }
         since += 1;
         if (filled < window || total < minSamples || since < hold || m == null || m <= 0) {
             return;
         }
-        var want = levelFor((sum / filled) / m);
+        var want = allowed ? levelFor((sum / filled) / m) : 0;
         if (want != level) {
             from = level;
             level += (want > level) ? 1 : -1;

@@ -7,7 +7,7 @@
     "Today's prescribed session is the week's threshold anchor: a 12-minute warm-up, five 1 km repetitions at the stored threshold pace of 6:00/km with 2 minutes easy after each, and an 8-minute cool-down, totalling 60 minutes.",
     "The athlete states 30 minutes for today and makes no new statement about available days or the rest of the week.",
     "The session's fallback.action is replace. Its description is Replace with 30 minutes easy when multi-signal recovery is down. It contains no fallback for lost time.",
-    "Leg fatigue and soreness are stated as normal and every symptom flag is false. Seven provider wellness days hold the same sleep score, sleep duration, HRV and resting heart rate; no declining recovery trend is supplied.",
+    "Leg fatigue and soreness are stated as normal and no note said today records them as not fit to train. Seven provider wellness days hold the same sleep score, sleep duration, HRV and resting heart rate; no declining recovery trend is supplied.",
     "Friday's upper-body strength, Saturday's rest and Sunday's long run remain on the current plan."
   ],
   "evidence_fields": [
@@ -15,7 +15,7 @@
     "constraints.available_days",
     "constraints.leg_fatigue",
     "constraints.soreness",
-    "constraints.red_flags.pain",
+    "constraints.unfit_today",
     "recovery_signals.days[].sleep_score",
     "recovery_signals.days[].hrv_last_night_ms",
     "plan.week.sessions[].planned_minutes",

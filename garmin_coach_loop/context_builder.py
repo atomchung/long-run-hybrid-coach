@@ -21,6 +21,7 @@ layout.
 
 from __future__ import annotations
 
+import dataclasses
 import datetime as dt
 from pathlib import Path
 from typing import Any
@@ -30,7 +31,6 @@ from .context_core import (
     ALL_DAYS,
     DEFAULT_SESSION_MINUTES,
     DEFAULT_TIMEZONE,
-    RED_FLAG_FIELDS,
     BuildWindow,
     ContextBuildError,
     ContextRequest,
@@ -40,7 +40,6 @@ from .context_core import (
     build_window,
     parse_available_days,
     parse_optional_bool,
-    parse_red_flag_overrides,
     plan_match_pool,
     prescribed_reps_dates,
     review_horizon_start,
@@ -59,7 +58,6 @@ __all__ = [
     "DEFAULT_SESSION_MINUTES",
     "DEFAULT_SOURCE",
     "DEFAULT_TIMEZONE",
-    "RED_FLAG_FIELDS",
     "VALID_SOURCES",
     "BuildWindow",
     "ContextBuildError",
@@ -69,7 +67,6 @@ __all__ = [
     "build_context_with_domain",
     "parse_available_days",
     "parse_optional_bool",
-    "parse_red_flag_overrides",
 ]
 
 
@@ -260,6 +257,7 @@ def build_context(
     source: str = DEFAULT_SOURCE,
     db_path: Path | None = None,
     health_db: Path | None = None,
+    hevy_snapshot: dict[str, Any] | None = None,
     now: dt.datetime | None = None,
     credentials: "source_intervals.IntervalsCredentials | None" = None,
     fetch: "source_intervals.Fetcher | None" = None,
@@ -338,8 +336,9 @@ def build_context(
     ``body_measurements`` and ``reported_activities`` carry what the athlete weighed and
     the sessions no device recorded, each as its own labelled group -- never merged into
     ``recent_actuals``, never offered to the matcher, so neither can be read as a
-    provider-backed actual. ``subjective_states`` carries the last fortnight of what the
-    athlete said about how they felt, dated and unread by anything here (issue #188).
+    provider-backed actual. ``athlete_notes`` carries what the athlete said about themselves or
+    their training, dated and unread by anything here except the one date rule:
+    a note said today that they are not fit to train sets ``constraints.unfit_today``.
     ``training_history`` (issue #101) reads the same file's complete history rather than
     any windowed slice of it, and rolls it up into monthly buckets -- the coarse,
     honestly-labelled long-range view the 42-day cycle window cannot provide.
@@ -362,6 +361,7 @@ def build_context(
         source=source,
         db_path=db_path,
         health_db=health_db,
+        hevy_snapshot=hevy_snapshot,
         now=now,
         credentials=credentials,
         fetch=fetch,
@@ -379,6 +379,7 @@ def build_context_with_domain(
     source: str = DEFAULT_SOURCE,
     db_path: Path | None = None,
     health_db: Path | None = None,
+    hevy_snapshot: dict[str, Any] | None = None,
     now: dt.datetime | None = None,
     credentials: "source_intervals.IntervalsCredentials | None" = None,
     fetch: "source_intervals.Fetcher | None" = None,
@@ -633,11 +634,28 @@ def build_context_with_domain(
         )
         recovery_signals = source_personal_os.fetch_recovery_signals(resolved_health_db, window)
 
-    # Counted off the window's own end rather than from a second clock, so the span the
-    # envelope names is the span the rows were selected over.
-    subjective_states_start = window.window14_end - dt.timedelta(
-        days=athlete_evidence.SUBJECTIVE_STATE_WINDOW_DAYS - 1
-    )
+    if hevy_snapshot is not None:
+        from .source_hevy import read_snapshot
+
+        hevy_rows, domain = read_snapshot(hevy_snapshot, window, domain)
+        if hevy_rows:
+            # Local rows have no workout IDs. Don't guess which of two same-day
+            # workouts a differently named report belongs to.
+            days = {row["date"] for row in hevy_rows}
+            existing = (strength_execution or {}).get("sessions", [])
+            if any(row["date"] in days for row in existing):
+                raise ContextBuildError("Resolve overlapping local and Hevy strength dates first")
+            sources = ["hevy"]
+            if existing:
+                sources.append(strength_execution["source"])
+            strength_execution = {
+                "source": "+".join(sources),
+                "window_start": window.window42_start.isoformat(),
+                "window_end": window.window42_end.isoformat(),
+                "sessions": sorted([*hevy_rows, *existing], key=lambda row: row["date"], reverse=True),
+            }
+            strength_execution_unknown = None
+
     reported_recovery_start = window.window28_end - dt.timedelta(
         days=athlete_evidence.REPORTED_RECOVERY_WINDOW_DAYS - 1
     )
@@ -648,6 +666,12 @@ def build_context_with_domain(
             if assessment_start <= record["date"] <= window.as_of.date().isoformat():
                 key = (record["date"], record["cycle_start"], record["session_id"])
                 assessments[key] = {**record, "assessed_at": revision["created_at"]}
+    # A note said today that the athlete is not fit to train limits today. Read from the
+    # store, so it holds across conversations, a redeploy and a restart (AGENTS.md 9).
+    if not request.unfit_today and athlete_evidence.unfit_stated_on(
+        evidence, day=window.as_of.date(), timezone_name=request.timezone_name
+    ):
+        request = dataclasses.replace(request, unfit_today=True)
     report = assemble_context(
         request,
         plan,
@@ -698,21 +722,6 @@ def build_context_with_domain(
             key="activities",
             window_start=horizon,
         ),
-        # How the athlete said they felt, over a shorter window than the rest of this file
-        # is read on (issue #188). Two natural weeks, because these are statements about a
-        # day rather than facts that keep standing: what was said six weeks ago has been
-        # answered by six weeks of training since, and carrying it would spend the coach's
-        # context on it every turn (AGENTS.md 13). Rows, dates, nothing else -- no run
-        # length, no count, no comparison against the recovery readings sitting beside
-        # them; "three weeks of this" is what the coach reads out of the rows.
-        subjective_states=_reported_group(
-            window,
-            athlete_evidence.reported_subjective_states(
-                evidence, subjective_states_start, window.window14_end
-            ),
-            key="states",
-            window_start=subjective_states_start,
-        ),
         # The readings the athlete stated or uploaded, over the cycle window rather than
         # the fortnight beside it: the value in these is the multi-week shape -- "in the
         # fifties all month" -- and a two-week read would cut the month in half. Beside
@@ -736,7 +745,7 @@ def build_context_with_domain(
         # across uninterpreted. A note's review is due on its own review day (issue #575).
         long_term_goals=athlete_evidence.stated_long_term_goals(evidence),
         training_habits=athlete_evidence.training_habits(evidence),
-        training_notes=athlete_evidence.training_notes(
+        athlete_notes=athlete_evidence.athlete_notes(
             evidence,
             as_of=window.as_of.date(),
             timezone_name=request.timezone_name,

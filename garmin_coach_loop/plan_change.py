@@ -282,6 +282,59 @@ def _enum(value: Any, field: str, allowed: set[str]) -> str:
     return str(value)
 
 
+STRENGTH_MINUTES_DEFAULT = 60
+
+
+def strength_minutes_default(context: dict[str, Any] | None) -> int:
+    """The duration a strength session is prefilled with when the coach states none.
+
+    A strength session's content is movements and sets, which carry no duration, so a
+    coach asked for one had nothing to go on and either asked the athlete or made one up.
+    The figure still matters -- the week's planned minutes, the no-added-volume check while
+    a symptom stands, and matching a delivered session to what the watch recorded all read
+    it -- so it is prefilled from what this athlete's own recent strength sessions took
+    (the lower median), and from a fixed hour when none is on record.
+    """
+    rows = (context or {}).get("recent_actuals")
+    durations = sorted(
+        row["duration_minutes"]
+        for row in (rows if isinstance(rows, list) else [])
+        if isinstance(row, dict)
+        and row.get("sport") == "strength"
+        and isinstance(row.get("duration_minutes"), int)
+        and not isinstance(row.get("duration_minutes"), bool)
+        and row["duration_minutes"] > 0
+    )
+    if not durations:
+        return STRENGTH_MINUTES_DEFAULT
+    return durations[(len(durations) - 1) // 2]
+
+
+def _prefill_strength_minutes(
+    request: dict[str, Any], before: dict[str, Any], minutes: int
+) -> dict[str, Any]:
+    """Fill planned_minutes on a strength add or replace that left it out."""
+    operations = request.get("sessions")
+    if not isinstance(operations, list):
+        return request
+    stored = _sessions_by_id(before)
+    filled: list[Any] = []
+    for op in operations:
+        # Malformed operations pass through untouched; the shape checks refuse them.
+        if (
+            isinstance(op, dict)
+            and op.get("operation") in ("add", "replace")
+            and "planned_minutes" not in op
+        ):
+            sport = op.get("sport")
+            if sport is None and op.get("operation") == "replace":
+                sport = (stored.get(str(op.get("session_id"))) or {}).get("sport")
+            if sport == "strength":
+                op = {**op, "planned_minutes": minutes}
+        filled.append(op)
+    return {**request, "sessions": filled}
+
+
 def _minutes(value: Any, field: str) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or value < 0:
         raise ChangeRequestError(f"{field} must be an integer >= 0")
@@ -1684,6 +1737,8 @@ def project_change_request(
             "next_review_condition": "Reassess when new training evidence changes this reading",
             **request,
         }
+
+    request = _prefill_strength_minutes(request, before, strength_minutes_default(context))
 
     errors = _Errors()
     errors.try_(
